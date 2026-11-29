@@ -1,3 +1,4 @@
+using NeonVoid.Progression.Save;
 using System.Collections.Generic;
 using NeonVoid.Combat;
 using NeonVoid.Progression;
@@ -50,6 +51,26 @@ namespace NeonVoid.Tests
         }
 
         // --- the table ------------------------------------------------------------------------
+
+        [Test]
+        public void CachedGrowthRowsInvalidateOnInPlaceChangesAndReadiness()
+        {
+            var cache=new GrowthSheetCache();
+            var basis=CombatStats.StartingVaccine();
+            var vaccine=new VaccineSaveState {unusedStatPoints=4};
+            vaccine.permanentInvestments.Add(new StatInvestmentState {
+                stat=StatInvestments.SaveKeyOf(InvestableStat.AttackDamage),steps=1,pointsSpent=1});
+            var first=cache.Read(basis,vaccine,true,"");
+            Assert.AreSame(first.Rows,cache.Read(basis,vaccine,true,"").Rows);
+            vaccine.permanentInvestments[0].stat=StatInvestments.SaveKeyOf(InvestableStat.AbilityPower);
+            var second=cache.Read(basis,vaccine,true,"");
+            Assert.AreNotSame(first.Rows,second.Rows);
+            Assert.AreEqual(first.PointsSpent,second.PointsSpent);
+            Assert.AreNotSame(second.Rows,cache.Read(basis,vaccine,false,"").Rows);
+            var locked=cache.Read(basis,vaccine,false,"");
+            Assert.AreSame(locked.Rows,cache.Read(basis,vaccine,false,"").Rows);
+            Assert.AreNotSame(locked.Rows,cache.Read(basis,vaccine,false,"write failed").Rows);
+        }
 
         [Test]
         public void TheClosedSheetDrawsNothing()

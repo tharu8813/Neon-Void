@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using NeonVoid.Progression.Save;
 using NeonVoid.UI;
 using UnityEngine;
@@ -28,6 +29,16 @@ namespace NeonVoid.Progression
         [SerializeField] private VaccineSaveDirector saveDirector;
 
         private int _moves;
+        private readonly List<string> _archive=new List<string>(), _carried=new List<string>();
+        private PluginDatabaseSheet _sheet;
+        private bool _sheetReady;
+        private static bool SameIds(List<string> prior,List<string> current)
+        {
+            int count=current?.Count??0;
+            if(prior.Count!=count) return false;
+            for(int i=0;i<count;i++) if(prior[i]!=current[i]) return false;
+            return true;
+        }
 
         /// <summary>Why the last move was refused, or empty.</summary>
         public string LastRefusal { get; private set; } = string.Empty;
@@ -47,9 +58,8 @@ namespace NeonVoid.Progression
         /// <summary>
         /// What the terminal draws, built from the committed snapshot each time it is asked.
         /// <para>
-        /// Rebuilt rather than cached: the snapshot changes under it whenever anything else
-        /// commits - an extraction learning a card, a death clearing the loadout - and a cached
-        /// list would show the player a database they no longer have.
+        /// Cached only while both ownership lists and availability match by exact content.
+        /// Extraction, death, moves and same-count replacements invalidate it.
         /// </para>
         /// </summary>
         public PluginDatabaseSheet Sheet
@@ -59,8 +69,19 @@ namespace NeonVoid.Progression
                 if (saveDirector == null || saveDirector.Store == null)
                     return PluginDatabaseSheet.Closed;
 
-                return PluginDatabaseSheet.Build(
-                    saveDirector.Store.Snapshot.vaccine, CanMove, WhyNotAvailable());
+                var vaccine=saveDirector.Store.Snapshot.vaccine;
+                if(vaccine==null) { _sheetReady=false; return PluginDatabaseSheet.Closed; }
+                bool canMove=CanMove;
+                string why=WhyNotAvailable();
+                if(_sheetReady && canMove==_sheet.CanMove && why==_sheet.Unavailable &&
+                    SameIds(_archive,vaccine.archivePluginInstanceIds) && SameIds(_carried,vaccine.carriedPluginInstanceIds))
+                    return _sheet;
+                _sheet=PluginDatabaseSheet.Build(vaccine,canMove,why);
+                _archive.Clear();_carried.Clear();
+                if(vaccine.archivePluginInstanceIds!=null) _archive.AddRange(vaccine.archivePluginInstanceIds);
+                if(vaccine.carriedPluginInstanceIds!=null) _carried.AddRange(vaccine.carriedPluginInstanceIds);
+                _sheetReady=true;
+                return _sheet;
             }
         }
 

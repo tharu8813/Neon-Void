@@ -154,7 +154,6 @@ namespace NeonVoid.UI
         private Label _databaseNote;
         private Label _databaseCounts;
         private Button _databaseClose;
-        private string _databaseSignature = string.Empty;
         private bool _databaseOpen;
         private PluginHolding? _databaseFilter;
 
@@ -178,7 +177,6 @@ namespace NeonVoid.UI
         private Button _growthRedistribute;
         private ScrollView _growthRows;
         private Label _growthRefusal;
-        private string _growthSignature = string.Empty;
 
         private VisualElement _deathScreen;
         private Label _deathTitle;
@@ -196,7 +194,6 @@ namespace NeonVoid.UI
         private VisualElement _boardRows;
 
         /// <summary>The rows currently drawn, so an unchanged board is not rebuilt every tick.</summary>
-        private string _boardSignature = string.Empty;
 
         private VisualElement _promptPanel;
         private Label _promptSubject;
@@ -212,6 +209,14 @@ namespace NeonVoid.UI
         private ProgressBar _extractionBar;
 
         private bool _bound;
+        private bool _hasDrawnSnapshot;
+        private HudSnapshot _drawnSnapshot;
+        private readonly List<HudBoardRow> _drawnBoard = new List<HudBoardRow>();
+        private IReadOnlyList<GrowthSheetRow> _drawnGrowthRows;
+        private IReadOnlyList<PluginDatabaseRow> _drawnDatabaseRows;
+        private PluginHolding? _drawnDatabaseFilter;
+        private string _drawnDatabaseNote;
+        private bool _drawnDatabaseCanMove;
 
         private const string Hidden = "hidden";
         private const string SaveNoticeFailure = "save-notice--failure";
@@ -431,7 +436,7 @@ namespace NeonVoid.UI
         {
             float health = 0f, healthMax = 0f, mana = 0f, manaMax = 0f, shield = 0f;
             int shieldLayers = 0;
-            var slots = new HudSkillSlot[HudSnapshot.SkillSlots];
+            HudSkillSlot slot0=default, slot1=default, slot2=default;
 
             if (player != null)
             {
@@ -443,15 +448,17 @@ namespace NeonVoid.UI
                 shieldLayers = player.Shields.LayerCount;
 
                 SkillLoadout skills = player.Skills;
-                for (int i = 0; i < slots.Length; ++i)
+                for (int i = 0; i < HudSnapshot.SkillSlots; ++i)
                 {
                     if (skills == null || i >= skills.SlotCount)
                         continue;
 
                     SkillDefinition definition = skills.SlotAt(i);
                     bool equipped = definition.SkillId != 0;
-                    slots[i] = new HudSkillSlot(
-                        equipped, skills.CooldownRemaining(i), skills.CooldownTotal(i));
+                    var slot = new HudSkillSlot(equipped, skills.CooldownRemaining(i), skills.CooldownTotal(i));
+                    if (i==0) slot0=slot;
+                    else if(i==1) slot1=slot;
+                    else slot2=slot;
                 }
             }
 
@@ -460,7 +467,7 @@ namespace NeonVoid.UI
             {
                 return new HudSnapshot(
                     health, healthMax, mana, manaMax, shield, shieldLayers,
-                    slots[0], slots[1], slots[2],
+                    slot0, slot1, slot2,
                     false, string.Empty, 0, 0,
                     false, string.Empty, 0f, 0f,
                     0f, 0f, false);
@@ -477,7 +484,7 @@ namespace NeonVoid.UI
 
             return new HudSnapshot(
                 health, healthMax, mana, manaMax, shield, shieldLayers,
-                slots[0], slots[1], slots[2],
+                slot0, slot1, slot2,
                 true, standing.Area.ToString(), done, required,
                 bossUp,
                 gate != null ? gate.BossName : string.Empty,
@@ -559,15 +566,20 @@ namespace NeonVoid.UI
             Show(_boardPanel, _board.Count > 0);
             if (_board.Count == 0)
             {
-                _boardSignature = string.Empty;
+                _drawnBoard.Clear();
                 return;
             }
 
-            string signature = BoardSignature();
-            if (signature == _boardSignature)
-                return;
-
-            _boardSignature = signature;
+            bool unchanged=_drawnBoard.Count==_board.Count;
+            for(int i=0;unchanged && i<_board.Count;i++)
+            {
+                var a=_board[i]; var b=_drawnBoard[i];
+                unchanged=a.Hardware==b.Hardware && a.Difficulty==b.Difficulty &&
+                    a.Environment==b.Environment && a.MutationLevel==b.MutationLevel && a.Purified==b.Purified;
+            }
+            if(unchanged) return;
+            _drawnBoard.Clear();
+            _drawnBoard.AddRange(_board);
             _boardRows.Clear();
 
             for (int i = 0; i < _board.Count; ++i)
@@ -590,15 +602,6 @@ namespace NeonVoid.UI
                 line.Add(conditions);
                 _boardRows.Add(line);
             }
-        }
-
-        private string BoardSignature()
-        {
-            var text = new System.Text.StringBuilder();
-            for (int i = 0; i < _board.Count; ++i)
-                text.Append(_board[i]).Append('|');
-
-            return text.ToString();
         }
 
         private HudPrompt AreaPrompt(HardwareAreaRuntime standing)
@@ -681,13 +684,13 @@ namespace NeonVoid.UI
             if (!prompt.HasSubject)
                 return;
 
-            _promptSubject.text = prompt.Subject;
-            _promptDetail.text = prompt.Detail;
+            SetText(_promptSubject,prompt.Subject);
+            SetText(_promptDetail,prompt.Detail);
             Toggle(_promptPanel, PromptUnavailable, !prompt.Available);
 
             Show(_promptBar, prompt.IsDwell);
             if (prompt.IsDwell)
-                _promptBar.value = prompt.Progress;
+                SetBar(_promptBar,prompt.Progress);
         }
 
         private HardwareAreaRuntime CurrentArea()
@@ -704,49 +707,60 @@ namespace NeonVoid.UI
 
         private void Draw(in HudSnapshot snapshot)
         {
-            _healthBar.value = snapshot.HealthFraction;
-            _healthBar.title = HudSnapshot.Pool(snapshot.Health, snapshot.HealthMax);
+            bool first=!_hasDrawnSnapshot;
+            var previous=_drawnSnapshot;
+            _drawnSnapshot=snapshot;
+            _hasDrawnSnapshot=true;
 
-            _manaBar.value = snapshot.ManaFraction;
-            _manaBar.title = HudSnapshot.Pool(snapshot.Mana, snapshot.ManaMax);
+            SetBar(_healthBar,snapshot.HealthFraction);
+            if(first || !HudSnapshot.SamePoolText(snapshot.Health,snapshot.HealthMax,previous.Health,previous.HealthMax))
+                _healthBar.title=HudSnapshot.Pool(snapshot.Health,snapshot.HealthMax);
+            SetBar(_manaBar,snapshot.ManaFraction);
+            if(first || !HudSnapshot.SamePoolText(snapshot.Mana,snapshot.ManaMax,previous.Mana,previous.ManaMax))
+                _manaBar.title=HudSnapshot.Pool(snapshot.Mana,snapshot.ManaMax);
 
-            Show(_shieldRow, snapshot.HasShield);
-            if (snapshot.HasShield)
-                _shieldValue.text = snapshot.ShieldLine;
+            Show(_shieldRow,snapshot.HasShield);
+            if(snapshot.HasShield && (first || !previous.HasShield ||
+                HudSnapshot.DisplayRound(snapshot.Shield)!=HudSnapshot.DisplayRound(previous.Shield) ||
+                snapshot.ShieldLayers!=previous.ShieldLayers))
+                SetText(_shieldValue,snapshot.ShieldLine);
 
-            for (int i = 0; i < HudSnapshot.SkillSlots; ++i)
+            for(int i=0;i<HudSnapshot.SkillSlots;i++)
             {
-                HudSkillSlot slot = snapshot.SkillAt(i);
-                _skillBars[i].value = slot.ReadyFraction;
-                _skillBars[i].title = slot.SecondsLeft > 0 ? slot.SecondsLeft.ToString() : string.Empty;
-
-                Toggle(_skillSlots[i], SkillReady, slot.IsReady);
-                Toggle(_skillSlots[i], SkillEmpty, !slot.IsEquipped);
+                var slot=snapshot.SkillAt(i);
+                SetBar(_skillBars[i],slot.ReadyFraction);
+                if(first || slot.SecondsLeft!=previous.SkillAt(i).SecondsLeft)
+                    _skillBars[i].title=slot.SecondsLeft>0?slot.SecondsLeft.ToString():string.Empty;
+                Toggle(_skillSlots[i],SkillReady,slot.IsReady);
+                Toggle(_skillSlots[i],SkillEmpty,!slot.IsEquipped);
             }
 
-            Show(_bossPanel, snapshot.BossUp);
-            if (snapshot.BossUp)
+            Show(_bossPanel,snapshot.BossUp);
+            if(snapshot.BossUp)
             {
-                _bossName.text = snapshot.BossName;
-                _bossHealthBar.value = snapshot.BossHealthFraction;
-                _bossHealthBar.title = HudSnapshot.Pool(snapshot.BossHealth, snapshot.BossHealthMax);
+                SetText(_bossName,snapshot.BossName);
+                SetBar(_bossHealthBar,snapshot.BossHealthFraction);
+                if(first || !previous.BossUp || !HudSnapshot.SamePoolText(snapshot.BossHealth,snapshot.BossHealthMax,
+                    previous.BossHealth,previous.BossHealthMax))
+                    _bossHealthBar.title=HudSnapshot.Pool(snapshot.BossHealth,snapshot.BossHealthMax);
             }
 
-            Show(_areaPanel, snapshot.InArea);
-            if (!snapshot.InArea)
-                return;
+            Show(_areaPanel,snapshot.InArea);
+            if(!snapshot.InArea) return;
+            SetText(_areaName,snapshot.AreaName);
+            if(first || !previous.InArea || snapshot.ObjectivesDone!=previous.ObjectivesDone ||
+                snapshot.ObjectivesRequired!=previous.ObjectivesRequired)
+                SetText(_areaObjectives,snapshot.ObjectiveLine);
+            Show(_purificationGauge,snapshot.PurificationProgress>0f);
+            SetBar(_purificationBar,snapshot.PurificationProgress);
+            Show(_extractionGauge,snapshot.ExtractionProgress>0f || snapshot.ExtractionArmed);
+            SetBar(_extractionBar,snapshot.ExtractionArmed?1f:snapshot.ExtractionProgress);
+            Toggle(_extractionGauge,GaugeArmed,snapshot.ExtractionArmed);
+        }
 
-            _areaName.text = snapshot.AreaName;
-            _areaObjectives.text = snapshot.ObjectiveLine;
-
-            // The gauges appear only while they can be filled, so an empty bar never sits on
-            // screen implying the player should be standing somewhere they cannot yet.
-            Show(_purificationGauge, snapshot.PurificationProgress > 0f);
-            _purificationBar.value = snapshot.PurificationProgress;
-
-            Show(_extractionGauge, snapshot.ExtractionProgress > 0f || snapshot.ExtractionArmed);
-            _extractionBar.value = snapshot.ExtractionArmed ? 1f : snapshot.ExtractionProgress;
-            Toggle(_extractionGauge, GaugeArmed, snapshot.ExtractionArmed);
+        private static void SetBar(ProgressBar bar,float value)
+        {
+            if(bar!=null && bar.value!=value) bar.value=value;
         }
 
         /// <summary>
@@ -1220,13 +1234,13 @@ namespace NeonVoid.UI
         {
             _databaseOpen = true;
             _databaseFilter = null;
-            _databaseSignature = string.Empty;
+            _drawnDatabaseRows = null;
         }
 
         public void CloseDatabaseScreen()
         {
             _databaseOpen = false;
-            _databaseSignature = string.Empty;
+            _drawnDatabaseRows = null;
             Show(_databaseScreen, false);
         }
 
@@ -1248,11 +1262,13 @@ namespace NeonVoid.UI
             Show(_databaseNote, note.Length > 0);
             SetText(_databaseNote, note);
 
-            string signature = $"{sheet.ContentKey()}|{note}|{sheet.CanMove}|{_databaseFilter}";
-            if (signature == _databaseSignature)
+            if(ReferenceEquals(_drawnDatabaseRows,sheet.Rows) && _drawnDatabaseFilter==_databaseFilter &&
+                _drawnDatabaseNote==note && _drawnDatabaseCanMove==sheet.CanMove)
                 return;
-
-            _databaseSignature = signature;
+            _drawnDatabaseRows=sheet.Rows;
+            _drawnDatabaseFilter=_databaseFilter;
+            _drawnDatabaseNote=note;
+            _drawnDatabaseCanMove=sheet.CanMove;
             SetText(
                 _databaseSubtitle,
                 sheet.IsEmpty
@@ -1338,7 +1354,7 @@ namespace NeonVoid.UI
             var button = new Button(() =>
             {
                 _databaseFilter = holding;
-                _databaseSignature = string.Empty;
+                _drawnDatabaseRows = null;
                 DrawDatabase();
             }) { text = label };
             button.AddToClassList("database-filter");
@@ -1355,7 +1371,7 @@ namespace NeonVoid.UI
 
             // Redrawn either way: a refusal is as much a change to what the screen says as a
             // move is, and the signature would otherwise hold the old list.
-            _databaseSignature = string.Empty;
+            _drawnDatabaseRows = null;
         }
 
         private void DrawExtract()
@@ -1705,7 +1721,7 @@ namespace NeonVoid.UI
                     _volumeMutes[i].SetValueWithoutNotify(mix.MutedOf(bus));
 
                 if (_volumeValues[i] != null)
-                    _volumeValues[i].text = mix.MutedOf(bus) ? "음소거" : $"{percent}%";
+                    SetText(_volumeValues[i],mix.MutedOf(bus) ? "음소거" : $"{percent}%");
 
                 Toggle(_volumeRows[i], VolumeSilent, mix.IsSilent(bus));
             }
@@ -1869,11 +1885,13 @@ namespace NeonVoid.UI
             Show(_growthPanel, sheet.Shown);
             if (_growthPanel == null || !sheet.Shown)
             {
-                _growthSignature = string.Empty;
+                _drawnGrowthRows=null;
                 return;
             }
 
-            SetText(_growthPoints, $"미사용 {sheet.UnusedPoints}p · 투자 {sheet.PointsSpent}p · 연결 {sheet.ConnectedCount}/{sheet.Rows.Count}");
+            bool rowsChanged=!ReferenceEquals(_drawnGrowthRows,sheet.Rows);
+            if(rowsChanged)
+                SetText(_growthPoints, $"미사용 {sheet.UnusedPoints}p · 투자 {sheet.PointsSpent}p · 연결 {sheet.ConnectedCount}/{sheet.Rows.Count}");
             var vaccine = save != null && save.Store != null ? save.Store.Snapshot.vaccine : null;
             SetText(_growthPanel.Q<Label>("growthIdentity"), vaccine == null
                 ? "백신 저장 정보 없음"
@@ -1888,7 +1906,7 @@ namespace NeonVoid.UI
             Show(_growthRefusal, sheet.Refusal.Length > 0);
             SetText(_growthRefusal, sheet.Refusal);
 
-            if (_growthRedistribute != null)
+            if (_growthRedistribute != null && rowsChanged)
             {
                 _growthRedistribute.text = $"무료 재분배 ({sheet.PointsSpent}p 회수)";
                 _growthRedistribute.SetEnabled(sheet.CanInvest && sheet.PointsSpent > 0);
@@ -1896,12 +1914,8 @@ namespace NeonVoid.UI
 
             // The table is twenty-two rows and changes only when a purchase lands. Rebuilding
             // it sixty times a second would be work for nothing.
-            string signature =
-                $"{sheet.UnusedPoints}|{sheet.PointsSpent}|{sheet.CanInvest}|{sheet.Refusal}|{sheet.ContentKey()}";
-            if (signature == _growthSignature)
-                return;
-
-            _growthSignature = signature;
+            if (!rowsChanged) return;
+            _drawnGrowthRows=sheet.Rows;
             RebuildGrowthRows(sheet);
         }
 
@@ -2125,7 +2139,7 @@ namespace NeonVoid.UI
 
         private static void SetText(Label label, string text)
         {
-            if (label != null)
+            if (label != null && label.text != text)
                 label.text = text;
         }
 
@@ -2312,7 +2326,7 @@ namespace NeonVoid.UI
 
         private static void Toggle(VisualElement element, string className, bool on)
         {
-            if (element == null)
+            if (element == null || element.ClassListContains(className)==on)
                 return;
 
             if (on)

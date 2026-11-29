@@ -29,6 +29,15 @@ namespace NeonVoid.UI
             StatusEffectId.SkillHaste, StatusEffectId.Regeneration, StatusEffectId.Pierce
         };
         private readonly Label[] _chips = new Label[Order.Length];
+        private readonly int[] _stacks=new int[Order.Length], _longest=new int[Order.Length];
+        private readonly int[] _shownStacks=new int[Order.Length], _shownTenths=new int[Order.Length];
+        private static readonly System.Collections.Generic.Dictionary<StatusEffectId,int> StatusIndex=BuildStatusIndex();
+        private static System.Collections.Generic.Dictionary<StatusEffectId,int> BuildStatusIndex()
+        {
+            var map=new System.Collections.Generic.Dictionary<StatusEffectId,int>();
+            for(int i=0;i<Order.Length;i++) map.Add(Order[i],i);
+            return map;
+        }
         private CombatActor _actor;
         private PlayerSimulationDriver _driver;
         private PluginProcDirector _procs;
@@ -37,6 +46,8 @@ namespace NeonVoid.UI
         {
             if (_root == root) return;
             _root = root;
+            Array.Clear(_shownStacks,0,_shownStacks.Length);
+            Array.Clear(_shownTenths,0,_shownTenths.Length);
             _mission = root.Q("missionPanel");
             _level = root.Q<Label>("missionLevel");
             _plugins = root.Q<Label>("pluginCount");
@@ -82,7 +93,7 @@ namespace NeonVoid.UI
 
         private static void Visible(VisualElement element,bool visible)
         {
-            if(element!=null) element.EnableInClassList("hidden",!visible);
+            if(element!=null && element.ClassListContains("hidden")==visible) element.EnableInClassList("hidden",!visible);
         }
 
         public void Draw(VisualElement root, CombatActor actor, PlayerSkillCaster caster,
@@ -139,23 +150,31 @@ namespace NeonVoid.UI
                     "플러그인 "+loadout.Count+" · 비활성 "+loadout.Suppressed.Count);
             }
 
+            Array.Clear(_stacks,0,_stacks.Length);
+            Array.Clear(_longest,0,_longest.Length);
+            if(actor!=null && actor.Status!=null)
+            {
+                var instances=actor.Status.Instances;
+                for(int i=0;i<instances.Count;i++)
+                {
+                    var instance=instances[i];
+                    if(!StatusIndex.TryGetValue(instance.Id,out int index)) continue;
+                    _stacks[index]=(int)Math.Min(int.MaxValue,(long)_stacks[index]+Math.Max(0,instance.Stacks));
+                    _longest[index]=Math.Max(_longest[index],instance.RemainingTicks);
+                }
+            }
             for(int i=0;i<Order.Length;i++)
             {
                 var chip=_chips[i];
                 if(chip==null) continue;
-                int stacks=0, longest=0;
-                if(actor!=null && actor.Status!=null)
-                {
-                    foreach(var instance in actor.Status.Instances)
-                        if(instance.Id==Order[i])
-                        {
-                            stacks=(int)Math.Min(int.MaxValue,(long)stacks+Math.Max(0,instance.Stacks));
-                            longest=Math.Max(longest,instance.RemainingTicks);
-                        }
-                }
+                int stacks=_stacks[i];
+                int tenths=(int)((Math.Max(0L,_longest[i])+3L)/6L);
                 Visible(chip,stacks>0);
-                if(stacks>0)
-                    Text(chip,StatusName(Order[i])+(stacks>1?" ×"+stacks:"")+" "+Seconds(longest)+"초");
+                if(stacks>0 && (stacks!=_shownStacks[i] || tenths!=_shownTenths[i]))
+                    Text(chip,StatusName(Order[i])+(stacks>1?" ×"+stacks:"")+" "+
+                        (tenths/10.0).ToString("0.0",System.Globalization.CultureInfo.InvariantCulture)+"초");
+                _shownStacks[i]=stacks;
+                _shownTenths[i]=tenths;
             }
         }
 

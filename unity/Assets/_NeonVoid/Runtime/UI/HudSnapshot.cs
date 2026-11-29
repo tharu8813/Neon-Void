@@ -147,7 +147,7 @@ namespace NeonVoid.UI
 
         /// <summary>"72 / 100", the way a bar's own label reads.</summary>
         public static string Pool(float current, float max) =>
-            $"{Round(current)} / {Round(max)}";
+            $"{DisplayRound(current)} / {DisplayRound(max)}";
 
         /// <summary>
         /// "2 / 3". Shown even at 0, because an area with nothing done yet still has to say
@@ -160,7 +160,7 @@ namespace NeonVoid.UI
         /// that is the only time the number tells the player anything they cannot already see.
         /// </summary>
         public string ShieldLine =>
-            ShieldLayers > 1 ? $"{Round(Shield)} ({ShieldLayers})" : Round(Shield).ToString();
+            ShieldLayers > 1 ? $"{DisplayRound(Shield)} ({ShieldLayers})" : DisplayRound(Shield).ToString();
 
         internal static float Clamp01(float value)
         {
@@ -178,7 +178,10 @@ namespace NeonVoid.UI
         private static float Fraction(float current, float max) =>
             max <= 0f || float.IsNaN(max) ? 0f : Clamp01(current / max);
 
-        private static int Round(float value)
+        public static bool SamePoolText(float current,float max,float priorCurrent,float priorMax) =>
+            DisplayRound(current)==DisplayRound(priorCurrent) && DisplayRound(max)==DisplayRound(priorMax);
+
+        public static int DisplayRound(float value)
         {
             if (float.IsNaN(value) || value <= 0f)
                 return 0;

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Text;
 using NeonVoid.Combat;
 using NeonVoid.Progression.Save;
+using NeonVoid.UI;
 using UnityEngine;
 
 namespace NeonVoid.Progression
@@ -41,6 +42,8 @@ namespace NeonVoid.Progression
         private CombatStats _uninvested;
         private bool _captured;
         private int _purchases;
+        private readonly GrowthSheetCache _sheetCache=new GrowthSheetCache();
+        public GrowthSheet ReadSheet()=>_sheetCache.Read(Uninvested,Vaccine,CanInvest,LastRefusal);
 
         /// <summary>Why the last refused call was refused. Empty after one that succeeded.</summary>
         public string LastRefusal { get; private set; } = string.Empty;

@@ -23,6 +23,15 @@ namespace NeonVoid.Tests
                 false, string.Empty, 0f, 0f,
                 0f, 0f, false);
 
+        [Test]
+        public void PoolTextChangesOnlyAtTheDisplayedRoundingBoundary()
+        {
+            Assert.IsTrue(HudSnapshot.SamePoolText(99.1f,100f,99.4f,100f));
+            Assert.IsFalse(HudSnapshot.SamePoolText(99.49f,100f,99.51f,100f));
+            Assert.IsFalse(HudSnapshot.SamePoolText(99f,100f,99f,101f));
+            Assert.IsTrue(HudSnapshot.SamePoolText(float.NaN,0f,-1f,0f));
+        }
+
         // --- pools ---------------------------------------------------------------------------
 
         [Test]

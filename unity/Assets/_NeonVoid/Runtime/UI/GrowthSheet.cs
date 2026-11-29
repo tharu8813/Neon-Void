@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using NeonVoid.Combat;
 using NeonVoid.Progression;
+using NeonVoid.Progression.Save;
 
 namespace NeonVoid.UI
 {
@@ -188,13 +189,7 @@ namespace NeonVoid.UI
             if (!open || growth == null)
                 return Closed;
 
-            return Build(
-                growth.Uninvested,
-                growth.Allocation,
-                growth.UnusedStatPoints,
-                growth.PointsSpent,
-                growth.CanInvest,
-                growth.LastRefusal);
+            return growth.ReadSheet();
         }
 
         /// <summary>
@@ -326,4 +321,34 @@ namespace NeonVoid.UI
         public override string ToString() =>
             Shown ? $"성장 · 미사용 {UnusedPoints}p · 투자 {PointsSpent}p · {Rows.Count}행" : "closed";
     }
+    /// <summary>Exact content comparison, including in-place edits and equal-count replacements.
+    /// The director owns one cache for its captured, immutable uninvested baseline.</summary>
+    public sealed class GrowthSheetCache
+    {
+        private readonly List<StatInvestmentState> _entries=new List<StatInvestmentState>();
+        private GrowthSheet _sheet;
+        private bool _ready;
+        public GrowthSheet Read(in CombatStats basis,VaccineSaveState vaccine,bool canInvest,string refusal)
+        {
+            var entries=vaccine?.permanentInvestments;
+            int count=entries?.Count??0;
+            int unused=vaccine?.unusedStatPoints??0;
+            refusal=refusal??string.Empty;
+            bool same=_ready && unused==_sheet.UnusedPoints && canInvest==_sheet.CanInvest &&
+                refusal==_sheet.Refusal && count==_entries.Count;
+            for(int i=0;same && i<count;i++)
+            {
+                var a=entries[i];var b=_entries[i];
+                same=a==null?b==null:b!=null && a.stat==b.stat && a.steps==b.steps && a.pointsSpent==b.pointsSpent;
+            }
+            if(same) return _sheet;
+            _sheet=GrowthSheet.Build(basis,VaccineInvestments.Read(vaccine),unused,
+                VaccineInvestments.PointsSpent(vaccine),canInvest,refusal);
+            _entries.Clear();
+            for(int i=0;i<count;i++) _entries.Add(entries[i]?.Clone());
+            _ready=true;
+            return _sheet;
+        }
+    }
+
 }
