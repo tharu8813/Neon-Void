@@ -233,6 +233,10 @@
 
 - D-001/D-017: 현재 세대의 정화 영수증은 존재하지만 철수/사망 영수증이 없는 run 수를 메뉴에 읽기 전용 안내. ID 할당만으로 의뢰 시작이나 크래시를 판단하지 않고, 이전 세대 영수증은 중복 방지용으로 그대로 보존. 저장 스냅샷 교체 시에만 진단을 재계산한다. 입장 허용 조건·정산·복제·스키마·기존 자동 준비 정책 변경 없음. EditMode 3개 작성, Unity 실행 미검증. [출시 차단 목록](RELEASE_GATES.md).
 
+## P9 Windows 내부 QA 패키징 1차
+
+- clean HEAD의 Unity 프로젝트만 임시 추출, URP/루프 씬 생성, QA 전용 제품 ID와 샌드박스 설정, Windows x64 엄격 빌드, native report/PE/데이터 파일 검증, ZIP/파일별 SHA-256/출처 인벤토리 기록. 원본 프로젝트 설정/저장 및 출시 버전은 변경하지 않는다. Python 합성 테스트 5개 추가. 실제 빌드, 서명, 권리 승인 및 Windows 플레이 미검증. [빌드 절차](WINDOWS_QA_BUILD.md).
+
 ## 저장/QA 차단 정책
 
 - 자동 `Repository integrity and Python tests (no Unity runtime)`는 라이선스 비의존 구조·데이터·검증기 검사이며, C# 컴파일/Unity 실행 통과의 증거가 아니다. 동일 워크플로를 수동 실행했을 때의 `Unity verification gate`는 라이선스 확인, 검증기 자체 테스트, EditMode와 PlayMode의 실제 통과 증거가 모두 있어야 성공한다. 라이선스 미설정/skip, XML 누락, 0개 통과 또는 결과 불일치는 검증 실패다. 로컬 Unity Hub 환경의 검증은 해당 head SHA 및 두 원본 XML을 별도로 기록한다. Windows 독립 실행 빌드와 수동 QA는 별도 게이트다. 로컬 검증은 `python tools/ci/run_unity_local.py`로 실행하고 생성된 `summary.json`과 원본 XML을 같은 커밋의 증거로 보관한다. 로컬 증거는 hosted 체크를 자동으로 통과시키지 않는다.

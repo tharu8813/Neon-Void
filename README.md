@@ -82,4 +82,8 @@ python tools/ci/run_unity_local.py
 
 공식 문서: [Unity 6.3 라이선스 안내](https://docs.unity.com/en-us/engine/6000.3/manual/get-started/install-and-upgrade/licenses-and-activation/manual-license-activation/manual-activation-cmd-win), [Unity CLI 테스트 옵션](https://github.com/Unity-Technologies/skills/blob/main/skills/unity-cli/references/build-run-test.md).
 
+## Windows 내부 QA 패키지 (P9)
+
+[빌드 및 패키징 실행 문서](docs/WINDOWS_QA_BUILD.md)에 따라 라이선스가 있는 Windows PC에서 `python tools/ci/build_windows_qa.py --editor <Unity.exe 경로>`를 실행할 수 있습니다. 원본 체크아웃과 실제 저장을 변경하지 않는 QA 전용 빌드이며 정식 출시가 아닙니다. 실제 빌드 및 Windows 플레이는 별도 확인이 필요합니다.
+
 **제3자 패키지나 에셋을 쓰는 것은 적극 허용합니다.** 단 출처·라이선스·버전·배포 권한 확인 없이 소스 저장소에 넣거나 유료 에셋을 무단 복제하지 않습니다. 자세한 기준은 `docs/09_EXTERNAL_ASSETS.md`에 있습니다.

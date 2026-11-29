@@ -221,6 +221,8 @@ namespace NeonVoid.EditorTools
             AssetDatabase.Refresh();
             if (!saved)
             {
+                if (_automated || Application.isBatchMode)
+                    throw new IOException("Neon Void loop scene could not be saved.");
                 Debug.LogError("Neon Void loop scene could not be saved.");
                 return;
             }
