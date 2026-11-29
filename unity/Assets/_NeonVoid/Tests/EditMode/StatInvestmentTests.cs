@@ -237,6 +237,8 @@ namespace NeonVoid.Tests
             $"{s.AttackDamage}|{s.AbilityPower}|{s.CritDamageMultiplier}|{s.CritChancePercent}|" +
             $"{s.PhysicalPenFlat}|{s.PhysicalPenPercent}|{s.MagicPenFlat}|{s.MagicPenPercent}|" +
             $"{s.PhysicalArmor}|{s.MagicResistance}|{s.MaxHealth}|{s.OnHitLifestealPercent}|" +
-            $"{s.OmnivampPercent}|{s.SkillHaste}|{s.TenacityPercent}";
+            $"{s.OmnivampPercent}|{s.SkillHaste}|{s.TenacityPercent}|" +
+            $"{s.MoveSpeedBonus}|{s.AttacksPerSecondBonus}|{s.ProjectileSpeedBonusMultiplier}|" +
+            $"{s.ProjectileSizeBonus}|{s.LuckPercentPoints}|{s.MaxManaBonus}|{s.ManaRegenBonus}";
     }
 }
