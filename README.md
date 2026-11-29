@@ -64,9 +64,9 @@ Python 레거시 다섯 JSON(`save.json`, `settings.json`, `profile.json`, `anti
 
 ## CI 및 실제 테스트
 
-push/PR 자동 CI는 `.github/workflows/repository-checks.yml`의 **Repository checks (no Unity runtime)** 입니다. 패키지 구조, Unity 자산 메타데이터, assembly 정의, 패키지 lock 및 Python 검증기 테스트를 수행합니다. 이 성공은 C# 컴파일이나 Unity 실행 검증이 아닙니다.
+push/PR 자동 CI는 `.github/workflows/repository-checks.yml`의 **Repository checks and opt-in Unity verification** 입니다. 패키지 구조, Unity 자산 메타데이터, assembly 정의, 패키지 lock 및 Python 검증기 테스트를 수행합니다. 이 성공은 C# 컴파일이나 Unity 실행 검증이 아닙니다.
 
-`.github/workflows/unity-runtime-verification.yml`의 **Unity runtime verification (licensed)** 은 라이선스가 준비되었을 때 수동 실행하는 별도 워크플로입니다(기본 브랜치에 해당 workflow_dispatch 정의가 반영된 후 Actions에서 실행 가능). 공식 Unity CLI로 EditMode와 PlayMode를 실행합니다. 두 모드의 원본 NUnit3 XML과 JUnit XML을 별도 아티팩트로 저장하고, 원본 보고서가 없거나 실제 통과 테스트가 0개이거나 실패/판정 불가/집계 불일치가 있으면 검증을 거부합니다. `Unity verification gate`는 라이선스 확인·검증기 자체 테스트·Unity 테스트가 모두 성공해야 통과합니다.
+동일 워크플로의 **Unity verification gate** 및 라이선스 관련 잡은 수동 실행(workflow_dispatch)에서만 동작합니다. 기본 브랜치에 정의가 반영된 후 Actions에서 실행할 수 있습니다. 일반 push/PR의 성공은 저장소 검사에만 해당하며 Unity 검증 잡은 명시적으로 skipped 상태입니다. 공식 Unity CLI로 EditMode와 PlayMode를 실행합니다. 두 모드의 원본 NUnit3 XML과 JUnit XML을 별도 아티팩트로 저장하고, 원본 보고서가 없거나 실제 통과 테스트가 0개이거나 실패/판정 불가/집계 불일치가 있으면 검증을 거부합니다. `Unity verification gate`는 라이선스 확인·검증기 자체 테스트·Unity 테스트가 모두 성공해야 통과합니다.
 
 **Hosted CI:** 해당 러너에서 사용할 수 있고 Unity가 지원하는 라이선스 파일이 있는 경우에만 `UNITY_LICENSE_FILE_BASE64`를 Actions 시크릿으로 등록합니다. 수동 실행 시 미설정 또는 활성화 실패는 명시적인 실패입니다. 자동 저장소 검사와 별도로 실제 Unity 검증 증거를 확보하기 전에는 병합/출시 완료로 보고하지 않습니다. 라이선스 파일은 자격증명이므로 저장소·로그·아티팩트에 넣지 않습니다.
 
