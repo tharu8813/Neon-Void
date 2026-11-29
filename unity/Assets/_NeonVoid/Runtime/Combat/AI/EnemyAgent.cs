@@ -150,7 +150,7 @@ namespace NeonVoid.Combat.AI
             // Sorted by actor id so perception order is stable and the decision is reproducible.
             _knownActors.Sort((a, b) => a.ActorId.CompareTo(b.ActorId));
 
-            if (_perceptionBuffer.Length != _knownActors.Count)
+            if (_perceptionBuffer.Length < _knownActors.Count)
                 _perceptionBuffer = new PerceivedActor[_knownActors.Count];
         }
 
