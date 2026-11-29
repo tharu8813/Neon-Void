@@ -1,6 +1,9 @@
 using System.Collections;
 using NeonVoid.Combat;
 using NeonVoid.Combat.AI;
+using NeonVoid.Combat.Projectiles;
+using NeonVoid.Missions;
+using NeonVoid.Plugins;
 using NeonVoid.Presentation;
 using NUnit.Framework;
 using UnityEngine;
@@ -110,6 +113,176 @@ namespace NeonVoid.Tests.PlayModeTests
             Transform player = _arena.PlayerObject.transform;
             player.position = new Vector3(player.position.x, to.y, player.position.z);
             _arena.Driver.TeleportTo(new Vector2(to.x, to.z));
+        }
+
+        // --- P8 / D-008: test-only candidate prototypes, never granted or saved ----------------
+
+        private enum Candidate { Baseline, Parallel, Overclock }
+
+        private sealed class CandidateResult
+        {
+            public int Volleys, BranchShots, BranchHits, MainHits, BossResolutions, HazardHits;
+            public int AttackInterval, ProcResolutions;
+            public float BossHealthLost, PlayerHealthLost, HazardDamagePerHit;
+        }
+
+        // Experimental magnitudes, not catalog entries or approved tuning.
+        private const int CandidateTrialTicks = 480;
+        private const int ParallelWindowTicks = 120;
+        private const float ParallelDamageScale = 0.5f;
+        private const float OverclockDamageMultiplier = 1.25f;
+        private const float OverclockRateBonus = 1f;
+        private const float OverclockHazardMultiplier = 1.5f;
+
+        private IEnumerator CandidateTrial(Candidate candidate, CandidateResult report)
+        {
+            yield return Arena();
+            _arena.Procs.Loadout.Clear();
+            _arena.Procs.PushPassivesToOwner();
+            var stats = CombatStats.StartingVaccine();
+            stats.MaxHealth = 100000;
+            if (candidate == Candidate.Overclock)
+            {
+                stats.AttackDamage *= OverclockDamageMultiplier;
+                stats.AttacksPerSecondBonus += OverclockRateBonus;
+            }
+            _arena.Player.Configure(PrototypeArena.PlayerTeam, stats);
+            _arena.PlayerObject.transform.forward = Vector3.forward;
+
+            // Use the actual authored CPU hazard geometry and cadence. Only the experimental
+            // overclock fixture changes its damage; no authored asset or runtime policy changes.
+            var original = AreaHazards.For(HardwareId.Cpu);
+            float hazardDamage = original.Damage *
+                (candidate == Candidate.Overclock ? OverclockHazardMultiplier : 1f);
+            var shape = new AreaHazardShape(original.Kind, original.TelegraphTicks,
+                original.ActiveTicks, original.RestTicks, original.RadiusUnits, hazardDamage,
+                original.MovesBetweenCycles);
+            var hazardObject = _arena.Track(new GameObject("P8 candidate hazard"));
+            var hazard = hazardObject.AddComponent<AreaHazard>();
+            hazard.Configure(shape, new[] { _arena.PlayerObject.transform.position }, 0, 1u);
+            report.HazardDamagePerHit = hazardDamage;
+
+            // Both branches share the real player's attribution and existing proc router.
+            // There is no second CombatActor, reward source, or recursive ShotFired emission.
+            var detonation = PluginCatalog.DetonationGlyph();
+            Assert.AreEqual(PluginGrantVerdict.Granted, _arena.Procs.Grant(detonation, out string reason), reason);
+            int procBefore = _arena.Procs.ResolvedCountOf(detonation.EffectId);
+            long start = _arena.Runner.TickIndex;
+            int ownerId = _arena.Player.ActorId;
+            report.AttackInterval = _arena.Attacker.IntervalTicks;
+
+            void OnVolley(Vector3 direction)
+            {
+                report.Volleys++;
+                if (candidate != Candidate.Parallel ||
+                    _arena.Runner.TickIndex - start > ParallelWindowTicks) return;
+
+                // Distinct origin, aimed at the same stationary boss, with its own normal
+                // projectile ledger. This is a bounded geometry experiment, not an ability UI.
+                var shot = _arena.Track(new GameObject("P8 parallel branch"));
+                shot.transform.position = _arena.PlayerObject.transform.position +
+                    Vector3.right * 1.2f + direction * 0.5f;
+                Vector3 aim = _boss.transform.position - shot.transform.position;
+                aim.y = 0;
+                shot.AddComponent<CombatProjectile>().Launch(_arena.Player,
+                    new DamageRequest { AdRatio = ParallelDamageScale, Type = DamageType.Physical },
+                    aim.normalized, 15f, 60, 1, ParallelDamageScale);
+                report.BranchShots++;
+            }
+
+            void OnHit(HitReport hit)
+            {
+                if (!hit.Landed) return;
+                Assert.AreEqual(ownerId, hit.SourceActorId);
+                if (hit.Origin != HitOrigin.Projectile || hit.TargetActorId != _boss.ActorId) return;
+                if (Mathf.Approximately(hit.OnHitEffectScale, ParallelDamageScale))
+                    report.BranchHits++;
+                else
+                    report.MainHits++;
+            }
+
+            void OnBossDamage(CombatActor actor, DamageOutcome outcome) => report.BossHealthLost += outcome.HealthRemoved;
+            void OnPlayerDamage(CombatActor actor, DamageOutcome outcome) => report.PlayerHealthLost += outcome.HealthRemoved;
+            void OnBossResolved(BossTelegraph attack) => report.BossResolutions++;
+            _arena.Attacker.ShotFired += OnVolley;
+            _arena.Player.HitLanded += OnHit;
+            _boss.DamageTaken += OnBossDamage;
+            _arena.Player.DamageTaken += OnPlayerDamage;
+            _brain.AttackResolved += OnBossResolved;
+            Physics.SyncTransforms();
+            _arena.Attacker.enabled = true;
+            try
+            {
+                yield return _arena.Tick(CandidateTrialTicks);
+                report.HazardHits = hazard.HitsDealt;
+                report.ProcResolutions = _arena.Procs.ResolvedCountOf(detonation.EffectId) - procBefore;
+                Assert.IsTrue(_boss.IsAlive);
+                Assert.IsTrue(_arena.Player.IsAlive);
+                Assert.Greater(report.BossResolutions, 0);
+                Assert.Greater(report.HazardHits, 0);
+                Assert.Greater(report.MainHits, 0);
+                Assert.Greater(report.ProcResolutions, 0);
+                Assert.Greater(report.BossHealthLost, 0);
+                Assert.Greater(report.PlayerHealthLost, 0);
+                Assert.IsFalse(float.IsNaN(report.BossHealthLost) || float.IsInfinity(report.BossHealthLost));
+                Assert.IsFalse(float.IsNaN(report.PlayerHealthLost) || float.IsInfinity(report.PlayerHealthLost));
+                Assert.AreEqual(1, _arena.Procs.Loadout.OwnedCount);
+            }
+            finally
+            {
+                _arena.Attacker.enabled = false;
+                _arena.Attacker.ShotFired -= OnVolley;
+                _arena.Player.HitLanded -= OnHit;
+                _boss.DamageTaken -= OnBossDamage;
+                _arena.Player.DamageTaken -= OnPlayerDamage;
+                _brain.AttackResolved -= OnBossResolved;
+            }
+            Debug.Log($"P8 {candidate}: volleys={report.Volleys}, branch={report.BranchShots}/{report.BranchHits}, " +
+                $"bossLoss={report.BossHealthLost}, playerLoss={report.PlayerHealthLost}, " +
+                $"hazardHits={report.HazardHits}, bossResolutions={report.BossResolutions}, procs={report.ProcResolutions}");
+        }
+
+        [UnityTest]
+        public IEnumerator ParallelCandidateAddsBoundedSecondOriginAgainstCpuBoss()
+        {
+            var baseline = new CandidateResult();
+            yield return CandidateTrial(Candidate.Baseline, baseline);
+            TearDown();
+            yield return null;
+
+            var parallel = new CandidateResult();
+            yield return CandidateTrial(Candidate.Parallel, parallel);
+            Assert.AreEqual(baseline.AttackInterval, parallel.AttackInterval);
+            Assert.AreEqual(baseline.Volleys, parallel.Volleys);
+            Assert.AreEqual(0, baseline.BranchShots);
+            Assert.Greater(parallel.BranchShots, 0);
+            Assert.Greater(parallel.BranchHits, 0);
+            Assert.LessOrEqual(parallel.BranchHits, parallel.BranchShots);
+            Assert.LessOrEqual(parallel.BranchShots, 1 + ParallelWindowTicks / parallel.AttackInterval);
+            Assert.Less(parallel.BranchShots, parallel.Volleys, "the trial window must expire");
+            Assert.Greater(parallel.BossHealthLost, baseline.BossHealthLost);
+        }
+
+        [UnityTest]
+        public IEnumerator OverclockCandidateTradesBossDamageForActualHazardDamage()
+        {
+            var baseline = new CandidateResult();
+            yield return CandidateTrial(Candidate.Baseline, baseline);
+            TearDown();
+            yield return null;
+
+            var overclock = new CandidateResult();
+            yield return CandidateTrial(Candidate.Overclock, overclock);
+            Assert.Less(overclock.AttackInterval, baseline.AttackInterval);
+            Assert.GreaterOrEqual(overclock.AttackInterval, 6); // Current draft 10 volleys/s cap.
+            Assert.Greater(overclock.Volleys, baseline.Volleys);
+            Assert.Greater(overclock.BossHealthLost, baseline.BossHealthLost);
+            Assert.AreEqual(baseline.HazardHits, overclock.HazardHits);
+            Assert.AreEqual(baseline.BossResolutions, overclock.BossResolutions);
+            Assert.AreEqual(baseline.HazardDamagePerHit * OverclockHazardMultiplier,
+                overclock.HazardDamagePerHit, 0.001f);
+            Assert.Greater(overclock.PlayerHealthLost, baseline.PlayerHealthLost);
+            Assert.AreEqual(0, overclock.BranchShots);
         }
 
         // --- the telegraph ----------------------------------------------------------------

@@ -217,6 +217,10 @@
 
 - 라이선스가 있는 에디터용 opt-in 전투 시험 실행기, 새 디렉터리/동일 clean head/원본 XML 및 JSON 해시/비교 CSV를 추가한다. 8개 schema 2 보고서와 실제 통과한 export 테스트를 요구한다. 합성 Python 검증은 Unity 실측을 대체하지 않는다. P7 수치 조정 및 P8 미승인 정책은 보류. [실행 문서](BALANCE_ANALYSIS.md).
 
+## P8 신화 후보 독립 시험 1차 (D-008 미승인)
+
+- CPU 코어 워처와 실제 과열 hazard를 사용하는 합성 PlayMode 비교 2개: 병렬 처리(120틱 동안 별도 발사 원점, 피해/적중 효과 0.5배), 오버클럭 특이점(AD 1.25배, 기본 공속 +1발/초, 과열 피해 1.5배). 모두 시험값이며 정식 수치가 아니다. 기준 480틱과 비교하여 실제 피해/발리/분기 수/발동/보스 및 환경 위험 기록. 카탈로그·등급 확률·저장 미변경, Unity 실행 및 실측 미확보. [후보 시험 문서](MYTHIC_CANDIDATE_TRIALS.md).
+
 ## 저장/QA 차단 정책
 
 - 자동 `Repository integrity and Python tests (no Unity runtime)`는 라이선스 비의존 구조·데이터·검증기 검사이며, C# 컴파일/Unity 실행 통과의 증거가 아니다. 동일 워크플로를 수동 실행했을 때의 `Unity verification gate`는 라이선스 확인, 검증기 자체 테스트, EditMode와 PlayMode의 실제 통과 증거가 모두 있어야 성공한다. 라이선스 미설정/skip, XML 누락, 0개 통과 또는 결과 불일치는 검증 실패다. 로컬 Unity Hub 환경의 검증은 해당 head SHA 및 두 원본 XML을 별도로 기록한다. Windows 독립 실행 빌드와 수동 QA는 별도 게이트다. 로컬 검증은 `python tools/ci/run_unity_local.py`로 실행하고 생성된 `summary.json`과 원본 XML을 같은 커밋의 증거로 보관한다. 로컬 증거는 hosted 체크를 자동으로 통과시키지 않는다.
