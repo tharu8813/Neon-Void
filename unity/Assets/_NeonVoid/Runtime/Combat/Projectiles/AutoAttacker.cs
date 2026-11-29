@@ -515,26 +515,13 @@ namespace NeonVoid.Combat.Projectiles
 
         private void Fire(Vector3 direction, float onHitEffectScale, float homingTurnDegreesPerTick)
         {
-            var orb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            orb.name = "NV Shot";
-            orb.transform.position = transform.position + direction * 1.0f;
-            orb.transform.localScale = Vector3.one * (2f * EffectiveProjectileRadius);
-
-            // The visual must not take part in physics: the projectile does its own sweep, and
-            // a collider here would also push the player around.
-            CombatSurfaceVisual.RemovePrimitiveCollider(orb);
-
-            if (projectileMaterial != null)
-            {
-                var renderer = orb.GetComponent<Renderer>();
-                if (renderer != null)
-                    renderer.sharedMaterial = projectileMaterial;
-            }
-
-            orb.AddComponent<CombatProjectile>().Launch(
+            float radius=EffectiveProjectileRadius;
+            var shot=ProjectilePool.Rent(_runner,"NV Shot",transform.position+direction*1.0f,
+                2f*radius,projectileMaterial);
+            shot.Launch(
                 _actor, BasicAttackRequest(), direction,
                 EffectiveProjectileSpeed, projectileLifetimeTicks, EffectiveMaxTargets,
-                onHitEffectScale, EffectiveProjectileRadius, homingTurnDegreesPerTick);
+                onHitEffectScale, radius, homingTurnDegreesPerTick);
         }
     }
 }

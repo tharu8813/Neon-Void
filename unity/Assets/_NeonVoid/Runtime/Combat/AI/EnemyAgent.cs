@@ -337,10 +337,7 @@ namespace NeonVoid.Combat.AI
         /// Fires a shot, through the same <see cref="CombatProjectile"/> the player uses - so it
         /// sweeps rather than tunnelling, stops on walls, and cannot hit the same target twice.
         /// <para>
-        /// docs/01 also asks for 탄환 pooling on this archetype. Not done: one shot every 90
-        /// ticks from a handful of enemies allocates far less than the thousands of enemies
-        /// docs/02 section 9 has pooling in mind for, and a pool that is written before anything
-        /// measures it is a guess with a lifetime. It is noted, not forgotten.
+        /// Uses the same runner-owned projectile pool as the player's ordinary shots.
         /// </para>
         /// </summary>
         private void Fire(CombatActor target, in DamageRequest request)
@@ -352,23 +349,9 @@ namespace NeonVoid.Combat.AI
 
             direction.Normalize();
 
-            var orb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            orb.name = $"NV Shot ({_archetype.DocumentId})";
-            orb.transform.position = transform.position + direction * 0.8f;
-            orb.transform.localScale = Vector3.one * 0.3f;
-
-            // The visual must not take part in physics: the projectile does its own sweep, and
-            // a collider here would shove the shooter and block its own line of sight.
-            CombatSurfaceVisual.RemovePrimitiveCollider(orb);
-
-            if (projectileMaterial != null)
-            {
-                var renderer = orb.GetComponent<Renderer>();
-                if (renderer != null)
-                    renderer.sharedMaterial = projectileMaterial;
-            }
-
-            orb.AddComponent<CombatProjectile>().Launch(
+            var shot=ProjectilePool.Rent(_runner,$"NV Shot ({_archetype.DocumentId})",
+                transform.position+direction*0.8f,0.3f,projectileMaterial);
+            shot.Launch(
                 _self, request, direction,
                 _archetype.ProjectileSpeedUnitsPerSecond,
                 _archetype.ProjectileLifetimeTicks,

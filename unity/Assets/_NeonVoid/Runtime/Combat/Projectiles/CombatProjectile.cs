@@ -52,6 +52,21 @@ namespace NeonVoid.Combat.Projectiles
         private SimulationRunner _runner;
         private bool _launched;
         private CombatSurfaceVisual _visual;
+        private ProjectilePool _pool;
+        private RaycastHit[] _sweepBuffer;
+        private Collider[] _acquireBuffer;
+        public const int QueryBufferSize = 16;
+        private static readonly System.Collections.Generic.IComparer<RaycastHit> DistanceComparer = new HitDistanceComparer();
+        private sealed class HitDistanceComparer : System.Collections.Generic.IComparer<RaycastHit>
+        {
+            public int Compare(RaycastHit a, RaycastHit b) => a.distance.CompareTo(b.distance);
+        }
+
+        internal void BindPool(ProjectilePool pool, SimulationRunner runner)
+        {
+            _pool=pool;
+            _runner=runner;
+        }
 
         /// <summary>
         /// Fraction of their damage the effects this shot triggers deal. 1 for a normal shot,
@@ -97,14 +112,15 @@ namespace NeonVoid.Combat.Projectiles
             _direction = direction.sqrMagnitude > 1e-6f ? direction.normalized : Vector3.forward;
             _speedUnitsPerSecond = Mathf.Max(0f, speedUnitsPerSecond);
             _ticksRemaining = Mathf.Max(1, lifetimeTicks);
-            _ledger = new ProjectileHitLedger(Mathf.Max(1, maxTargets));
+            if(_ledger==null) _ledger=new ProjectileHitLedger(Mathf.Max(1,maxTargets));
+            else _ledger.ResetForReuse(Mathf.Max(1,maxTargets));
             _launched = true;
-            _visual = CombatSurfaceVisual.Bind(gameObject,
-                attacker != null && attacker.TeamId != 0 ? CombatSurfaceKind.HostileShot :
-                IsHoming ? CombatSurfaceKind.HomingShot : CombatSurfaceKind.PlayerShot,
-                _radiusUnits);
+            CombatSurfaceKind kind=attacker != null && attacker.TeamId != 0 ? CombatSurfaceKind.HostileShot :
+                IsHoming ? CombatSurfaceKind.HomingShot : CombatSurfaceKind.PlayerShot;
+            if(_visual==null) _visual=CombatSurfaceVisual.Bind(gameObject,kind,_radiusUnits);
+            else _visual.Reset(kind,_radiusUnits);
 
-            _runner = FindFirstObjectByType<SimulationRunner>();
+            if(_runner==null) _runner = FindFirstObjectByType<SimulationRunner>();
             if (_runner != null)
                 _runner.Register(this);
             else
@@ -190,13 +206,21 @@ namespace NeonVoid.Combat.Projectiles
             if (_attacker == null)
                 return null;
 
-            Collider[] near = Physics.OverlapSphere(
-                transform.position, DraftHomingAcquireRangeUnits, ~0, QueryTriggerInteraction.Ignore);
+            if(_acquireBuffer==null) _acquireBuffer=new Collider[QueryBufferSize];
+            Collider[] near=_acquireBuffer;
+            int count=Physics.OverlapSphereNonAlloc(transform.position,DraftHomingAcquireRangeUnits,
+                near,~0,QueryTriggerInteraction.Ignore);
+            if(count==near.Length)
+            {
+                near=Physics.OverlapSphere(transform.position,DraftHomingAcquireRangeUnits,
+                    ~0,QueryTriggerInteraction.Ignore);
+                count=near.Length;
+            }
 
             CombatActor best = null;
             float bestDistance = float.MaxValue;
 
-            for (int i = 0; i < near.Length; ++i)
+            for (int i = 0; i < count; ++i)
             {
                 var candidate = near[i].GetComponentInParent<CombatActor>();
                 if (candidate == null || !candidate.IsAlive || !_attacker.IsHostileTo(candidate))
@@ -232,12 +256,21 @@ namespace NeonVoid.Combat.Projectiles
 
             // RaycastHitAll rather than the first hit: a piercing shot must consider every
             // enemy on the segment, and the ledger decides which of them it may damage.
-            RaycastHit[] hits = Physics.SphereCastAll(
-                origin, _radiusUnits, _direction, step, ~0, QueryTriggerInteraction.Ignore);
-            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
-
-            for (int i = 0; i < hits.Length; ++i)
+            if(_sweepBuffer==null) _sweepBuffer=new RaycastHit[QueryBufferSize];
+            RaycastHit[] hits=_sweepBuffer;
+            int count=Physics.SphereCastNonAlloc(origin,_radiusUnits,_direction,hits,step,~0,
+                QueryTriggerInteraction.Ignore);
+            // A full NonAlloc buffer may omit a closer wall or target. Never truncate.
+            if(count==hits.Length)
             {
+                hits=Physics.SphereCastAll(origin,_radiusUnits,_direction,step,~0,QueryTriggerInteraction.Ignore);
+                count=hits.Length;
+            }
+            System.Array.Sort(hits,0,count,DistanceComparer);
+
+            for (int i = 0; i < count; ++i)
+            {
+                if(hits[i].collider==null) continue;
                 var actor = hits[i].collider.GetComponentInParent<CombatActor>();
                 if (actor == null)
                 {
@@ -285,7 +318,13 @@ namespace NeonVoid.Combat.Projectiles
             _launched = false;
             if (_runner != null)
                 _runner.Unregister(this);
-            Destroy(gameObject);
+            _attacker=null;
+            _homingTarget=null;
+            _homingTurnDegreesPerTick=0f;
+            _ledger?.ResetForReuse();
+            if(_acquireBuffer!=null) System.Array.Clear(_acquireBuffer,0,_acquireBuffer.Length);
+            if (_pool != null) _pool.Return(this);
+            else Destroy(gameObject);
         }
     }
 }

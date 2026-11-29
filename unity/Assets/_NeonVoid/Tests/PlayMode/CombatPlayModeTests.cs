@@ -38,6 +38,38 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator OrdinaryShotsReuseObjectAndResetLaunchState()
+        {
+            _arena=PrototypeArena.Build();
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            Vector3 position=new Vector3(0f,10f,0f);
+            var first=ProjectilePool.Rent(_arena.Runner,"first",position,0.3f,null);
+            first.Launch(_arena.Player,new DamageRequest{Flat=1f,Type=DamageType.True},
+                Vector3.right,0f,1,1,homingTurnDegreesPerTick:5f);
+            ((NeonVoid.Core.ISimulationTickReceiver)first).OnSimulationTick(0);
+            Assert.IsFalse(first.gameObject.activeSelf);
+            var pool=_arena.Runner.GetComponent<ProjectilePool>();
+            Assert.AreEqual(1,pool.RetainedCount);
+            var second=ProjectilePool.Rent(_arena.Runner,"second",position+Vector3.forward,0.6f,null);
+            Assert.AreSame(first,second);
+            second.Launch(_arena.Player,new DamageRequest{Flat=2f,Type=DamageType.True},
+                Vector3.forward,0f,2,3,radiusUnits:0.3f);
+            Assert.IsFalse(second.IsHoming);
+            Assert.IsNull(second.HomingTarget);
+            Assert.AreEqual(Vector3.forward,second.Direction);
+            Assert.AreEqual(0.6f,second.transform.lossyScale.x,0.001f);
+            var block=new MaterialPropertyBlock();
+            second.GetComponent<Renderer>().GetPropertyBlock(block);
+            Assert.AreEqual((float)CombatSurfaceKind.PlayerShot,block.GetVector("_CueData").x);
+            Assert.AreEqual(0.3f,block.GetVector("_CueData").z,0.001f);
+            Assert.AreEqual(1,pool.CreatedCount);
+            Assert.AreEqual(1,pool.ReusedCount);
+            yield return _arena.Tick(3);
+            Assert.IsFalse(second.gameObject.activeSelf);
+        }
+
+        [UnityTest]
         public IEnumerator VaccineVisualPreservesColliderAndShowsActualShotAndDash()
         {
             _arena = PrototypeArena.Build();

@@ -140,6 +140,20 @@ namespace NeonVoid.Tests
                 "A recycled projectile inherited the previous shot's hit list.");
         }
 
+        [Test]
+        public void ReuseReplacesPierceBudgetAndClearsPreviousHits()
+        {
+            var ledger=new ProjectileHitLedger(1);
+            ledger.TryRegisterHit(EnemyA);
+            Assert.IsTrue(ledger.IsSpent);
+            ledger.ResetForReuse(2);
+            Assert.AreEqual(0,ledger.DamagedCount);
+            Assert.AreEqual(ProjectileHitVerdict.Allowed,ledger.TryRegisterHit(EnemyA));
+            Assert.IsFalse(ledger.IsSpent);
+            Assert.AreEqual(ProjectileHitVerdict.Allowed,ledger.TryRegisterHit(EnemyB));
+            Assert.IsTrue(ledger.IsSpent);
+        }
+
         // --- the pooling hazard the ledger depends on ---------------------------------------
 
         [Test]

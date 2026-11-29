@@ -14,18 +14,26 @@ namespace NeonVoid.Presentation
         private static readonly int ColorId = Shader.PropertyToID("_CueColor");
         private readonly Renderer _renderer;
         private readonly MaterialPropertyBlock _properties = new MaterialPropertyBlock();
-        private readonly CombatSurfaceKind _kind;
-        private readonly float _radius;
+        private CombatSurfaceKind _kind;
+        private float _radius;
+        private readonly Material _material;
         private float _phase = -1f;
 
         private CombatSurfaceVisual(Renderer renderer, Material material, CombatSurfaceKind kind, float radius)
         {
             _renderer = renderer;
-            _kind = kind;
-            _radius = radius;
-            renderer.sharedMaterial = material;
-            renderer.GetPropertyBlock(_properties);
-            _properties.SetColor(ColorId, ColorFor(kind));
+            _material=material;
+            Reset(kind,radius);
+        }
+
+        public void Reset(CombatSurfaceKind kind,float radius)
+        {
+            _kind=kind;
+            _radius=radius;
+            _phase=-1f;
+            _renderer.sharedMaterial=_material;
+            _properties.Clear();
+            _properties.SetColor(ColorId,ColorFor(kind));
             SetPhase(0f);
         }
 

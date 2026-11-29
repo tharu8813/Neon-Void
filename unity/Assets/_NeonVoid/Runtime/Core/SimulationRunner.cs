@@ -48,9 +48,8 @@ namespace NeonVoid.Core
         [Tooltip("Ticks a single frame may run while catching up after a stall.")]
         [SerializeField, Min(1)] private int maxTicksPerFrame = 8;
 
-        private readonly List<ISimulationTickReceiver> _receivers = new List<ISimulationTickReceiver>();
+        private readonly TickReceiverSet _receivers = new TickReceiverSet();
         private SimulationClock _clock;
-        private bool _needsSort;
 
         /// <summary>Ticks run so far.</summary>
         public long TickIndex => _clock?.TickIndex ?? 0L;
@@ -63,15 +62,9 @@ namespace NeonVoid.Core
 
         private void Awake() => _clock = new SimulationClock(maxTicksPerFrame);
 
-        public void Register(ISimulationTickReceiver receiver)
-        {
-            if (receiver == null || _receivers.Contains(receiver))
-                return;
-            _receivers.Add(receiver);
-            _needsSort = true;
-        }
+        public void Register(ISimulationTickReceiver receiver) => _receivers.Register(receiver);
 
-        public void Unregister(ISimulationTickReceiver receiver) => _receivers.Remove(receiver);
+        public void Unregister(ISimulationTickReceiver receiver) => _receivers.Unregister(receiver);
 
         private void Update()
         {
@@ -79,21 +72,8 @@ namespace NeonVoid.Core
             if (ticks <= 0)
                 return;
 
-            if (_needsSort)
-            {
-                _receivers.Sort((a, b) => a.TickOrder.CompareTo(b.TickOrder));
-                _needsSort = false;
-            }
-
             for (int t = 0; t < ticks; ++t)
-            {
-                long tickIndex = _clock.TickIndex - ticks + t + 1;
-
-                // Indexed loop: a receiver may unregister itself mid-tick (an enemy dying), and
-                // a foreach would throw on the modified list.
-                for (int i = 0; i < _receivers.Count; ++i)
-                    _receivers[i]?.OnSimulationTick(tickIndex);
-            }
+                _receivers.Step(_clock.TickIndex - ticks + t + 1);
         }
     }
 }
