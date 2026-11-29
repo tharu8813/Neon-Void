@@ -281,6 +281,10 @@
 
 - 최종 파기 시 영구 능력치 투자 목록 제거, 기존 successor/AllocateRunId 영수증으로 새 세대에 이전 세대의 신규 정산 요청 차단, 성공 철수 이후 신규 정화/사망 거부. 이미 승인된 동일 영수증 재조회 유지. 기존 메모리 fixture 직접 수정 시 디스크도 명시적 seed하여 새 SaveStore 검증과 일치. EditMode 2개 및 최종 파기 시험 강화. 활성 의뢰 복구/사망 정산 정책 및 schema 변경 없음. Unity 실측 미확보.
 
+## P9 실기기 검증 인계
+
+- Unity Hub 활성화 Editor 직접 실행 경로 추가, 별도 CLI 필수 조건 제거. native NUnit/Editor log/exit code/해시 검증과 기존 CLI/JUnit 경로 유지. Python 합성 시험 4개 작성. baseline #109/#110 저장소 검사만 통과, runtime gate skipped 및 review 미완료. 실제 환경/승인 확보 전 출시 또는 main 병합하지 않는다.
+
 ## 저장/QA 차단 정책
 
 - 자동 `Repository integrity and Python tests (no Unity runtime)`는 라이선스 비의존 구조·데이터·검증기 검사이며, C# 컴파일/Unity 실행 통과의 증거가 아니다. 동일 워크플로를 수동 실행했을 때의 `Unity verification gate`는 라이선스 확인, 검증기 자체 테스트, EditMode와 PlayMode의 실제 통과 증거가 모두 있어야 성공한다. 라이선스 미설정/skip, XML 누락, 0개 통과 또는 결과 불일치는 검증 실패다. 로컬 Unity Hub 환경의 검증은 해당 head SHA 및 두 원본 XML을 별도로 기록한다. Windows 독립 실행 빌드와 수동 QA는 별도 게이트다. 로컬 검증은 `python tools/ci/run_unity_local.py`로 실행하고 생성된 `summary.json`과 원본 XML을 같은 커밋의 증거로 보관한다. 로컬 증거는 hosted 체크를 자동으로 통과시키지 않는다.

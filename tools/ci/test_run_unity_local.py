@@ -64,3 +64,39 @@ class LocalVerificationTests(unittest.TestCase):
                 return_value=subprocess.CompletedProcess([], 6)):
             self.assertFalse(run_verification(self.root, "unity"))
         self.assertEqual(self.summary()["modes"]["EditMode"]["exit_code"], 6)
+
+    def fake_editor(self, command, **kwargs):
+        self.assertNotIn("-quit", command)
+        self.assertNotIn("-nographics", command)
+        self.assertIn("-runTests", command)
+        Path(command[command.index("-testResults") + 1]).write_bytes(report(["Passed"]))
+        Path(command[command.index("-logFile") + 1]).write_text("synthetic Editor log")
+        return subprocess.CompletedProcess(command, 0)
+
+    def test_editor_only_runs_both_native_suites(self):
+        with patch("run_unity_local.git", side_effect=self.git), patch(
+                "run_unity_local.subprocess.run", side_effect=self.fake_editor) as editor:
+            self.assertTrue(run_verification(self.root, editor=Path("Unity.exe")))
+        self.assertEqual(editor.call_count, 2)
+        self.assertEqual(self.summary()["runner"], "editor")
+        for mode in ("EditMode", "PlayMode"):
+            record = self.summary()["modes"][mode]
+            self.assertIn("editor_log_sha256", record)
+            self.assertNotIn("junit_sha256", record)
+        self.assertEqual(editor.call_args_list[1].args[0][
+            editor.call_args_list[1].args[0].index("-testPlatform") + 1], "PlayMode")
+
+    def test_editor_without_log_cannot_pass(self):
+        def incomplete(command, **kwargs):
+            Path(command[command.index("-testResults") + 1]).write_bytes(report(["Passed"]))
+            return subprocess.CompletedProcess(command, 0)
+        with patch("run_unity_local.git", side_effect=self.git), patch(
+                "run_unity_local.subprocess.run", side_effect=incomplete):
+            self.assertFalse(run_verification(self.root, editor=Path("Unity.exe")))
+        self.assertIn("log missing", self.summary()["modes"]["PlayMode"]["error"])
+
+    def test_runner_selection_is_exclusive(self):
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            run_verification(self.root)
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            run_verification(self.root, "unity", editor=Path("Unity.exe"))

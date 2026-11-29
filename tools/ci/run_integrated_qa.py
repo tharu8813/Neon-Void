@@ -44,6 +44,9 @@ def verify_stage(stage, directory, head, version, editor_version):
     record = summary(directory, head)
     if stage == "unity":
         counts = {}
+        runner = record.get("runner", "cli")  # compatibility with old CLI evidence
+        if runner not in ("cli", "editor"):
+            raise ValueError("Unknown Unity runner")
         for mode in ("EditMode", "PlayMode"):
             result = record["modes"][mode]
             native = directory / (mode.lower() + "-results.xml")
@@ -51,11 +54,19 @@ def verify_stage(stage, directory, head, version, editor_version):
             if result["status"] != "passed" or result["exit_code"] != 0:
                 raise ValueError(f"{mode} did not pass")
             match_hash(native, result["report_sha256"])
-            match_hash(junit, result["junit_sha256"])
+            if runner == "editor":
+                log = directory / (mode.lower() + "-editor.log")
+                if log.stat().st_size == 0:
+                    raise ValueError("Native Editor log is empty")
+                match_hash(log, result["editor_log_sha256"])
+            else:
+                if junit.stat().st_size == 0:
+                    raise ValueError("JUnit report is empty")
+                match_hash(junit, result["junit_sha256"])
             counts[mode] = verify(native)
             if counts[mode] != result["counts"]:
                 raise ValueError(f"{mode} counts mismatch")
-        return {"counts": counts}
+        return {"counts": counts, "runner": runner}
     if stage == "balance":
         if record["unity_version"] != editor_version or record["exit_code"] != 0:
             raise ValueError("Balance editor version or exit code mismatch.")
@@ -120,7 +131,9 @@ def run(root, cli, editor, version):
     print(f"Integrated evidence: {directory}", flush=True)
     actions = {
         "repository": lambda dest: repository_checks(root, dest),
-        "unity": lambda dest: unity.run_verification(root, cli, evidence_dir=dest),
+        "unity": lambda dest: (unity.run_verification(root, cli, evidence_dir=dest)
+                               if cli is not None else
+                               unity.run_verification(root, editor=editor, evidence_dir=dest)),
         "balance": lambda dest: balance.run(root, editor, evidence_dir=dest),
         "windows": lambda dest: windows.run(root, editor, version, evidence_dir=dest),
     }
@@ -151,14 +164,15 @@ def run(root, cli, editor, version):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--unity-cli", default="unity")
+    parser.add_argument("--unity-cli", help="Optional official CLI; default runs the Editor directly")
     parser.add_argument("--editor", required=True, type=Path)
     parser.add_argument("--version", default="0.0.0-qa")
     args = parser.parse_args()
     try:
         windows.require(os.name == "nt", "run on a licensed Windows Unity installation")
-        cli = shutil.which(args.unity_cli)
-        windows.require(cli, "official Unity CLI not found")
+        cli = shutil.which(args.unity_cli) if args.unity_cli else None
+        if args.unity_cli:
+            windows.require(cli, "requested Unity CLI not found")
         editor = args.editor.resolve(strict=True)
         windows.require(editor.is_file(), "editor executable missing")
         return 0 if run(unity.ROOT, cli, editor, args.version) else 1

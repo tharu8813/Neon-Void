@@ -92,3 +92,23 @@ class IntegratedQaTests(unittest.TestCase):
         (self.root / "playmode-results.xml").write_bytes(report(["Failed"]))
         with self.assertRaisesRegex(ValueError, "digest mismatch"):
             qa.verify_stage("unity", self.root, self.head, "0.0.0-qa", "6000.3.24f1")
+
+    def test_editor_native_evidence_requires_log_and_matching_counts(self):
+        modes = {}
+        for mode in ("EditMode", "PlayMode"):
+            prefix = mode.lower()
+            native = self.root / (prefix + "-results.xml")
+            log = self.root / (prefix + "-editor.log")
+            native.write_bytes(report(["Passed"]))
+            log.write_text("synthetic log")
+            modes[mode] = dict(status="passed", exit_code=0, counts=qa.verify(native),
+                               report_sha256=qa.windows.digest(native),
+                               editor_log_sha256=qa.windows.digest(log))
+        (self.root / "summary.json").write_text(json.dumps(
+            dict(head=self.head, status="passed", runner="editor", modes=modes)))
+        result = qa.verify_stage("unity", self.root, self.head, "0.0.0-qa", "6000.3.24f1")
+        self.assertEqual("editor", result["runner"])
+        self.assertEqual(1, result["counts"]["EditMode"]["passed"])
+        (self.root / "playmode-editor.log").write_text("different log")
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            qa.verify_stage("unity", self.root, self.head, "0.0.0-qa", "6000.3.24f1")
