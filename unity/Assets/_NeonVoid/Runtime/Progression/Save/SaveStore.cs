@@ -201,7 +201,8 @@ namespace NeonVoid.Progression.Save
                 // down. docs/04 section 7 allows only 안전 오류 here, never 자동 변환·삭제.
                 if (snapshot.Verdict == SaveParseVerdict.FutureSchema
                     || snapshot.Verdict == SaveParseVerdict.OlderSchema
-                    || snapshot.Verdict == SaveParseVerdict.ForeignProduct)
+                    || snapshot.Verdict == SaveParseVerdict.ForeignProduct
+                    || snapshot.Verdict == SaveParseVerdict.ForeignSlot)
                 {
                     return Halt($"{snapshot.Verdict}: {snapshot.Detail}");
                 }
@@ -231,6 +232,8 @@ namespace NeonVoid.Progression.Save
             }
 
             var command = new CreateSlotCommand(vaccineId, receiptId);
+            var stale = CheckCurrent(command);
+            if (stale.HasValue) return stale.Value;
             var fresh = new SaveDocument { saveSlotId = _layout.SlotId, snapshotRevision = 0 };
             return Run(command, fresh);
         }
@@ -252,9 +255,14 @@ namespace NeonVoid.Progression.Save
             // answered from the receipt log and never runs again. This is checked before the
             // command is given any state at all, so an Apply with a side effect still could not
             // happen twice.
+            var stale = CheckCurrent(command);
+            if (stale.HasValue) return stale.Value;
             SaveReceiptRecord existing = Snapshot.FindReceipt(command.ReceiptId);
             if (existing != null)
             {
+                if (!string.Equals(existing.command, command.Name, StringComparison.Ordinal))
+                    return new SaveCommitResult(SaveCommitVerdict.Rejected, command.ReceiptId, 0,
+                        string.Empty, $"receipt belongs to {existing.command}, not {command.Name}");
                 return new SaveCommitResult(
                     SaveCommitVerdict.AlreadyApplied, existing.receiptId, existing.revisionApplied,
                     existing.result, $"already committed by {existing.command}");
@@ -326,19 +334,25 @@ namespace NeonVoid.Progression.Save
                 _files.WriteAllText(_layout.TempPath, text);
 
                 SaveParseResult written = Read(_layout.TempPath);
-                if (!written.Ok)
+                if (!SameDocument(written, next))
                 {
                     TryDelete(_layout.TempPath);
-                    return WriteFailed(command, $"the temporary file did not verify ({written.Verdict}: {written.Detail})");
+                    return VerifyUnchanged(command, $"the temporary file did not match ({written.Verdict}: {written.Detail})");
                 }
 
                 // Step 5: back up the previous snapshot and replace atomically.
+                var stale = CheckCurrent(command);
+                if (stale.HasValue)
+                {
+                    TryDelete(_layout.TempPath);
+                    return stale.Value;
+                }
                 _files.Replace(_layout.TempPath, _layout.SnapshotPath, _layout.BackupPath);
             }
             catch (SaveIoException e)
             {
                 TryDelete(_layout.TempPath);
-                return WriteFailed(command, e.Message);
+                return VerifyUnchanged(command, e.Message);
             }
 
             // Step 6: re-read what is now on disk. The acknowledgement is this read, not the
@@ -355,7 +369,16 @@ namespace NeonVoid.Progression.Save
             }
 
             if (!verified.Ok)
+            {
+                if (verified.Verdict == SaveParseVerdict.ForeignSlot ||
+                    verified.Verdict == SaveParseVerdict.ForeignProduct ||
+                    verified.Verdict == SaveParseVerdict.FutureSchema ||
+                    verified.Verdict == SaveParseVerdict.OlderSchema)
+                    return Halted(command, $"unexpected snapshot after replace: {verified.Detail}");
                 return RollBack(command, verified);
+            }
+            if (!SameDocument(verified, next))
+                return Halted(command, "the replaced snapshot is valid but differs from the intended transaction; left untouched");
 
             Snapshot = verified.Document;
             State = SaveStoreState.Ready;
@@ -390,7 +413,7 @@ namespace NeonVoid.Progression.Save
                 return Halted(command, $"the new snapshot did not verify and the backup is unreadable: {e.Message}");
             }
 
-            if (!backup.Ok)
+            if (!SameDocument(backup, Snapshot))
             {
                 return Halted(
                     command,
@@ -400,14 +423,16 @@ namespace NeonVoid.Progression.Save
             try
             {
                 Quarantine(_layout.SnapshotPath);
-                _files.WriteAllText(_layout.SnapshotPath, SaveSerialization.Stamp(backup.Document));
+                var restored = RestoreVerified(backup.Document);
+                if (!SameDocument(restored, backup.Document))
+                    return Halted(command, "backup restoration did not verify");
+                Snapshot = restored.Document;
             }
             catch (SaveIoException e)
             {
                 return Halted(command, $"the backup could not be restored: {e.Message}");
             }
 
-            Snapshot = backup.Document;
             State = SaveStoreState.Ready;
             return WriteFailed(command, $"the write did not verify and revision {backup.Document.snapshotRevision} was restored");
         }
@@ -430,8 +455,10 @@ namespace NeonVoid.Progression.Save
                 return Halt($"the snapshot is missing and the backup does not verify ({backup.Detail})");
             }
 
-            _files.WriteAllText(_layout.SnapshotPath, SaveSerialization.Stamp(backup.Document));
-            Snapshot = backup.Document;
+            var restored = RestoreVerified(backup.Document);
+            if (!SameDocument(restored, backup.Document))
+                return Halt("backup restoration did not verify; backup retained");
+            Snapshot = restored.Document;
             State = SaveStoreState.Ready;
             return new SaveOpenResult(
                 SaveOpenVerdict.RecoveredFromBackup,
@@ -452,8 +479,10 @@ namespace NeonVoid.Progression.Save
             }
 
             Quarantine(_layout.SnapshotPath);
-            _files.WriteAllText(_layout.SnapshotPath, SaveSerialization.Stamp(backup.Document));
-            Snapshot = backup.Document;
+            var restored = RestoreVerified(backup.Document);
+            if (!SameDocument(restored, backup.Document))
+                return Halt("backup restoration did not verify; backup retained");
+            Snapshot = restored.Document;
             State = SaveStoreState.Ready;
             return new SaveOpenResult(
                 SaveOpenVerdict.RecoveredFromBackup,
@@ -493,7 +522,54 @@ namespace NeonVoid.Progression.Save
                 TryDelete(_layout.TempPath);
         }
 
-        private SaveParseResult Read(string path) => SaveSerialization.Verify(_files.ReadAllText(path));
+        private SaveParseResult Read(string path)
+        {
+            var parsed = SaveSerialization.Verify(_files.ReadAllText(path));
+            if (parsed.Ok && !string.Equals(parsed.Document.saveSlotId, _layout.SlotId, StringComparison.Ordinal))
+                return SaveParseResult.Failure(SaveParseVerdict.ForeignSlot,
+                    $"slot {parsed.Document.saveSlotId} does not match {_layout.SlotId}");
+            return parsed;
+        }
+
+        private static bool SameDocument(in SaveParseResult read, SaveDocument expected) =>
+            read.Ok && expected != null &&
+            string.Equals(SaveSerialization.ToCanonicalText(read.Document),
+                SaveSerialization.ToCanonicalText(expected), StringComparison.Ordinal);
+
+        // Detect changed/stale snapshots, not a cross-process lock. A concurrent
+        // writer can still race the last check and the replace.
+        private SaveCommitResult? CheckCurrent(ISaveCommand command)
+        {
+            try
+            {
+                if (State == SaveStoreState.Empty)
+                {
+                    if (!_files.Exists(_layout.SnapshotPath) && !_files.Exists(_layout.BackupPath))
+                        return null;
+                }
+                else if (State == SaveStoreState.Ready && _files.Exists(_layout.SnapshotPath) &&
+                    SameDocument(Read(_layout.SnapshotPath), Snapshot))
+                    return null;
+                return Halted(command, "committed snapshot changed or disappeared; reopen before writing");
+            }
+            catch (SaveIoException e)
+            {
+                return Halted(command, $"committed snapshot could not be verified: {e.Message}");
+            }
+        }
+
+        private SaveCommitResult VerifyUnchanged(ISaveCommand command, string detail)
+        {
+            var stale = CheckCurrent(command);
+            return stale ?? WriteFailed(command, detail);
+        }
+
+        private SaveParseResult RestoreVerified(SaveDocument backup)
+        {
+            // The backup remains untouched, even if the restoration write fails.
+            _files.WriteAllText(_layout.SnapshotPath, SaveSerialization.Stamp(backup));
+            return Read(_layout.SnapshotPath);
+        }
 
         private void TryDelete(string path)
         {

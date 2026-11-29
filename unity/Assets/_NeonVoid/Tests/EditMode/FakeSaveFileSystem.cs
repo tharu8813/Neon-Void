@@ -30,6 +30,8 @@ namespace NeonVoid.Tests
 
         /// <summary>Replace throws instead of replacing, as if the process died mid-rename.</summary>
         public bool ReplaceFails { get; set; }
+        public string ReplaceWithText { get; set; }
+        public bool ThrowAfterReplace { get; set; }
 
         /// <summary>
         /// Every write is truncated to its first half before being stored, which is what a torn
@@ -85,8 +87,9 @@ namespace NeonVoid.Tests
             if (_files.TryGetValue(destination, out string previous) && !string.IsNullOrEmpty(backup))
                 _files[backup] = previous;
 
-            _files[destination] = incoming;
+            _files[destination] = ReplaceWithText ?? incoming;
             _files.Remove(temp);
+            if (ThrowAfterReplace) throw new SaveIoException("replace outcome uncertain");
         }
 
         public void Move(string from, string to)
