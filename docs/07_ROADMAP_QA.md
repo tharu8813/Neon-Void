@@ -78,6 +78,12 @@
 - 치명타 문구와 크기, AD/AP/TRUE 표기로 색 외 정보도 제공한다. 치명타와 일반타는 합치지 않고, 무적·완전 보호막 흡수는 HP 피해 숫자를 만들지 않는다. 게임 규칙 및 저장 스키마는 그대로 유지한다.
 - EditMode 집계/제한/만료/실제 피해 테스트 및 HUD PlayMode 연결 테스트를 추가한다. 글자 크기 옵션과 Windows DPI/실제 렌더링 검수는 후속 단계다.
 
+## P6 하드웨어 지형 테마
+
+- docs/01, docs/05의 초안 팔레트에 따라 CPU 방열핀, GPU 래스터/렌더 버스, RAM 페이지/접점, SSD IO 레일, HDD 디스크 트랙을 월드 좌표 기반 URP 지형 셰이더로 표현한다.
+- 구역당 바닥/벽 공유 머티리얼 2개만 생성·정리하고, 기존 병합 지형과 충돌체는 변경하지 않는다. 배경 문양은 정적이고 저대비로 유지해 공격 예고와 구분한다. 별도 입체 대표 오브젝트, 조명·음향 및 실제 Windows 가독성/셰이더 검증은 후속 작업이다.
+- EditMode 테마 분리 테스트와 PlayMode 5구역 공유 머티리얼·지형 충돌체·해제 검증을 추가한다.
+
 ## 저장/QA 차단 정책
 
 - 자동 `Repository integrity and Python tests (no Unity runtime)`는 라이선스 비의존 구조·데이터·검증기 검사이며, C# 컴파일/Unity 실행 통과의 증거가 아니다. 동일 워크플로를 수동 실행했을 때의 `Unity verification gate`는 라이선스 확인, 검증기 자체 테스트, EditMode와 PlayMode의 실제 통과 증거가 모두 있어야 성공한다. 라이선스 미설정/skip, XML 누락, 0개 통과 또는 결과 불일치는 검증 실패다. 로컬 Unity Hub 환경의 검증은 해당 head SHA 및 두 원본 XML을 별도로 기록한다. Windows 독립 실행 빌드와 수동 QA는 별도 게이트다. 로컬 검증은 `python tools/ci/run_unity_local.py`로 실행하고 생성된 `summary.json`과 원본 XML을 같은 커밋의 증거로 보관한다. 로컬 증거는 hosted 체크를 자동으로 통과시키지 않는다.

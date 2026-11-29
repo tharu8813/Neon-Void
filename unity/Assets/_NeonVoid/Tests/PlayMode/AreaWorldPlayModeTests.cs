@@ -9,6 +9,7 @@ using NeonVoid.Missions.Generation;
 using NeonVoid.Plugins;
 using NeonVoid.Progression;
 using NeonVoid.Progression.Save;
+using NeonVoid.Presentation;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -244,6 +245,50 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.Less(
                 area.FloorSlabs + area.WallSlabs, area.Layout.Grid.Width * area.Layout.Grid.Height / 4,
                 "the terrain was not merged");
+        }
+
+        [UnityTest]
+        public IEnumerator EveryHardwareUsesSharedThemeMaterialsWithoutExtraTerrainColliders()
+        {
+            foreach (HardwareId hardware in HardwareIds.All)
+            {
+                ConnectSave();
+                _arena = PrototypeArena.Build();
+                AreaBuildResult area = BuildArea(AreaConditions.Clear(hardware, HardwareDifficulty.Normal), seed: 11u);
+                yield return _arena.Tick(1);
+
+                var theme = area.Root.GetComponent<AreaTerrainVisual>();
+                Assert.IsNotNull(theme);
+                Assert.IsNotNull(theme.FloorMaterial);
+                Assert.IsNotNull(theme.WallMaterial);
+                Assert.AreNotSame(theme.FloorMaterial, theme.WallMaterial);
+                Assert.AreEqual("NeonVoid/TerrainTheme", theme.FloorMaterial.shader.name);
+                Assert.AreEqual((float)AreaTerrainTheme.For(hardware).Motif, theme.FloorMaterial.GetFloat("_Motif"));
+                Assert.AreEqual(0f, theme.FloorMaterial.GetFloat("_Wall"));
+                Assert.AreEqual(1f, theme.WallMaterial.GetFloat("_Wall"));
+                Assert.AreEqual(new Vector4(AreaOrigin.x, AreaOrigin.y, AreaOrigin.z,
+                    area.Layout.CellSizeUnits), theme.FloorMaterial.GetVector("_AreaOriginCell"));
+
+                int floors = 0, walls = 0;
+                foreach (Transform child in area.Root.transform)
+                {
+                    bool floor = child.name.StartsWith("Floor ");
+                    if (!floor && !child.name.StartsWith("Wall ")) continue;
+                    Assert.AreSame(floor ? theme.FloorMaterial : theme.WallMaterial,
+                        child.GetComponent<Renderer>().sharedMaterial);
+                    Assert.AreEqual(1, child.GetComponentsInChildren<Collider>().Length);
+                    if (floor) floors++; else walls++;
+                }
+                Assert.AreEqual(area.FloorSlabs, floors);
+                Assert.AreEqual(area.WallSlabs, walls);
+                var floorMaterial = theme.FloorMaterial;
+                var wallMaterial = theme.WallMaterial;
+                TearDown();
+                yield return null;
+                yield return null;
+                Assert.IsTrue(floorMaterial == null && wallMaterial == null, "area leaked its materials");
+                SetUp();
+            }
         }
 
         [UnityTest]

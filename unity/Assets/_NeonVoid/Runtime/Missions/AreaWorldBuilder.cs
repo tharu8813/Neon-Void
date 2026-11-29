@@ -249,8 +249,10 @@ namespace NeonVoid.Missions
             int wallSlabs = 0;
             if (buildTerrain)
             {
-                floorSlabs = BuildFloor(layout, root.transform);
-                wallSlabs = BuildWalls(layout, root.transform);
+                var terrainVisual = root.AddComponent<NeonVoid.Presentation.AreaTerrainVisual>();
+                terrainVisual.Configure(layout.Spec.Hardware, worldOrigin, layout.CellSizeUnits);
+                floorSlabs = BuildFloor(layout, root.transform, terrainVisual.FloorMaterial);
+                wallSlabs = BuildWalls(layout, root.transform, terrainVisual.WallMaterial);
             }
 
             // [초안] docs/01 section 2's own objectives for this hardware, in its own 핵심 동사.
@@ -638,30 +640,30 @@ namespace NeonVoid.Missions
             driver.TeleportTo(new Vector2(standing.x, standing.z));
         }
 
-        private int BuildFloor(AreaLayout layout, Transform parent)
+        private int BuildFloor(AreaLayout layout, Transform parent, Material material)
         {
             List<AreaRoom> slabs = AreaTerrain.FloorSlabs(layout.Grid);
             for (int i = 0; i < slabs.Count; ++i)
             {
                 // The top surface at the origin's height, so the floor is where the player
                 // stands rather than where they are half buried.
-                Box($"Floor {i}", layout, slabs[i], floorThicknessUnits, -floorThicknessUnits * 0.5f, parent);
+                Box($"Floor {i}", layout, slabs[i], floorThicknessUnits, -floorThicknessUnits * 0.5f, parent, material);
             }
 
             return slabs.Count;
         }
 
-        private int BuildWalls(AreaLayout layout, Transform parent)
+        private int BuildWalls(AreaLayout layout, Transform parent, Material material)
         {
             List<AreaRoom> slabs = AreaTerrain.WallSlabs(layout.Grid);
             for (int i = 0; i < slabs.Count; ++i)
-                Box($"Wall {i}", layout, slabs[i], wallHeightUnits, wallHeightUnits * 0.5f, parent);
+                Box($"Wall {i}", layout, slabs[i], wallHeightUnits, wallHeightUnits * 0.5f, parent, material);
 
             return slabs.Count;
         }
 
         /// <summary>One merged rectangle as a box, centred on the cells it covers.</summary>
-        private void Box(string name, AreaLayout layout, in AreaRoom slab, float height, float centreY, Transform parent)
+        private void Box(string name, AreaLayout layout, in AreaRoom slab, float height, float centreY, Transform parent, Material material)
         {
             GameObject box = GameObject.CreatePrimitive(PrimitiveType.Cube);
             box.name = name;
@@ -673,6 +675,8 @@ namespace NeonVoid.Missions
 
             box.transform.position = new Vector3((min.x + max.x) * 0.5f, worldOrigin.y + centreY, (min.z + max.z) * 0.5f);
             box.transform.localScale = new Vector3(slab.Width * cell, height, slab.Height * cell);
+            if (material != null)
+                box.GetComponent<Renderer>().sharedMaterial = material;
         }
 
         /// <summary>An empty transform the dwell gates measure against.</summary>
