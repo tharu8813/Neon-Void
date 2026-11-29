@@ -593,6 +593,10 @@ namespace NeonVoid.Missions
                 agent = body.AddComponent<EnemyAgent>();
 
             agent.ApplyArchetype(archetype);
+            var feedback = agent.GetComponent<NeonVoid.Presentation.EnemyCombatFeedback>();
+            if (feedback == null)
+                feedback = agent.gameObject.AddComponent<NeonVoid.Presentation.EnemyCombatFeedback>();
+            feedback.Configure(worldOrigin.y);
             return actor;
         }
 

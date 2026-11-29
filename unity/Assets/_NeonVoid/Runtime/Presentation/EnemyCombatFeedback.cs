@@ -1,0 +1,171 @@
+using NeonVoid.Combat;
+using NeonVoid.Combat.AI;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace NeonVoid.Presentation
+{
+    /// <summary>Directional charge cue and confirmed health-loss ring. Purely presentational.</summary>
+    [DisallowMultipleComponent]
+    [RequireComponent(typeof(EnemyAgent))]
+    public sealed class EnemyCombatFeedback : MonoBehaviour
+    {
+        private const int RingSegments = 32;
+        public const float HitSeconds = 0.18f;
+        private EnemyAgent _agent;
+        private CombatActor _actor;
+        private CharacterController _body;
+        private Material _material;
+        private LineRenderer _warning;
+        private LineRenderer _hit;
+        private float _floorY;
+        private float _hitUntil = float.NegativeInfinity;
+
+        public bool WarningVisible => _warning != null && _warning.enabled;
+        public bool HitVisible => _hit != null && _hit.enabled;
+
+        public void Configure(float floorY) => _floorY = floorY;
+
+        private void Awake()
+        {
+            _agent = GetComponent<EnemyAgent>();
+            _actor = GetComponent<CombatActor>();
+            _body = GetComponent<CharacterController>();
+        }
+
+        private void OnEnable()
+        {
+            if (_actor != null)
+                _actor.DamageTaken += OnDamage;
+        }
+
+        private void OnDisable()
+        {
+            if (_actor != null)
+                _actor.DamageTaken -= OnDamage;
+            _hitUntil = float.NegativeInfinity;
+            Hide(_warning);
+            Hide(_hit);
+        }
+
+        private void OnDamage(CombatActor actor, DamageOutcome outcome)
+        {
+            // A nullified or fully shielded hit must not pretend health was lost.
+            if (!outcome.Nullified && outcome.HealthRemoved > 0f && !outcome.Killed)
+                _hitUntil = Time.time + HitSeconds;
+        }
+
+        private void LateUpdate() => Refresh();
+
+        public void Refresh()
+        {
+            if (!isActiveAndEnabled || _actor == null || !_actor.IsAlive)
+            {
+                _hitUntil = float.NegativeInfinity;
+                Hide(_warning);
+                Hide(_hit);
+                return;
+            }
+
+            float radius = _body != null
+                ? _body.radius * Mathf.Max(Mathf.Abs(transform.lossyScale.x), Mathf.Abs(transform.lossyScale.z))
+                : 0.7f;
+            radius = Mathf.Max(0.4f, radius);
+            Vector3 center = new Vector3(transform.position.x, _floorY, transform.position.z);
+
+            EnemyIntent intent = _agent.LastIntent;
+            if (_agent.isActiveAndEnabled && intent.ChargePhase == EnemyChargePhase.Telegraph)
+            {
+                if (EnsureLine(ref _warning, "Charge direction cue", 3, false))
+                {
+                    // Follow the current emitted facing, which is tracked until the final
+                    // wind-up tick. This arrow shows direction, NOT a guaranteed hit volume.
+                    Vector2 f = intent.FaceXZ;
+                    Vector3 forward = f.sqrMagnitude > 1e-6f
+                        ? new Vector3(f.x, 0f, f.y).normalized : transform.forward;
+                    forward.y = 0f;
+                    forward.Normalize();
+                    if (forward.sqrMagnitude < 1e-6f) forward = Vector3.forward;
+                    Vector3 side = Vector3.Cross(Vector3.up, forward);
+                    Vector3 at = center + Vector3.up * 0.085f;
+                    float progress = _agent.ChargeWarningProgress;
+                    Vector3 tip = at + forward * (radius + 1.35f);
+                    Vector3 basePoint = at + forward * (radius + 0.42f);
+                    _warning.SetPosition(0, basePoint - side * 0.65f);
+                    _warning.SetPosition(1, tip);
+                    _warning.SetPosition(2, basePoint + side * 0.65f);
+                    _warning.widthMultiplier = Mathf.Lerp(0.12f, 0.25f, progress);
+                    _warning.startColor = _warning.endColor = Color.Lerp(
+                        new Color(1f, 0.54f, 0.10f, 0.9f), new Color(1f, 0.95f, 0.65f, 1f), progress);
+                    _warning.enabled = true;
+                }
+            }
+            else
+                Hide(_warning);
+
+            if (Time.time < _hitUntil)
+            {
+                if (EnsureLine(ref _hit, "Confirmed health loss ring", RingSegments, true))
+                {
+                    float remaining = Mathf.Clamp01((_hitUntil - Time.time) / HitSeconds);
+                    float reach = radius + Mathf.Lerp(0.48f, 0.18f, remaining);
+                    for (int i = 0; i < RingSegments; i++)
+                    {
+                        float angle = i * 2f * Mathf.PI / RingSegments;
+                        _hit.SetPosition(i, center + new Vector3(Mathf.Cos(angle) * reach,
+                            0.075f, Mathf.Sin(angle) * reach));
+                    }
+                    _hit.widthMultiplier = 0.13f;
+                    _hit.startColor = _hit.endColor = new Color(1f, 0.82f, 0.75f, remaining);
+                    _hit.enabled = true;
+                }
+            }
+            else
+                Hide(_hit);
+        }
+
+        private bool EnsureLine(ref LineRenderer line, string label, int count, bool loop)
+        {
+            if (line != null)
+                return true;
+
+            if (_material == null)
+            {
+                Shader shader = Resources.Load<Shader>("NeonVoidCombatCue");
+                if (shader == null)
+                {
+                    Debug.LogError("Missing enemy combat cue shader.", this);
+                    enabled = false;
+                    return false;
+                }
+                _material = new Material(shader) { name = "Enemy combat feedback (runtime)" };
+            }
+
+            var child = new GameObject(label);
+            child.transform.SetParent(transform, false);
+            line = child.AddComponent<LineRenderer>();
+            line.useWorldSpace = true;
+            line.sharedMaterial = _material;
+            line.positionCount = count;
+            line.loop = loop;
+            line.alignment = LineAlignment.View;
+            line.shadowCastingMode = ShadowCastingMode.Off;
+            line.receiveShadows = false;
+            line.enabled = false;
+            return true;
+        }
+
+        private static void Hide(LineRenderer line)
+        {
+            if (line != null)
+                line.enabled = false;
+        }
+
+        private void OnDestroy()
+        {
+            if (_warning != null) Destroy(_warning.gameObject);
+            if (_hit != null) Destroy(_hit.gameObject);
+            if (_material != null) Destroy(_material);
+        }
+    }
+}

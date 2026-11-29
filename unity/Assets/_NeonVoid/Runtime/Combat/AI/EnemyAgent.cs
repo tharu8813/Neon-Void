@@ -53,6 +53,15 @@ namespace NeonVoid.Combat.AI
         /// <summary>Last decision, for inspection and debugging.</summary>
         public EnemyIntent LastIntent { get; private set; }
 
+        /// <summary>Read-only progress of the emitted charge warning, including its final tick.</summary>
+        public float ChargeWarningProgress => LastIntent.ChargePhase == EnemyChargePhase.Telegraph &&
+            _archetype.Brain.ChargeTelegraphTicks > 0
+            ? (_state.ChargePhase == EnemyChargePhase.Telegraph
+                ? Mathf.Clamp01(1f - _state.ChargePhaseTicksRemaining /
+                    (float)_archetype.Brain.ChargeTelegraphTicks)
+                : 1f)
+            : 0f;
+
         /// <summary>What this enemy is, for tests and for the debug overlay.</summary>
         public EnemyArchetype Archetype => _archetype;
 

@@ -7,6 +7,7 @@ using NeonVoid.Combat.Status;
 using NeonVoid.Plugins;
 using NeonVoid.Missions;
 using NeonVoid.Progression;
+using NeonVoid.Presentation;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -875,6 +876,68 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         // --- the charger -------------------------------------------------------------------
+
+        [UnityTest]
+        public IEnumerator ChargeCueReadsTheEmittedWarningAndClearsOnDash()
+        {
+            _arena = PrototypeArena.Build(new Vector3(7f, 0.7f, 0f));
+            CombatActor enemy = _arena.Enemies[0];
+            EnemyAgent agent = PrototypeArena.MakeCharger(enemy);
+            var feedback = enemy.gameObject.AddComponent<EnemyCombatFeedback>();
+            for (int i = 0; i < 300 && agent.LastIntent.ChargePhase != EnemyChargePhase.Telegraph; i++)
+                yield return _arena.Tick(1);
+
+            Assert.AreEqual(EnemyChargePhase.Telegraph, agent.LastIntent.ChargePhase);
+            feedback.Refresh();
+            Assert.IsTrue(feedback.WarningVisible);
+            var cue = enemy.transform.Find("Charge direction cue").GetComponent<LineRenderer>();
+            Assert.AreEqual("NeonVoid/CombatCue", cue.sharedMaterial.shader.name);
+            Assert.IsEmpty(cue.GetComponentsInChildren<Collider>());
+            Vector3 midpoint = (cue.GetPosition(0) + cue.GetPosition(2)) * 0.5f;
+            Vector3 tip = cue.GetPosition(1) - midpoint;
+            Vector2 direction = new Vector2(tip.x, tip.z).normalized;
+            Assert.Greater(Vector2.Dot(direction, agent.LastIntent.FaceXZ.normalized), 0.99f);
+
+            float first = agent.ChargeWarningProgress;
+            yield return _arena.Tick(2);
+            Assert.Greater(agent.ChargeWarningProgress, first);
+            for (int i = 0; i < 100 && agent.LastIntent.ChargePhase == EnemyChargePhase.Telegraph; i++)
+                yield return _arena.Tick(1);
+            Assert.AreEqual(EnemyChargePhase.Dashing, agent.LastIntent.ChargePhase);
+            feedback.Refresh();
+            Assert.IsFalse(feedback.WarningVisible);
+        }
+
+        [UnityTest]
+        public IEnumerator HitCueUsesActualHealthLossAndClearsWhenDisabled()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
+            CombatActor enemy = _arena.Enemies[0];
+            EnemyAgent agent = PrototypeArena.MakeChaser(enemy);
+            var feedback = enemy.gameObject.AddComponent<EnemyCombatFeedback>();
+            yield return _arena.Tick(1);
+            Assert.IsFalse(feedback.HitVisible);
+            var request = new DamageRequest { Flat = 1f, Type = DamageType.True };
+            DamageOutcome hit = enemy.ReceiveDamage(request, _arena.Player.Stats);
+            Assert.Greater(hit.HealthRemoved, 0f);
+            feedback.Refresh();
+            Assert.IsTrue(feedback.HitVisible);
+            var ring = enemy.transform.Find("Confirmed health loss ring").GetComponent<LineRenderer>();
+            Assert.IsTrue(ring.loop);
+            Assert.IsEmpty(ring.GetComponentsInChildren<Collider>());
+            yield return _arena.Tick(30);
+            feedback.Refresh();
+            Assert.IsFalse(feedback.HitVisible);
+
+            enemy.ApplyStatus(StatusEffectId.Invulnerable, 1f, durationTicksOverride: 60);
+            DamageOutcome blocked = enemy.ReceiveDamage(request, _arena.Player.Stats);
+            Assert.AreEqual(0f, blocked.HealthRemoved);
+            feedback.Refresh();
+            Assert.IsFalse(feedback.HitVisible, "a blocked hit looked like health damage");
+            feedback.enabled = false;
+            Assert.IsFalse(ring.enabled);
+            Assert.IsTrue(agent.enabled, "disabling presentation must not disable the AI");
+        }
 
         [UnityTest]
         public IEnumerator AChargerStandsStillToWarnAndThenCoversGround()
