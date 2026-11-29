@@ -52,6 +52,9 @@ namespace NeonVoid.Combat.Projectiles
         private CombatActor _actor;
         private SimulationRunner _runner;
         private int _ticksUntilNextShot;
+
+        /// <summary>One presentation notification per committed volley or burst shot.</summary>
+        public event System.Action<Vector3> ShotFired;
         private StatCaps _caps = StatCaps.Draft();
 
         /// <summary>
@@ -304,6 +307,7 @@ namespace NeonVoid.Combat.Projectiles
 
             FireVolley(direction.normalized);
             _ticksUntilNextShot = IntervalTicks;
+            ShotFired?.Invoke(direction.normalized);
         }
 
         /// <summary>
@@ -489,6 +493,7 @@ namespace NeonVoid.Combat.Projectiles
             // R07's behaviour to a card that does not have it.
             Fire(direction.normalized, _pendingBurstShots.Dequeue(), homingTurnDegreesPerTick: 0f);
             _ticksUntilNextBurstShot = burstShotGapTicks;
+            ShotFired?.Invoke(direction.normalized);
         }
 
         /// <summary>

@@ -37,6 +37,47 @@ namespace NeonVoid.Tests.PlayModeTests
             _arena = null;
         }
 
+        [UnityTest]
+        public IEnumerator VaccineVisualPreservesColliderAndShowsActualShotAndDash()
+        {
+            _arena = PrototypeArena.Build();
+            var player = _arena.PlayerObject;
+            var controller = player.GetComponent<CharacterController>();
+            float radius = controller.radius;
+            var visual = player.AddComponent<VaccineCombatVisual>();
+            yield return _arena.Tick(1);
+            visual.Refresh();
+            Assert.IsTrue(visual.ModelVisible);
+            Assert.IsFalse(player.GetComponent<Renderer>().enabled);
+            Assert.AreEqual(radius,controller.radius);
+            Assert.AreEqual(1,player.GetComponentsInChildren<Collider>().Length);
+            Assert.AreEqual(2,player.transform.Find("Vaccine visual").GetComponentsInChildren<MeshRenderer>().Length);
+            Assert.AreEqual(0f,visual.RecoilOffset);
+
+            _arena.Attacker.enabled=true;
+            yield return _arena.Tick(1);
+            visual.Refresh();
+            Assert.Greater(visual.RecoilOffset,0f);
+            _arena.Attacker.enabled=false;
+
+            _arena.Driver.RequestDash(Vector2.right);
+            yield return _arena.Tick(2);
+            visual.Refresh();
+            Assert.GreaterOrEqual(visual.TrailPointCount,2);
+            Assert.LessOrEqual(visual.TrailPointCount,VaccineCombatVisual.MaxTrailPoints);
+            var trail=player.transform.Find("Dash trail").GetComponent<LineRenderer>();
+            Assert.IsTrue(trail.enabled);
+            Assert.Greater(trail.GetPosition(trail.positionCount-1).x,trail.GetPosition(0).x);
+
+            _arena.Driver.TeleportTo(new Vector2(20f,20f));
+            Assert.AreEqual(0,visual.TrailPointCount);
+            Assert.IsFalse(trail.enabled);
+            visual.enabled=false;
+            Assert.IsTrue(player.GetComponent<Renderer>().enabled);
+            Assert.IsTrue(controller.enabled);
+            Assert.AreEqual(radius,controller.radius);
+        }
+
         // --- enemy AI ----------------------------------------------------------------------
 
         [UnityTest]

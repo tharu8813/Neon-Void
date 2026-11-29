@@ -78,6 +78,12 @@ namespace NeonVoid.Player
         /// </summary>
         public event System.Action<PlayerMotionState> DashStarted;
 
+        /// <summary>Resolved motion for visual observers, never a requested displacement.</summary>
+        public event System.Action<Vector3, Vector3, bool> MotionResolved;
+
+        /// <summary>Discontinuity notification; a teleport is not a movement trail.</summary>
+        public event System.Action Teleported;
+
         /// <summary>
         /// Banks a 대시 for the next tick, in the direction the player is moving, as if the key
         /// had been pressed.
@@ -181,6 +187,7 @@ namespace NeonVoid.Player
             // The rising edge. A dash that is still running is not a new one.
             bool dashBegan = _state.IsDashing && !wasDashing;
 
+            Vector3 beforeMove = transform.position;
             _character.Move(new Vector3(desired.x, 0f, desired.y));
 
             // Reconcile: take the position the collider actually reached, so a wall stops the
@@ -191,6 +198,7 @@ namespace NeonVoid.Player
             // Last, so the state a listener reads is the reconciled one.
             if (dashBegan)
                 DashStarted?.Invoke(_state);
+            MotionResolved?.Invoke(beforeMove, resolved, wasDashing || dashBegan);
         }
 
         /// <summary>
@@ -224,6 +232,7 @@ namespace NeonVoid.Player
                 _character.enabled = wasEnabled;
 
             _state.PositionXZ = positionXZ;
+            Teleported?.Invoke();
         }
 
         /// <summary>

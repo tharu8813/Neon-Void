@@ -117,6 +117,7 @@ namespace NeonVoid.EditorTools
             // invisible wall that can corner the player and stop their shots.
             ActorDeathReaction death = player.AddComponent<ActorDeathReaction>();
             AssignSerialized(death, "corpseMaterial", palette.Corpse);
+            player.AddComponent<VaccineCombatVisual>();
 
             return new VaccinePlayer
             {

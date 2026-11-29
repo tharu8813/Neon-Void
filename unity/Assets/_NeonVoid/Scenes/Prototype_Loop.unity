@@ -598,6 +598,7 @@ GameObject:
   - component: {fileID: 858373093}
   - component: {fileID: 858373096}
   - component: {fileID: 858373099}
+  - component: {fileID: 858373199}
   m_Layer: 0
   m_Name: Vaccine Player (Prototype)
   m_TagString: Untagged
@@ -1340,3 +1341,15 @@ SceneRoots:
   - {fileID: 73223453}
   - {fileID: 1860242802}
   - {fileID: 965773100}
+--- !u!114 &858373199
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 858373092}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b3823c85e5cf4f1c9b0812f6e9167d24, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: NeonVoid.Runtime::NeonVoid.Presentation.VaccineCombatVisual
