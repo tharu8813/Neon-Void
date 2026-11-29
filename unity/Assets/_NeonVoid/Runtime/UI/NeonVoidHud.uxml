@@ -10,6 +10,7 @@
     </ui:VisualElement>
 
     <ui:Label name="saveNotice" class="save-notice hidden" text="" picking-mode="Ignore" />
+    <ui:Button name="sessionReopen" class="session-reopen hidden" text="백신 메뉴" />
 
     <ui:VisualElement name="hudTop" class="hud__top" picking-mode="Ignore">
       <ui:VisualElement name="bossPanel" class="boss hidden" picking-mode="Ignore">
@@ -159,6 +160,29 @@
           <ui:Label name="databaseCounts" class="reward__rerolls" text="" picking-mode="Ignore" />
           <ui:Button name="databaseClose" class="reward__dismiss" text="닫기" />
         </ui:VisualElement>
+      </ui:VisualElement>
+    </ui:VisualElement>
+
+    <ui:VisualElement name="sessionMenu" class="session-menu hidden">
+      <ui:VisualElement class="session-card">
+        <ui:Label class="session-brand" text="NEON VOID" picking-mode="Ignore" />
+        <ui:Label class="session-subtitle" text="DEFENDER HUB / 백신 접속" picking-mode="Ignore" />
+        <ui:ScrollView class="session-scroll">
+          <ui:VisualElement class="session-vaccine">
+            <ui:Label name="sessionSave" class="session-save" text="" picking-mode="Ignore" />
+            <ui:Label name="sessionIdentity" class="session-identity" text="" picking-mode="Ignore" />
+            <ui:Label name="sessionGrowth" class="session-value" text="" picking-mode="Ignore" />
+            <ui:Label name="sessionClones" class="session-value" text="" picking-mode="Ignore" />
+            <ui:Label name="sessionPlugins" class="session-value" text="" picking-mode="Ignore" />
+          </ui:VisualElement>
+          <ui:Label name="sessionNotice" class="session-notice" text="" picking-mode="Ignore" />
+        </ui:ScrollView>
+        <ui:Button name="sessionEnter" class="session-primary" text="허브 입장" />
+        <ui:VisualElement class="session-actions">
+          <ui:Button name="sessionSettings" class="session-secondary" text="설정" />
+          <ui:Button name="sessionQuit" class="session-secondary" text="게임 종료" />
+        </ui:VisualElement>
+        <ui:Label class="session-foot" text="허브 진입 후 임무 터미널에서 새 의뢰를 시작합니다." picking-mode="Ignore" />
       </ui:VisualElement>
     </ui:VisualElement>
 

@@ -84,6 +84,11 @@ namespace NeonVoid.UI
         [Tooltip("Fallback for 상호작용 when no InputBindingDirector is present.")]
         [SerializeField] private string interactKey = "F";
 
+        [SerializeField] private bool showSessionMenuOnStart;
+        private bool _sessionMenuPending;
+        public bool SessionMenuOpen { get; private set; }
+        private VisualElement _sessionMenu;
+        private Button _sessionEnter, _sessionSettings, _sessionQuit, _sessionReopen;
         private UIDocument _document;
         private readonly CombatDamageOverlay _damageOverlay = new CombatDamageOverlay();
         private readonly HudCombatDetails _combatDetails = new HudCombatDetails();
@@ -293,6 +298,7 @@ namespace NeonVoid.UI
         private void Awake()
         {
             _document = GetComponent<UIDocument>();
+            _sessionMenuPending = showSessionMenuOnStart;
             _mission = FindFirstObjectByType<MissionRunDirector>();
 
             if (player == null)
@@ -355,6 +361,7 @@ namespace NeonVoid.UI
 
         private void OnDisable()
         {
+            if (SessionMenuOpen) { SessionMenuOpen = false; SuspendCombatInput(false); }
             _damageOverlay.Disable();
             if (hub != null)
             {
@@ -407,6 +414,7 @@ namespace NeonVoid.UI
 
             GatherBoard();
             DrawBoard();
+            DrawSessionMenu();
         }
 
         /// <summary>
@@ -860,13 +868,75 @@ namespace NeonVoid.UI
             _settingsSignature = string.Empty;
         }
 
+        // The startup menu is a view of the already prepared slot, never a save command.
+        public void EnableStartupSessionMenu() => showSessionMenuOnStart = true;
+
+        private bool InHub => hub != null && hub.Flow != null && hub.Flow.Phase == MissionFlowPhase.Hub;
+
+        public void OpenSessionMenu()
+        {
+            if (!InHub || SettingsOpen || SkillScreenOpen || DatabaseOpen || RewardOpen || ExtractOpen || Death.Shown)
+                return;
+            SessionMenuOpen = true;
+            SuspendCombatInput(true);
+            DrawSessionMenu();
+        }
+
+        public void EnterSession()
+        {
+            if (!SessionMenuOpen || SettingsOpen || !InHub || !ReadSession().CanEnter)
+                return;
+            SessionMenuOpen = false;
+            Sound(AudioCue.UiConfirm);
+            SuspendCombatInput(false);
+            DrawSessionMenu();
+        }
+
+        private SessionMenuSnapshot ReadSession() => SessionMenuSnapshot.From(
+            save != null ? save.Store?.Snapshot : null,
+            save != null ? save.Readiness : SaveCommitReadiness.SwitchedOff,
+            save != null ? save.Result.Verdict : SlotBootstrapVerdict.NotConnected,
+            save != null ? save.Store?.Layout.SlotId : null);
+
+        private void DrawSessionMenu()
+        {
+            if (_sessionMenu == null) return;
+            if (_sessionMenuPending && InHub)
+            {
+                _sessionMenuPending = false;
+                SessionMenuOpen = true;
+                SuspendCombatInput(true);
+            }
+            if (SessionMenuOpen && !InHub)
+            {
+                SessionMenuOpen = false;
+                SuspendCombatInput(false);
+            }
+            Show(_sessionReopen, InHub && !SessionMenuOpen && !SettingsOpen && !SkillScreenOpen &&
+                !DatabaseOpen && !RewardOpen && !ExtractOpen && !Death.Shown);
+            Show(_sessionMenu, SessionMenuOpen && !SettingsOpen);
+            if (!SessionMenuOpen) return;
+            var view = ReadSession();
+            SetText(_sessionMenu.Q<Label>("sessionSave"), view.SaveLabel);
+            SetText(_sessionMenu.Q<Label>("sessionIdentity"), view.Identity);
+            SetText(_sessionMenu.Q<Label>("sessionGrowth"), view.Growth);
+            SetText(_sessionMenu.Q<Label>("sessionClones"), view.Clones);
+            SetText(_sessionMenu.Q<Label>("sessionPlugins"), view.Plugins);
+            SetText(_sessionMenu.Q<Label>("sessionNotice"), view.Notice);
+            if (_sessionEnter != null)
+            {
+                _sessionEnter.text = view.EnterLabel;
+                _sessionEnter.SetEnabled(view.CanEnter);
+            }
+        }
+
         private void SuspendCombatInput(bool suspended)
         {
             if (_router == null)
                 _router = FindFirstObjectByType<PlayerInputRouter>();
 
             if (_router != null)
-                _router.CombatInputSuspended = suspended;
+                _router.CombatInputSuspended = suspended || SessionMenuOpen || SettingsOpen || SkillScreenOpen;
         }
 
         /// <summary>Whether the 스킬 장착 화면 is up. [확정] D-009: 허브 터미널에서만.</summary>
@@ -2077,6 +2147,15 @@ namespace NeonVoid.UI
             }
 
             _saveNotice = root.Q<Label>("saveNotice");
+            _sessionMenu = root.Q("sessionMenu");
+            _sessionEnter = root.Q<Button>("sessionEnter");
+            _sessionSettings = root.Q<Button>("sessionSettings");
+            _sessionQuit = root.Q<Button>("sessionQuit");
+            _sessionReopen = root.Q<Button>("sessionReopen");
+            if (_sessionEnter != null) _sessionEnter.clicked += EnterSession;
+            if (_sessionSettings != null) _sessionSettings.clicked += OpenSettings;
+            if (_sessionQuit != null) _sessionQuit.clicked += Application.Quit;
+            if (_sessionReopen != null) _sessionReopen.clicked += OpenSessionMenu;
 
             _skillScreen = root.Q<VisualElement>("skillScreen");
             _skillSubtitle = root.Q<Label>("skillSubtitle");

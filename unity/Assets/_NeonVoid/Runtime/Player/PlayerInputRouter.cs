@@ -52,7 +52,17 @@ namespace NeonVoid.Player
         /// blocked while UI is focused. Aim keeps updating so the character does not snap
         /// when the menu closes.
         /// </summary>
-        public bool CombatInputSuspended { get; set; }
+        private bool _combatInputSuspended;
+        public bool CombatInputSuspended
+        {
+            get => _combatInputSuspended;
+            set
+            {
+                _combatInputSuspended = value;
+                if (value)
+                    _dashLatched = _skill1Latched = _skill2Latched = _skill3Latched = _interactLatched = false;
+            }
+        }
 
         private void Awake()
         {

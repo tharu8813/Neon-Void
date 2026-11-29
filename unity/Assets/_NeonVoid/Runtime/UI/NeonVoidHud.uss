@@ -1478,3 +1478,27 @@
     background-color: rgb(13,22,39);
 }
 .skill-row__equip { width: 126px; min-height: 32px; height: auto; white-space: normal; flex-shrink: 0; }
+
+/* Session entry is available only in the hub; no in-run exit/restart action. */
+.session-menu { position:absolute; left:0; right:0; top:0; bottom:0;
+    align-items:center; justify-content:center; background-color:rgba(6,10,21,0.98); }
+.session-card { width:620px; max-width:94%; max-height:92%; padding:24px;
+    background-color:rgb(16,25,45); border-top-width:3px; border-top-color:rgb(125,234,255); }
+.session-brand { font-size:44px; -unity-font-style:bold; letter-spacing:7px;
+    color:rgb(125,234,255); white-space:normal; }
+.session-subtitle { font-size:14px; color:rgb(178,193,217); margin-bottom:16px; white-space:normal; }
+.session-scroll { flex-shrink:1; min-height:0; }
+.session-vaccine { padding:14px; background-color:rgb(24,38,60);
+    border-left-width:3px; border-left-color:rgb(125,234,255); }
+.session-save { color:rgb(125,234,255); font-size:13px; white-space:normal; }
+.session-identity { color:rgb(235,244,255); font-size:21px; -unity-font-style:bold; white-space:normal; margin-top:6px; }
+.session-value { color:rgb(217,230,247); font-size:15px; white-space:normal; margin-top:8px; }
+.session-notice { color:rgb(230,195,139); font-size:13px; white-space:normal; margin-top:10px; margin-bottom:10px; }
+.session-primary { height:46px; font-size:18px; color:rgb(231,249,255);
+    background-color:rgb(35,77,94); border-top-color:rgb(125,234,255); }
+.session-primary:disabled { opacity:0.45; }
+.session-actions { flex-direction:row; margin-top:4px; }
+.session-secondary { flex-grow:1; height:36px; color:rgb(220,234,250); background-color:rgb(28,44,68); }
+.session-foot { font-size:11px; color:rgb(178,193,217); white-space:normal; margin-top:8px; }
+.session-reopen { position:absolute; top:14px; right:14px; height:30px; color:rgb(220,234,250);
+    background-color:rgb(28,44,68); }

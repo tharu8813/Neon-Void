@@ -308,6 +308,7 @@ namespace NeonVoid.EditorTools
             document.visualTreeAsset = asset;
 
             HudController controller = host.AddComponent<HudController>();
+            controller.EnableStartupSessionMenu();
             // Wired rather than found, so the notice that says whether this session is being
             // written down cannot be the thing that silently went missing.
             controller.Configure(
