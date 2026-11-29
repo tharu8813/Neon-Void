@@ -1,3 +1,4 @@
+using NeonVoid.Presentation;
 using NeonVoid.Core;
 using UnityEngine;
 
@@ -50,6 +51,7 @@ namespace NeonVoid.Combat.Projectiles
         private ProjectileHitLedger _ledger;
         private SimulationRunner _runner;
         private bool _launched;
+        private CombatSurfaceVisual _visual;
 
         /// <summary>
         /// Fraction of their damage the effects this shot triggers deal. 1 for a normal shot,
@@ -97,6 +99,10 @@ namespace NeonVoid.Combat.Projectiles
             _ticksRemaining = Mathf.Max(1, lifetimeTicks);
             _ledger = new ProjectileHitLedger(Mathf.Max(1, maxTargets));
             _launched = true;
+            _visual = CombatSurfaceVisual.Bind(gameObject,
+                attacker != null && attacker.TeamId != 0 ? CombatSurfaceKind.HostileShot :
+                IsHoming ? CombatSurfaceKind.HomingShot : CombatSurfaceKind.PlayerShot,
+                _radiusUnits);
 
             _runner = FindFirstObjectByType<SimulationRunner>();
             if (_runner != null)
@@ -219,6 +225,7 @@ namespace NeonVoid.Combat.Projectiles
                 return;
 
             Steer();
+            _visual?.SetPhase(IsHoming ? 1f : 0f);
 
             float step = _speedUnitsPerSecond * (float)SimulationClock.TickDeltaSeconds;
             Vector3 origin = transform.position;

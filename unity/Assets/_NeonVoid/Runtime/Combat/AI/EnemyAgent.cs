@@ -1,3 +1,4 @@
+using NeonVoid.Presentation;
 using System.Collections.Generic;
 using NeonVoid.Combat.Projectiles;
 using NeonVoid.Combat.Status;
@@ -358,7 +359,7 @@ namespace NeonVoid.Combat.AI
 
             // The visual must not take part in physics: the projectile does its own sweep, and
             // a collider here would shove the shooter and block its own line of sight.
-            Object.Destroy(orb.GetComponent<Collider>());
+            CombatSurfaceVisual.RemovePrimitiveCollider(orb);
 
             if (projectileMaterial != null)
             {

@@ -1,3 +1,4 @@
+using NeonVoid.Presentation;
 using System.Collections.Generic;
 using NeonVoid.Core;
 using UnityEngine;
@@ -30,6 +31,7 @@ namespace NeonVoid.Combat.Skills
         private int _elapsedTicks;
         private bool _active;
         private SimulationRunner _runner;
+        private CombatSurfaceVisual _visual;
 
         // Reused so a damage event allocates nothing, and so one actor with several colliders
         // inside the field is still damaged once.
@@ -53,6 +55,7 @@ namespace NeonVoid.Combat.Skills
             _schedule = schedule;
             _elapsedTicks = 0;
             _active = true;
+            _visual = CombatSurfaceVisual.Bind(gameObject, CombatSurfaceKind.Field, _radiusUnits);
 
             _runner = FindFirstObjectByType<SimulationRunner>();
             if (_runner != null)
@@ -82,6 +85,11 @@ namespace NeonVoid.Combat.Skills
             if (_schedule.DamagesOnTick(_elapsedTicks))
                 Burn();
 
+            // Presentation reads the very same elapsed tick as Burn, not a separate clock.
+            float pulse = _schedule.TickIntervalTicks > 0
+                ? 1f - Mathf.Clamp01((_elapsedTicks % _schedule.TickIntervalTicks) / 6f)
+                : 0f;
+            _visual?.SetPhase(pulse);
             _elapsedTicks++;
         }
 

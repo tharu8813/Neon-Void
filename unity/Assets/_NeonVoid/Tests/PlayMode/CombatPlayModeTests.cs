@@ -78,6 +78,59 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(radius,controller.radius);
         }
 
+        [UnityTest]
+        public IEnumerator LaserVisualReachesFullRangeWhenPierceBudgetRemains()
+        {
+            _arena = PrototypeArena.Build(new Vector3(5f,0.7f,0f));
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(2);
+            Vector3 origin=_arena.PlayerObject.transform.position;
+            int hit=LaserBeam.Fire(_arena.Player,
+                new DamageRequest { Flat=1f, Type=DamageType.True },origin,
+                Vector3.right,12f,0.2f,2,1f,null,_arena.Runner);
+            Assert.AreEqual(1,hit);
+            var beam=Object.FindFirstObjectByType<LaserBeam>();
+            Assert.IsNotNull(beam);
+            Assert.AreEqual(12f,beam.transform.localScale.z,0.001f);
+            var collider=beam.GetComponent<Collider>();
+            Assert.IsTrue(collider==null || !collider.enabled);
+            var renderer=beam.GetComponent<Renderer>();
+            Assert.AreEqual("NeonVoid/CombatSurface",renderer.sharedMaterial.shader.name);
+            var block=new MaterialPropertyBlock();
+            renderer.GetPropertyBlock(block);
+            Assert.AreEqual((float)CombatSurfaceKind.Laser,block.GetVector("_CueData").x);
+            Assert.AreEqual(1f,block.GetVector("_CueData").y);
+            ((NeonVoid.Core.ISimulationTickReceiver)beam).OnSimulationTick(0);
+            renderer.GetPropertyBlock(block);
+            Assert.Less(block.GetVector("_CueData").y,1f);
+            yield return _arena.Tick(12);
+            Assert.IsTrue(beam==null);
+        }
+
+        [UnityTest]
+        public IEnumerator CombatSurfaceSharesMaterialAndKeepsPrimitiveColliderInactive()
+        {
+            _arena = PrototypeArena.Build();
+            yield return _arena.Tick(1);
+            var first=_arena.Track(GameObject.CreatePrimitive(PrimitiveType.Sphere));
+            var second=_arena.Track(GameObject.CreatePrimitive(PrimitiveType.Sphere));
+            CombatSurfaceVisual.RemovePrimitiveCollider(first);
+            CombatSurfaceVisual.RemovePrimitiveCollider(second);
+            var a=CombatSurfaceVisual.Bind(first,CombatSurfaceKind.PlayerShot,0.13f);
+            var b=CombatSurfaceVisual.Bind(second,CombatSurfaceKind.HomingShot,0.26f);
+            Assert.IsNotNull(a);
+            Assert.IsNotNull(b);
+            Assert.IsFalse(first.GetComponent<Collider>().enabled);
+            Assert.IsFalse(second.GetComponent<Collider>().enabled);
+            Assert.AreSame(first.GetComponent<Renderer>().sharedMaterial,second.GetComponent<Renderer>().sharedMaterial);
+            b.SetPhase(1f);
+            var block=new MaterialPropertyBlock();
+            second.GetComponent<Renderer>().GetPropertyBlock(block);
+            Assert.AreEqual(new Vector4((float)CombatSurfaceKind.HomingShot,1f,0.26f,0f),block.GetVector("_CueData"));
+            first.GetComponent<Renderer>().GetPropertyBlock(block);
+            Assert.AreEqual(new Vector4((float)CombatSurfaceKind.PlayerShot,0f,0.13f,0f),block.GetVector("_CueData"));
+        }
+
         // --- enemy AI ----------------------------------------------------------------------
 
         [UnityTest]
@@ -387,6 +440,16 @@ namespace NeonVoid.Tests.PlayModeTests
                 SkillStatusEffect.None));
 
             _arena.Caster.CastSlot(1, new Vector2(0f, 1f));
+            var field=Object.FindFirstObjectByType<PersistentDamageField>();
+            Assert.IsNotNull(field);
+            var fieldRenderer=field.GetComponent<Renderer>();
+            Assert.AreEqual("NeonVoid/CombatSurface",fieldRenderer.sharedMaterial.shader.name);
+            var block=new MaterialPropertyBlock();
+            ((NeonVoid.Core.ISimulationTickReceiver)field).OnSimulationTick(0);
+            fieldRenderer.GetPropertyBlock(block);
+            Assert.AreEqual((float)CombatSurfaceKind.Field,block.GetVector("_CueData").x);
+            Assert.AreEqual(1f,block.GetVector("_CueData").y);
+            Assert.AreEqual(3f,block.GetVector("_CueData").z);
             yield return _arena.Tick(5);
             float afterFirstTick = enemy.Health.Current;
 

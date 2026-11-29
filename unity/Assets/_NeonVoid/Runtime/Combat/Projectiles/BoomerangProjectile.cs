@@ -1,3 +1,4 @@
+using NeonVoid.Presentation;
 using System.Collections.Generic;
 using NeonVoid.Core;
 using UnityEngine;
@@ -58,6 +59,7 @@ namespace NeonVoid.Combat.Projectiles
         private bool _thrown;
         private System.Action _returned;
         private SimulationRunner _runner;
+        private CombatSurfaceVisual _visual;
 
         int ISimulationTickReceiver.TickOrder => SimulationRunner.Order.Projectiles;
 
@@ -109,6 +111,7 @@ namespace NeonVoid.Combat.Projectiles
             _returning = false;
             _thrown = true;
             _hitThisLeg.Clear();
+            _visual = CombatSurfaceVisual.Bind(gameObject, CombatSurfaceKind.Boomerang, _areaRadiusUnits);
 
             _runner = FindFirstObjectByType<SimulationRunner>();
             if (_runner != null)
@@ -141,6 +144,7 @@ namespace NeonVoid.Combat.Projectiles
                 if (--_outboundTicksRemaining <= 0)
                 {
                     _returning = true;
+                    _visual?.SetPhase(1f);
                     _hitThisLeg.Clear();
                 }
             }

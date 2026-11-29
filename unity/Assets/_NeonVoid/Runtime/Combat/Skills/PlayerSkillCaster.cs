@@ -1,3 +1,4 @@
+using NeonVoid.Presentation;
 using System;
 using System.Collections.Generic;
 using NeonVoid.Combat.Status;
@@ -443,7 +444,7 @@ namespace NeonVoid.Combat.Skills
 
             // The visual must not take part in physics: the field does its own overlap query,
             // and a collider here would shove the player and stop their shots.
-            UnityEngine.Object.Destroy(field.GetComponent<Collider>());
+            CombatSurfaceVisual.RemovePrimitiveCollider(field);
 
             if (fieldMaterial != null)
             {

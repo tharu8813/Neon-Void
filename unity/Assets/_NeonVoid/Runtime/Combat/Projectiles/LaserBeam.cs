@@ -1,3 +1,4 @@
+using NeonVoid.Presentation;
 using NeonVoid.Core;
 using UnityEngine;
 
@@ -38,6 +39,7 @@ namespace NeonVoid.Combat.Projectiles
 
         private SimulationRunner _runner;
         private int _ticksRemaining;
+        private CombatSurfaceVisual _visual;
 
         int ISimulationTickReceiver.TickOrder => SimulationRunner.Order.Projectiles;
 
@@ -113,10 +115,11 @@ namespace NeonVoid.Combat.Projectiles
                     actor, damage, outcome, HitOrigin.Projectile, onHitEffectScale);
 
                 damaged++;
-                reached = hits[i].distance;
-
                 if (ledger.IsSpent)
+                {
+                    reached = hits[i].distance;
                     break;
+                }
             }
 
             Show(origin, aim, reached, radius, material, runner);
@@ -128,7 +131,7 @@ namespace NeonVoid.Combat.Projectiles
             Vector3 origin, Vector3 aim, float length, float radius, Material material,
             SimulationRunner runner)
         {
-            float drawn = Mathf.Max(0.5f, length);
+            float drawn = Mathf.Max(0.001f, length);
             var beam = GameObject.CreatePrimitive(PrimitiveType.Cube);
             beam.name = "NV Laser";
             beam.transform.position = origin + aim * (drawn * 0.5f);
@@ -138,7 +141,7 @@ namespace NeonVoid.Combat.Projectiles
             // wider than it sweeps, deliberately, and the width here reaches nothing.
             beam.transform.localScale = new Vector3(radius * 1.6f, radius * 1.6f, drawn);
 
-            Object.Destroy(beam.GetComponent<Collider>());
+            CombatSurfaceVisual.RemovePrimitiveCollider(beam);
 
             if (material != null)
             {
@@ -149,6 +152,8 @@ namespace NeonVoid.Combat.Projectiles
 
             var fade = beam.AddComponent<LaserBeam>();
             fade._ticksRemaining = DraftVisibleTicks;
+            fade._visual = CombatSurfaceVisual.Bind(beam, CombatSurfaceKind.Laser, radius);
+            fade._visual?.SetPhase(1f);
             fade._runner = runner != null ? runner : FindFirstObjectByType<SimulationRunner>();
 
             if (fade._runner != null)
@@ -160,7 +165,10 @@ namespace NeonVoid.Combat.Projectiles
         void ISimulationTickReceiver.OnSimulationTick(long tickIndex)
         {
             if (--_ticksRemaining > 0)
+            {
+                _visual?.SetPhase(_ticksRemaining / (float)DraftVisibleTicks);
                 return;
+            }
 
             if (_runner != null)
                 _runner.Unregister(this);

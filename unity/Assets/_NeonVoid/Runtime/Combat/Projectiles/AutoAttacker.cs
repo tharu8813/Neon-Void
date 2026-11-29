@@ -1,3 +1,4 @@
+using NeonVoid.Presentation;
 using System.Collections.Generic;
 using NeonVoid.Combat.Stats;
 using NeonVoid.Core;
@@ -427,11 +428,11 @@ namespace NeonVoid.Combat.Projectiles
                 float degrees = extraShotSpreadDegrees * 2f * Mathf.Floor(i / 2f + 0.5f) * side;
                 Vector3 aim = Quaternion.Euler(0f, i == 0 ? 0f : degrees, 0f) * direction;
 
-                var disc = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                var disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                 disc.name = "NV Boomerang";
                 disc.transform.position = transform.position + aim * 1.0f;
-                disc.transform.localScale = new Vector3(0.5f, 0.12f, 0.5f);
-                Object.Destroy(disc.GetComponent<Collider>());
+                disc.transform.localScale = new Vector3(0.5f, 0.06f, 0.5f);
+                CombatSurfaceVisual.RemovePrimitiveCollider(disc);
 
                 if (projectileMaterial != null)
                 {
@@ -517,7 +518,7 @@ namespace NeonVoid.Combat.Projectiles
 
             // The visual must not take part in physics: the projectile does its own sweep, and
             // a collider here would also push the player around.
-            Object.Destroy(orb.GetComponent<Collider>());
+            CombatSurfaceVisual.RemovePrimitiveCollider(orb);
 
             if (projectileMaterial != null)
             {
