@@ -253,6 +253,8 @@ namespace NeonVoid.Missions
                 terrainVisual.Configure(layout.Spec.Hardware, worldOrigin, layout.CellSizeUnits);
                 floorSlabs = BuildFloor(layout, root.transform, terrainVisual.FloorMaterial);
                 wallSlabs = BuildWalls(layout, root.transform, terrainVisual.WallMaterial);
+                root.AddComponent<NeonVoid.Presentation.AreaLandmarkVisual>()
+                    .Configure(layout, worldOrigin, wallHeightUnits);
             }
 
             // [초안] docs/01 section 2's own objectives for this hardware, in its own 핵심 동사.

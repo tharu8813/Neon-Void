@@ -1,0 +1,74 @@
+using System.Collections.Generic;
+using NeonVoid.Missions;
+using NeonVoid.Missions.Generation;
+using NeonVoid.Presentation;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace NeonVoid.Tests
+{
+    public sealed class AreaLandmarkMeshTests
+    {
+        [Test]
+        public void SelectionIsBoundedStableAndNeverOnWalkableCells()
+        {
+            var grid = new AreaGrid(30, 30);
+            grid.CarveRoom(new AreaRoom(2, 2, 25, 25));
+            int before = grid.WalkableCount;
+            var a = AreaLandmarkMesh.SelectCells(grid);
+            var b = AreaLandmarkMesh.SelectCells(grid);
+            Assert.AreEqual(AreaLandmarkMesh.MaxLandmarks, a.Count);
+            CollectionAssert.AreEqual(a,b);
+            Assert.AreEqual(a.Count, new HashSet<AreaCell>(a).Count);
+            foreach (var c in a)
+            {
+                Assert.IsTrue(grid.InBounds(c));
+                Assert.IsFalse(grid.IsWalkable(c));
+                Assert.IsTrue(AreaTerrain.TouchesFloor(grid,c));
+            }
+            Assert.AreEqual(before, grid.WalkableCount);
+        }
+
+        [Test]
+        public void EmptyGridHasNoLandmarks()
+        {
+            Assert.IsEmpty(AreaLandmarkMesh.SelectCells(new AreaGrid(5,5)));
+        }
+
+        [Test]
+        public void AllFiveMeshesStayWithinWallCapAndVertexBudget()
+        {
+            var vertexCounts = new HashSet<int>();
+            foreach (HardwareId hardware in HardwareIds.All)
+            {
+                Assert.IsTrue(AreaGenerator.TryGenerate(new AreaSpec(hardware, 11u, 3),
+                    out AreaLayout layout, out string failure), failure);
+                var cells = AreaLandmarkMesh.SelectCells(layout.Grid);
+                Assert.IsNotEmpty(cells);
+                var cell = cells[0];
+                var center = layout.WorldPositionOf(cell);
+                Mesh mesh = AreaLandmarkMesh.Build(layout, 3f, new[] { cell });
+                try
+                {
+                    Assert.Greater(mesh.vertexCount,0);
+                    vertexCounts.Add(mesh.vertexCount);
+                    Assert.AreEqual(mesh.vertexCount, mesh.colors.Length);
+                    Assert.IsNotEmpty(mesh.triangles);
+                    foreach (Vector3 vertex in mesh.vertices)
+                    {
+                        Assert.LessOrEqual(Mathf.Abs(vertex.x-center.x), layout.CellSizeUnits * 0.40f);
+                        Assert.LessOrEqual(Mathf.Abs(vertex.z-center.z), layout.CellSizeUnits * 0.40f);
+                        Assert.GreaterOrEqual(vertex.y, 3f);
+                        Assert.LessOrEqual(vertex.y, 3.003f + Mathf.Min(2f,layout.CellSizeUnits)*0.24f);
+                    }
+                }
+                finally { Object.DestroyImmediate(mesh); }
+
+                Mesh full = AreaLandmarkMesh.Build(layout,3f,cells);
+                try { Assert.LessOrEqual(full.vertexCount, AreaLandmarkMesh.MaxVertices); }
+                finally { Object.DestroyImmediate(full); }
+            }
+            Assert.GreaterOrEqual(vertexCounts.Count, 4);
+        }
+    }
+}

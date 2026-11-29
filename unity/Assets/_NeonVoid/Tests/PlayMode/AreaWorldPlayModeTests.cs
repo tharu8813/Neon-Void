@@ -281,12 +281,25 @@ namespace NeonVoid.Tests.PlayModeTests
                 }
                 Assert.AreEqual(area.FloorSlabs, floors);
                 Assert.AreEqual(area.WallSlabs, walls);
+                var landmarks = area.Root.GetComponent<AreaLandmarkVisual>();
+                Assert.IsNotNull(landmarks);
+                Assert.Greater(landmarks.LandmarkCount, 0);
+                Assert.LessOrEqual(landmarks.LandmarkCount, AreaLandmarkMesh.MaxLandmarks);
+                var landmarkHost = area.Root.transform.Find("Hardware wall landmarks");
+                Assert.IsNotNull(landmarkHost);
+                Assert.AreEqual(1, landmarkHost.GetComponentsInChildren<MeshRenderer>().Length);
+                Assert.IsEmpty(landmarkHost.GetComponentsInChildren<Collider>());
+                Assert.AreEqual("NeonVoid/Landmarks", landmarks.Material.shader.name);
+                Assert.AreSame(landmarks.Mesh, landmarkHost.GetComponent<MeshFilter>().sharedMesh);
+                var landmarkMesh = landmarks.Mesh;
+                var landmarkMaterial = landmarks.Material;
                 var floorMaterial = theme.FloorMaterial;
                 var wallMaterial = theme.WallMaterial;
                 TearDown();
                 yield return null;
                 yield return null;
                 Assert.IsTrue(floorMaterial == null && wallMaterial == null, "area leaked its materials");
+                Assert.IsTrue(landmarkMesh == null && landmarkMaterial == null, "landmarks leaked resources");
                 SetUp();
             }
         }

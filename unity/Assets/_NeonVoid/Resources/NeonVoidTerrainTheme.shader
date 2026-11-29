@@ -61,9 +61,9 @@ Shader "NeonVoid/TerrainTheme"
                 float3 p = (input.world - _AreaOriginCell.xyz) / _AreaOriginCell.w;
                 float3 normal = normalize(input.normalWS);
                 // World coordinates continue seamlessly across merged slab boundaries.
-                float2 uv = p.xz;
+                float2 uv = p.xz - 0.5;
                 if (abs(normal.y) < 0.5)
-                    uv = float2(abs(normal.x) > 0.5 ? p.z : p.x, p.y);
+                    uv = float2((abs(normal.x) > 0.5 ? p.z : p.x) - 0.5, p.y);
                 float2 tile = frac(uv + 0.5) - 0.5;
                 float seam = max(Periodic(uv.x + 0.5, 0.009), Periodic(uv.y + 0.5, 0.009));
                 float motif = 0.0;
