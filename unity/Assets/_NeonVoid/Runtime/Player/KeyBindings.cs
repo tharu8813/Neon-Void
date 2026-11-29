@@ -58,7 +58,8 @@ namespace NeonVoid.Player
 
         public KeyBindingKind Kind { get; }
 
-        public bool IsRebindable => Kind == KeyBindingKind.Rebindable;
+        public bool IsRebindable => Kind == KeyBindingKind.Rebindable &&
+            !string.IsNullOrEmpty(BindingId) && !string.IsNullOrEmpty(ActionName);
 
         /// <summary>True when the player has moved this one off its default.</summary>
         public bool IsOverridden =>

@@ -776,6 +776,37 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator CapturedBossAttackUsesCurrentActiveHostilesWithoutReaiming()
+        {
+            yield return Arena();
+            yield return TickToTelegraph();
+            Assert.IsTrue(_brain.TryGetTelegraph(out BossTelegraph warning));
+            Assert.IsTrue(warning.Covers(PlayerXZ));
+            Vector3 at = _arena.Player.transform.position;
+
+            CombatActor MakeVictim(string label)
+            {
+                var go = _arena.Track(new GameObject(label));
+                go.transform.position = at;
+                var actor = go.AddComponent<CombatActor>();
+                actor.Configure(PrototypeArena.PlayerTeam, CombatStats.StartingVaccine());
+                return actor;
+            }
+            var late = MakeVictim("late hostile");
+            var disabled = MakeVictim("disabled hostile");
+            var changed = MakeVictim("changed team");
+            disabled.gameObject.SetActive(false);
+            changed.Configure(PrototypeArena.EnemyTeam, CombatStats.StartingVaccine());
+            float lateBefore = late.Health.Current, disabledBefore = disabled.Health.Current,
+                changedBefore = changed.Health.Current;
+            yield return TickToResolve();
+
+            Assert.Less(late.Health.Current, lateBefore);
+            Assert.AreEqual(disabledBefore, disabled.Health.Current);
+            Assert.AreEqual(changedBefore, changed.Health.Current);
+        }
+
+        [UnityTest]
         public IEnumerator SteppingOutOfTheTelegraphDodgesIt()
         {
             // The point of the whole contract. If this fails, every telegraph in the game is

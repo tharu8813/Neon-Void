@@ -261,6 +261,10 @@
 
 - 피해 숫자 활성 슬롯 수 추적, 빈 프레임에서 슬롯/패널 탐색 생략, 표시 상태 변경 시만 style.display 설정, 옵션 전환 시 라벨 재사용(비활성화/트리 교체 시 해제). 키 설정표별 표시 키/충돌 계산 캐시, 세션 조작 안내는 설정표 교체 시만 생성. 기존 피해 합산/만료/상한 및 HUD 정보 정확도 유지. EditMode 1개 및 기존 PlayMode 강화. 실제 Unity 실행/GC/FPS 미검증.
 
+## P9 통합 QA 1차
+
+- P8 후보 fixture의 boss catalog, grant/level, damage/health/shield/status, death ledger 및 P9 그래픽/키/저장 UI 관련 API를 소스 대조. Unity 컴파일 증거는 아님. 유도탄의 Unity destroyed-object null/비활성/팀 변경 처리, 보스의 공유 활성 대상 목록과 판정 시 생존·활성·적대 검증, 기본 키 슬롯 캐시 초기화 방어 수정. PlayMode 2개, EditMode 1개 작성. 실제 Unity 실행·Windows QA·미결정 승인 유지. [통합 QA 기록](INTEGRATION_QA.md).
+
 ## 저장/QA 차단 정책
 
 - 자동 `Repository integrity and Python tests (no Unity runtime)`는 라이선스 비의존 구조·데이터·검증기 검사이며, C# 컴파일/Unity 실행 통과의 증거가 아니다. 동일 워크플로를 수동 실행했을 때의 `Unity verification gate`는 라이선스 확인, 검증기 자체 테스트, EditMode와 PlayMode의 실제 통과 증거가 모두 있어야 성공한다. 라이선스 미설정/skip, XML 누락, 0개 통과 또는 결과 불일치는 검증 실패다. 로컬 Unity Hub 환경의 검증은 해당 head SHA 및 두 원본 XML을 별도로 기록한다. Windows 독립 실행 빌드와 수동 QA는 별도 게이트다. 로컬 검증은 `python tools/ci/run_unity_local.py`로 실행하고 생성된 `summary.json`과 원본 XML을 같은 커밋의 증거로 보관한다. 로컬 증거는 hosted 체크를 자동으로 통과시키지 않는다.

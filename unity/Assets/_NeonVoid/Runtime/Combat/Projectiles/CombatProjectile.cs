@@ -161,7 +161,12 @@ namespace NeonVoid.Combat.Projectiles
             if (!IsHoming)
                 return;
 
-            if (_homingTarget != null && !_homingTarget.IsAlive)
+            // Unity destroyed objects compare equal to null even while the managed
+            // reference is present. Distinguish a lost target from never acquiring one.
+            if (!ReferenceEquals(_homingTarget, null) &&
+                (_homingTarget == null || !_homingTarget.IsAlive ||
+                 !_homingTarget.isActiveAndEnabled || _attacker == null ||
+                 !_attacker.IsHostileTo(_homingTarget)))
             {
                 // Lost, and not replaced: see 타깃 소실 above.
                 _homingTarget = null;
@@ -209,7 +214,8 @@ namespace NeonVoid.Combat.Projectiles
                 var collider = near.ColliderAt(i);
                 if (collider == null) continue;
                 var candidate = collider.GetComponentInParent<CombatActor>();
-                if (candidate == null || !candidate.IsAlive || !_attacker.IsHostileTo(candidate))
+                if (candidate == null || !candidate.IsAlive || !candidate.isActiveAndEnabled ||
+                    !_attacker.IsHostileTo(candidate))
                     continue;
 
                 Vector3 offset = candidate.transform.position - transform.position;

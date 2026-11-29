@@ -544,6 +544,28 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator DestroyedHomingTargetDoesNotReacquireAnotherLivingEnemy()
+        {
+            _arena = PrototypeArena.Build(new Vector3(3f, 0.7f, 12f), new Vector3(-6f, 0.7f, 15f));
+            var first = _arena.Enemies[0];
+            var other = _arena.Enemies[1];
+            var aim = AimPointAhead();
+            Physics.SyncTransforms();
+            var shot = _arena.FireAt(aim, adRatio: 1f, homingTurnDegreesPerTick: 6f);
+            yield return _arena.Tick(5);
+            Assert.AreSame(first, shot.HomingTarget);
+            UnityEngine.Object.DestroyImmediate(first.gameObject);
+            Physics.SyncTransforms();
+            Vector3 heading = shot.Direction;
+            yield return _arena.Tick(3);
+            Assert.IsTrue(other.IsAlive);
+            Assert.IsTrue(shot != null && shot.gameObject.activeSelf);
+            Assert.IsFalse(shot.IsHoming);
+            Assert.IsTrue(shot.HomingTarget == null);
+            Assert.AreEqual(heading, shot.Direction);
+        }
+
+        [UnityTest]
         public IEnumerator SeekerRoundGuidesItsOwnShotAndNotTheMainOne()
         {
             // The additive reading: R07 adds a guided shot. Converting the basic attack is what
