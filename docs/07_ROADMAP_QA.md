@@ -225,6 +225,10 @@
 
 - 분기 컴파일러: 실제 ProcQueue/Guard와 기존 카드 피해 정의를 사용하는 시험용 순차 재생. 최근 서로 다른 일반 해결 2개를 다음 시도에 1회 소비하고 내부 CD/재귀 경로 유지. 재부팅: 고정 true 피해에서 1 HP를 남기는 임시 차폐, 120틱 공속 50% 감소, 1회 소모 후 실제 사망 원장 등록. 테스트 전용이며 실제 공간 효과/일반 피해 경로/영구 복제 연동 없음. PlayMode 3개 작성, Unity 미실행. [후보 시험 문서](MYTHIC_CANDIDATE_TRIALS.md).
 
+## P8 신화 후보 복합/지역 시험 3차 (D-008 미승인)
+
+- 실제 5개 지역 보스/환경 함정과 G06/G10/G12/G17/R06 최대 레벨의 병렬+오버클럭 동시 시험, 매 틱 생존/유한 HP/발동 예산, 실제 공속/분기 상한 및 연쇄/폭발/CD 관측. GPU 동일 시험 전장 후 별도 컴파일러 큐와 재부팅 어댑터를 순차 적용한다. 4종 라이브 동시 발동이나 27종 전체 조합은 아님. PlayMode 2개 추가, Unity 미실행, 보상·저장·정식 신화 미변경. [후보 시험 문서](MYTHIC_CANDIDATE_TRIALS.md).
+
 ## 저장/QA 차단 정책
 
 - 자동 `Repository integrity and Python tests (no Unity runtime)`는 라이선스 비의존 구조·데이터·검증기 검사이며, C# 컴파일/Unity 실행 통과의 증거가 아니다. 동일 워크플로를 수동 실행했을 때의 `Unity verification gate`는 라이선스 확인, 검증기 자체 테스트, EditMode와 PlayMode의 실제 통과 증거가 모두 있어야 성공한다. 라이선스 미설정/skip, XML 누락, 0개 통과 또는 결과 불일치는 검증 실패다. 로컬 Unity Hub 환경의 검증은 해당 head SHA 및 두 원본 XML을 별도로 기록한다. Windows 독립 실행 빌드와 수동 QA는 별도 게이트다. 로컬 검증은 `python tools/ci/run_unity_local.py`로 실행하고 생성된 `summary.json`과 원본 XML을 같은 커밋의 증거로 보관한다. 로컬 증거는 hosted 체크를 자동으로 통과시키지 않는다.

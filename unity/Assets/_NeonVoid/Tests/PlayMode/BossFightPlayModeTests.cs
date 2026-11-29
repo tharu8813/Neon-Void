@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using NeonVoid.Combat.Proc;
 using NeonVoid.Combat.Status;
+using NeonVoid.Combat.Stats;
 using NeonVoid.Progression;
 using NeonVoid.Combat;
 using NeonVoid.Combat.AI;
@@ -121,12 +122,14 @@ namespace NeonVoid.Tests.PlayModeTests
 
         // --- P8 / D-008: test-only candidate prototypes, never granted or saved ----------------
 
-        private enum Candidate { Baseline, Parallel, Overclock }
+        private enum Candidate { Baseline, Parallel, Overclock, Combined }
 
         private sealed class CandidateResult
         {
             public int Volleys, BranchShots, BranchHits, MainHits, BossResolutions, HazardHits;
-            public int AttackInterval, ProcResolutions;
+            public int AttackInterval, ProcResolutions, ChainResolutions, CooldownBlocks;
+            public int MinVolleyGap = int.MaxValue;
+            public int CompilerReplays, Reboots;
             public float BossHealthLost, PlayerHealthLost, HazardDamagePerHit;
         }
 
@@ -138,14 +141,30 @@ namespace NeonVoid.Tests.PlayModeTests
         private const float OverclockRateBonus = 1f;
         private const float OverclockHazardMultiplier = 1.5f;
 
-        private IEnumerator CandidateTrial(Candidate candidate, CandidateResult report)
+        private static BossPatternCycle CandidateBoss(HardwareId hardware)
         {
-            yield return Arena();
+            switch (hardware)
+            {
+                case HardwareId.Cpu: return BossCatalog.CoreWatcher();
+                case HardwareId.Gpu: return AreaBossCatalog.RenderObserver();
+                case HardwareId.Ram: return AreaBossCatalog.MemoryLich();
+                case HardwareId.Ssd: return AreaBossCatalog.StreamInterceptor();
+                case HardwareId.Hdd: return AreaBossCatalog.SectorColossus();
+                default: throw new System.ArgumentOutOfRangeException(nameof(hardware));
+            }
+        }
+
+        private IEnumerator CandidateTrial(Candidate candidate, CandidateResult report,
+            HardwareId hardware = HardwareId.Cpu, bool stress = false, bool stagedAdapters = false)
+        {
+            bool parallel = candidate == Candidate.Parallel || candidate == Candidate.Combined;
+            bool overclock = candidate == Candidate.Overclock || candidate == Candidate.Combined;
+            yield return Arena(CandidateBoss(hardware), hardware.ToString());
             _arena.Procs.Loadout.Clear();
             _arena.Procs.PushPassivesToOwner();
             var stats = CombatStats.StartingVaccine();
             stats.MaxHealth = 100000;
-            if (candidate == Candidate.Overclock)
+            if (overclock)
             {
                 stats.AttackDamage *= OverclockDamageMultiplier;
                 stats.AttacksPerSecondBonus += OverclockRateBonus;
@@ -153,11 +172,10 @@ namespace NeonVoid.Tests.PlayModeTests
             _arena.Player.Configure(PrototypeArena.PlayerTeam, stats);
             _arena.PlayerObject.transform.forward = Vector3.forward;
 
-            // Use the actual authored CPU hazard geometry and cadence. Only the experimental
-            // overclock fixture changes its damage; no authored asset or runtime policy changes.
-            var original = AreaHazards.For(HardwareId.Cpu);
-            float hazardDamage = original.Damage *
-                (candidate == Candidate.Overclock ? OverclockHazardMultiplier : 1f);
+            // Use the actual regional geometry and cadence; only the trial changes damage.
+            // A single station deliberately isolates damage from RAM's movement behaviour.
+            var original = AreaHazards.For(hardware);
+            float hazardDamage = original.Damage * (overclock ? OverclockHazardMultiplier : 1f);
             var shape = new AreaHazardShape(original.Kind, original.TelegraphTicks,
                 original.ActiveTicks, original.RestTicks, original.RadiusUnits, hazardDamage,
                 original.MovesBetweenCycles);
@@ -169,8 +187,32 @@ namespace NeonVoid.Tests.PlayModeTests
             // Both branches share the real player's attribution and existing proc router.
             // There is no second CombatActor, reward source, or recursive ShotFired emission.
             var detonation = PluginCatalog.DetonationGlyph();
-            Assert.AreEqual(PluginGrantVerdict.Granted, _arena.Procs.Grant(detonation, out string reason), reason);
+            var chain = PluginCatalog.ArcChain();
+            var cards = stress
+                ? new[] { detonation, chain, PluginCatalog.ThrottleAmplifier(),
+                    PluginCatalog.SupportRound(), PluginCatalog.CorrosionMark() }
+                : new[] { detonation };
+            if (stress)
+            {
+                // A nearby stationary hostile gives G10 a real target to hop to.
+                var neighbour = _arena.SpawnEnemyNear(_boss, "P8 chain target", 1.6f);
+                var tough = PrototypeArena.EnemyStats();
+                tough.MaxHealth = 500000;
+                neighbour.Configure(PrototypeArena.EnemyTeam, tough);
+            }
+            foreach (var card in cards)
+            {
+                Assert.AreEqual(PluginGrantVerdict.Granted, _arena.Procs.Grant(card, out string reason), reason);
+                if (!stress) continue;
+                for (int level = PluginLevels.FirstLevel + 1; level <= PluginLevels.MaxLevelFor(card.ProposalId); level++)
+                    Assert.AreEqual(PluginGrantVerdict.LevelledUp, _arena.Procs.Grant(card, out reason), reason);
+                Assert.AreEqual(PluginLevels.MaxLevelFor(card.ProposalId),
+                    _arena.Procs.Loadout.LevelOf(card.ProposalId));
+            }
             int procBefore = _arena.Procs.ResolvedCountOf(detonation.EffectId);
+            int chainBefore = _arena.Procs.ResolvedCountOf(chain.EffectId);
+            int cooldownBefore = _arena.Procs.BlockedByInternalCooldown;
+            long lastVolley = -1;
             long start = _arena.Runner.TickIndex;
             int ownerId = _arena.Player.ActorId;
             report.AttackInterval = _arena.Attacker.IntervalTicks;
@@ -178,8 +220,11 @@ namespace NeonVoid.Tests.PlayModeTests
             void OnVolley(Vector3 direction)
             {
                 report.Volleys++;
-                if (candidate != Candidate.Parallel ||
-                    _arena.Runner.TickIndex - start > ParallelWindowTicks) return;
+                long tick = _arena.Runner.TickIndex;
+                if (lastVolley >= 0)
+                    report.MinVolleyGap = System.Math.Min(report.MinVolleyGap, (int)(tick - lastVolley));
+                lastVolley = tick;
+                if (!parallel || tick - start > ParallelWindowTicks) return;
 
                 // Distinct origin, aimed at the same stationary boss, with its own normal
                 // projectile ledger. This is a bounded geometry experiment, not an ability UI.
@@ -217,7 +262,20 @@ namespace NeonVoid.Tests.PlayModeTests
             _arena.Attacker.enabled = true;
             try
             {
-                yield return _arena.Tick(CandidateTrialTicks);
+                if (stress)
+                {
+                    for (int frame = 0; frame < CandidateTrialTicks; frame++)
+                    {
+                        yield return _arena.Tick(1);
+                        Assert.IsTrue(_arena.Player.IsAlive && _boss.IsAlive);
+                        Assert.IsFalse(float.IsNaN(_arena.Player.Health.Current) ||
+                            float.IsInfinity(_arena.Player.Health.Current));
+                        Assert.LessOrEqual(_arena.Player.Health.Current, _arena.Player.Health.Max);
+                        if (_arena.Procs.LastDrain != null)
+                            Assert.IsTrue(_arena.Procs.LastDrain.CompletedWithinBudget);
+                    }
+                }
+                else yield return _arena.Tick(CandidateTrialTicks);
                 report.HazardHits = hazard.HitsDealt;
                 report.ProcResolutions = _arena.Procs.ResolvedCountOf(detonation.EffectId) - procBefore;
                 Assert.IsTrue(_boss.IsAlive);
@@ -230,7 +288,27 @@ namespace NeonVoid.Tests.PlayModeTests
                 Assert.Greater(report.PlayerHealthLost, 0);
                 Assert.IsFalse(float.IsNaN(report.BossHealthLost) || float.IsInfinity(report.BossHealthLost));
                 Assert.IsFalse(float.IsNaN(report.PlayerHealthLost) || float.IsInfinity(report.PlayerHealthLost));
-                Assert.AreEqual(1, _arena.Procs.Loadout.OwnedCount);
+                Assert.AreEqual(cards.Length, _arena.Procs.Loadout.OwnedCount);
+                report.ChainResolutions = _arena.Procs.ResolvedCountOf(chain.EffectId) - chainBefore;
+                report.CooldownBlocks = _arena.Procs.BlockedByInternalCooldown - cooldownBefore;
+                if (stress)
+                {
+                    Assert.Greater(report.ChainResolutions, 0);
+                    Assert.Greater(report.CooldownBlocks, 0);
+                    Assert.GreaterOrEqual(report.AttackInterval,
+                        AttackRateMath.IntervalTicks(StatCaps.Draft().MaxAttacksPerSecond));
+                    // This card subset has no burst or legendary conversion: ShotFired is
+                    // one event per ordinary volley, even with the support round.
+                    Assert.AreEqual(report.AttackInterval, report.MinVolleyGap);
+                }
+                if (parallel)
+                {
+                    Assert.Greater(report.BranchShots, 0);
+                    Assert.Greater(report.BranchHits, 0);
+                    Assert.LessOrEqual(report.BranchHits, report.BranchShots);
+                    Assert.LessOrEqual(report.BranchShots, 1 + ParallelWindowTicks / report.AttackInterval);
+                    Assert.Less(report.BranchShots, report.Volleys);
+                }
             }
             finally
             {
@@ -241,9 +319,20 @@ namespace NeonVoid.Tests.PlayModeTests
                 _arena.Player.DamageTaken -= OnPlayerDamage;
                 _brain.AttackResolved -= OnBossResolved;
             }
-            Debug.Log($"P8 {candidate}: volleys={report.Volleys}, branch={report.BranchShots}/{report.BranchHits}, " +
+            if (stagedAdapters)
+            {
+                // The remaining prototypes use independent adapters, not the live router.
+                // End ordinary combat first, so no environmental hit can consume a one-HP fixture.
+                hazard.enabled = false;
+                _brain.enabled = false;
+                yield return _arena.Tick(61); // settle branch projectiles (60-tick lifetime)
+                RunStagedCandidates(report, chain, detonation);
+            }
+            Debug.Log($"P8 {hardware}/{candidate}: volleys={report.Volleys}, branch={report.BranchShots}/{report.BranchHits}, " +
                 $"bossLoss={report.BossHealthLost}, playerLoss={report.PlayerHealthLost}, " +
-                $"hazardHits={report.HazardHits}, bossResolutions={report.BossResolutions}, procs={report.ProcResolutions}");
+                $"hazardHits={report.HazardHits}, bossResolutions={report.BossResolutions}, " +
+                $"procs={report.ProcResolutions}/{report.ChainResolutions}, cooldownBlocks={report.CooldownBlocks}, " +
+                $"compiler={report.CompilerReplays}, reboot={report.Reboots}");
         }
 
         [UnityTest]
@@ -287,6 +376,82 @@ namespace NeonVoid.Tests.PlayModeTests
                 overclock.HazardDamagePerHit, 0.001f);
             Assert.Greater(overclock.PlayerHealthLost, baseline.PlayerHealthLost);
             Assert.AreEqual(0, overclock.BranchShots);
+        }
+
+        [UnityTest]
+        public IEnumerator CombinedCandidatesWithMaxLevelCardsAcrossFiveRegionalBosses()
+        {
+            foreach (var hardware in new[] { HardwareId.Cpu, HardwareId.Gpu, HardwareId.Ram,
+                         HardwareId.Ssd, HardwareId.Hdd })
+            {
+                var report = new CandidateResult();
+                yield return CandidateTrial(Candidate.Combined, report, hardware, stress: true);
+                Assert.Greater(report.BossResolutions, 0, hardware.ToString());
+                Assert.Greater(report.HazardHits, 0, hardware.ToString());
+                TearDown();
+                yield return null;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator AllFourCandidateAdaptersCanBeExercisedInOneGpuArena()
+        {
+            var report = new CandidateResult();
+            yield return CandidateTrial(Candidate.Combined, report, HardwareId.Gpu,
+                stress: true, stagedAdapters: true);
+            Assert.AreEqual(2, report.CompilerReplays);
+            Assert.AreEqual(1, report.Reboots);
+            Assert.IsTrue(_arena.Player.IsAlive);
+            Assert.IsFalse(_arena.DeathDirector.Ledger.HasRegisteredDeath);
+        }
+
+        private void RunStagedCandidates(CandidateResult report, PluginDefinition chain,
+            PluginDefinition explosion)
+        {
+            // In this fixture the observed production counters prove both cards resolved,
+            // not their order. The following queue deliberately supplies its own order and
+            // cooldowns; do not claim a live four-way proc/reboot implementation.
+            Assert.Greater(report.ChainResolutions, 0);
+            Assert.Greater(report.ProcResolutions, 0);
+            var compiler = new CompilerPrototype();
+            var guard = new ProcChainGuard();
+            guard.Register(chain.Rule);
+            guard.Register(explosion.Rule);
+            guard.Register(ProcEffectRule.SingleUse(CompilerEffectId));
+            var queue = new ProcQueue(guard);
+            var definitions = new Dictionary<int, PluginDefinition>
+            {
+                { chain.EffectId, chain }, { explosion.EffectId, explosion }
+            };
+            int owner = _arena.Player.ActorId, target = _boss.ActorId;
+            Assert.IsTrue(queue.TryEnqueue(chain.EffectId, owner, target, ProcChainPath.Root, 0).IsAllowed);
+            Assert.IsTrue(queue.TryEnqueue(explosion.EffectId, owner, target, ProcChainPath.Root, 0).IsAllowed);
+            var original = queue.Drain((evt, q) =>
+            {
+                _boss.ReceiveDamage(definitions[evt.EffectId].Damage, _arena.Player.Stats);
+                compiler.ObserveResolved(evt.EffectId, replay: false);
+            });
+            Assert.AreEqual(2, original.Resolved);
+            var order = new List<int>();
+            var replay = ReplayPair(compiler, queue, definitions,
+                System.Math.Max(chain.Rule.InternalCooldownTicks, explosion.Rule.InternalCooldownTicks), order);
+            CollectionAssert.AreEqual(new[] { chain.EffectId, explosion.EffectId }, order);
+            Assert.AreEqual(1, replay.BlockedByCycle);
+            Assert.IsTrue(replay.CompletedWithinBudget);
+            Assert.IsFalse(compiler.Ready);
+            report.CompilerReplays = order.Count;
+
+            Assert.IsFalse(_arena.DeathDirector.HasCommitService);
+            _arena.Player.Shields.Clear();
+            var reboot = new RebootPrototype();
+            var saved = reboot.ReceiveFixtureHit(_arena.Player, _arena.Player.Health.Current + 100f,
+                _arena.Runner.TickIndex);
+            Assert.IsFalse(saved.Killed);
+            Assert.AreEqual(1f, _arena.Player.Health.Current, 0.01f);
+            Assert.IsFalse(reboot.Available);
+            Assert.IsTrue(_arena.Player.Status.Has(StatusEffectId.AttackSpeedDown));
+            Assert.AreEqual(RunDeathPhase.Alive, _arena.DeathDirector.Ledger.Phase);
+            report.Reboots = 1;
         }
 
         // --- P8 / D-008: remaining candidates, isolated from production -------------------

@@ -35,3 +35,10 @@
 재부팅은 고정 유한 true 피해, 만료 없는 사전 보호막, 저체력 보너스 없는 공격자에 한정한다. 실제 CombatActor.ReceiveDamage 직전 단발성 차폐로 죽지 않도록 하며 Revive 호출은 없다. 보호 타격 후 기존 상태이상의 실제 틱 만료를 검사한다. 한 번 소비한 객체의 다음 치명상이 RunDeathDirector의 AwaitingCommit으로 진행되는지 검사한다. 실제 저장 서비스 없는 상태만 사용하며 복제 잔량이나 최종 파기를 변경하지 않는다. 일반 AD/AP/치명타/만료 보호막/복합 타격/DoT 통합 및 run별 초기화는 정식 설계 승인 후 필요하다.
 
 신규 일반 PlayMode 3개: CompilerCandidateReplaysDistinctEffectsInOrderWithoutRearming, CompilerCandidateNeedsTwoDistinctOrdinaryResolutions, RebootCandidateProtectsOneLethalHitBeforeDeathRegistration. 4종 독립 시험 코드 작성, 실제 Unity 실행과 승인 전. 정식 카드 로직/보상/저장/복제 수치 변경 없음.
+
+## 3차: 5개 지역 및 복합 후보
+
+- CPU 코어 워처, GPU 렌더 옵저버, RAM 메모리 리치, SSD 스트림 인터셉터, HDD 섹터 콜로서스와 각각의 실제 지역 함정을 같은 480틱 시험에 사용한다. 병렬 처리와 오버클럭을 동시에 적용하고 G06/G10/G12/G17/R06을 현재 최대 레벨까지 부여한다. G10을 위한 별도 정지 표적 1명, 고정 조준, 높은 시험 HP, 함정 위치 1곳(RAM 재배열 제외)으로 위험/공격의 상호작용을 분리한다.
+- 실제 기본 발리 이벤트 간격 및 공속 상한, 120틱 분기 기한과 발리당 분기 수, 기존 실제 연쇄/폭발 발동 및 내부 CD 차단, 매 프레임 유한 HP 및 큐 예산을 검사한다. G13/전설 변환을 제외하여 발리와 연사 이벤트 혼합을 방지한다.
+- GPU에서 같은 시험 전장에 컴파일러와 재부팅 어댑터도 순차 적용한다. 병렬+오버클럭은 실제 전투 중 동시 적용하나, 나머지 둘은 그 전투 종료 후 별도 큐/고정 true 피해로 적용한다. 관측한 실제 발동 카운터에서 순서를 추정하지 않고 별도 합성 순서와 CD를 사용한다. 따라서 4종의 실시간 통합이나 실제 보상/XP/사망 커밋 보증이 아니다.
+- 신규 PlayMode 2개: CombinedCandidatesWithMaxLevelCardsAcrossFiveRegionalBosses, AllFourCandidateAdaptersCanBeExercisedInOneGpuArena. 전체 정식 27종과의 조합, 지역 전체 공략, 회피 및 RAM 위치 이동, 컴파일러의 실제 공간 효과, 재부팅 일반 피해 연결은 후속 검증. Unity 라이선스/실측 및 D-008 승인 필요. 정식 카탈로그/저장 규칙 변경 없음.
