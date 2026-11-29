@@ -4,6 +4,7 @@ using NeonVoid.Combat;
 using NeonVoid.Combat.Skills;
 using NeonVoid.Combat.Status;
 using NeonVoid.UI;
+using NeonVoid.Presentation;
 using NeonVoid.Missions;
 using NUnit.Framework;
 using UnityEditor;
@@ -79,6 +80,27 @@ namespace NeonVoid.Tests.PlayModeTests
             var found = Root.Q<T>(name);
             Assert.IsNotNull(found, $"the HUD has no {typeof(T).Name} named '{name}'");
             return found;
+        }
+
+        [UnityTest]
+        public IEnumerator AccessibilityClassesFollowPresentationWithoutReplacingHud()
+        {
+            yield return ArenaWithTheHud();
+            var hud = Element<VisualElement>("hud");
+            try
+            {
+                PresentationOptions.Apply(new GraphicsOptions {largeText=true,highContrast=true,reducedMotion=true});
+                yield return _arena.Tick(2);
+                Assert.AreSame(hud, Element<VisualElement>("hud"));
+                Assert.IsTrue(hud.ClassListContains("accessibility-large-text"));
+                Assert.IsTrue(hud.ClassListContains("accessibility-high-contrast"));
+                Assert.AreEqual(PickingMode.Ignore, Element<VisualElement>("onboardingPanel").pickingMode);
+                PresentationOptions.Apply(new GraphicsOptions());
+                yield return _arena.Tick(2);
+                Assert.IsFalse(hud.ClassListContains("accessibility-large-text"));
+                Assert.IsFalse(hud.ClassListContains("accessibility-high-contrast"));
+            }
+            finally { PresentationOptions.Apply(new GraphicsOptions()); }
         }
 
         [UnityTest]

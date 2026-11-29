@@ -6,7 +6,7 @@ namespace NeonVoid.Presentation
     [Serializable]
     public sealed class GraphicsOptions
     {
-        public const int Schema = 1;
+        public const int Schema = 2;
         public int schema = Schema;
         // 0: keep current display; 1: windowed; 2: borderless.
         public int displayMode;
@@ -20,6 +20,8 @@ namespace NeonVoid.Presentation
         public int effects = 2;
         public bool damageNumbers = true;
         public bool reducedMotion;
+        public bool largeText;
+        public bool highContrast;
         public string checksum = "";
 
         public GraphicsOptions Copy() => (GraphicsOptions)MemberwiseClone();
@@ -53,9 +55,12 @@ namespace NeonVoid.Presentation
         public static bool DamageNumbers => _current.damageNumbers;
         public static bool ReducedMotion => _current.reducedMotion;
         public static bool Trails => _current.effects > 0 && !ReducedMotion;
-        public static bool HitRings => _current.effects > 0;
+        public static bool HitRings => _current.effects > 0 && !ReducedMotion;
+        public static bool LargeText => _current.largeText;
+        public static bool HighContrast => _current.highContrast;
+        public static float DamageNumberRise => ReducedMotion ? 0f : 40f;
         public static bool Landmarks => _current.quality > 0;
-        public static int BurstLimit => _current.effects == 0 ? 8 : _current.effects == 1 ? 16 : 24;
+        public static int BurstLimit => ReducedMotion ? 8 : _current.effects == 0 ? 8 : _current.effects == 1 ? 16 : 24;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void Reset() => _current = new GraphicsOptions();

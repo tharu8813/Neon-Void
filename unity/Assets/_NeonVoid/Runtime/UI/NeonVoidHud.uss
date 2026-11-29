@@ -1522,3 +1522,60 @@
 .onboarding-detail { color: rgb(226,236,250); font-size: 13px; white-space: normal; margin-top: 3px; }
 .session-controls { color: rgb(214,226,242); font-size: 13px; white-space: normal; margin-top: 6px; }
 .guide-toggle { flex-grow: 0; margin-top: 8px; margin-bottom: 8px; }
+
+/* P9 accessibility: selected text and panels, not an unverified whole-screen zoom.
+   Keep warning/rarity colours and semantic labels; preserve original default layout. */
+.accessibility-large-text .combat-caption,
+.accessibility-large-text .combat-heading,
+.accessibility-large-text .combat-skill-state,
+.accessibility-large-text .combat-skill-name,
+.accessibility-large-text .area__objectives,
+.accessibility-large-text .area__gauge-label,
+.accessibility-large-text .onboarding-title,
+.accessibility-large-text .onboarding-detail,
+.accessibility-large-text .prompt__subject,
+.accessibility-large-text .prompt__detail,
+.accessibility-large-text .session-notice,
+.accessibility-large-text .session-controls,
+.accessibility-large-text .session-foot,
+.accessibility-large-text .database-risk,
+.accessibility-large-text .database-destination,
+.accessibility-large-text .growth__note,
+.accessibility-large-text .skill-row__detail,
+.accessibility-large-text .reward-slot__effect,
+.accessibility-large-text .reward-slot__value,
+.accessibility-large-text .reward-slot__ownership,
+.accessibility-large-text .reward-slot__values-heading {
+    font-size: 16px; white-space: normal;
+}
+.accessibility-large-text .combat-damage-number { font-size: 21px; }
+.accessibility-high-contrast .combat-card,
+.accessibility-high-contrast .board,
+.accessibility-high-contrast .onboarding,
+.accessibility-high-contrast .prompt,
+.accessibility-high-contrast .session-card,
+.accessibility-high-contrast .session-vaccine,
+.accessibility-high-contrast .growth,
+.accessibility-high-contrast .database-card,
+.accessibility-high-contrast .skills-screen__card,
+.accessibility-high-contrast .settings__card {
+    background-color: rgb(6,10,18);
+    border-left-color: rgb(184,229,255);
+    border-right-color: rgb(184,229,255);
+    border-top-color: rgb(184,229,255);
+    border-bottom-color: rgb(184,229,255);
+}
+.accessibility-high-contrast .combat-caption,
+.accessibility-high-contrast .combat-skill-name,
+.accessibility-high-contrast .onboarding-detail,
+.accessibility-high-contrast .session-controls,
+.accessibility-high-contrast .session-foot,
+.accessibility-high-contrast .skill-row__detail,
+.accessibility-high-contrast .growth__note,
+.accessibility-high-contrast .database-destination {
+    color: rgb(245,249,255);
+}
+.accessibility-high-contrast .combat-damage-number {
+    -unity-text-outline-color: rgb(0,0,0);
+    -unity-text-outline-width: 1px;
+}

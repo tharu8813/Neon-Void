@@ -389,7 +389,18 @@ namespace NeonVoid.UI
         private void LateUpdate()
         {
             _graphics.Tick();
-            _damageOverlay.Render(_document != null ? _document.rootVisualElement : null);
+            var root = _document != null ? _document.rootVisualElement : null;
+            ApplyAccessibility(root);
+            _damageOverlay.Render(root);
+        }
+
+        public static void ApplyAccessibility(VisualElement root)
+        {
+            // Class changes only when the committed/preview setting changes. No layout
+            // scaling of world geometry, camera, or shared PanelSettings assets.
+            var hud = root?.Q("hud");
+            Toggle(hud, "accessibility-large-text", PresentationOptions.LargeText);
+            Toggle(hud, "accessibility-high-contrast", PresentationOptions.HighContrast);
         }
 
         void ISimulationTickReceiver.OnSimulationTick(long tickIndex) => Redraw();

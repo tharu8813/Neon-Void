@@ -241,6 +241,10 @@
 
 - 실제 MissionFlow 기반 6단계 안내(허브/메인보드/소목표/보스/정화/철수), 실제 키 바인딩과 메뉴 조작 안내, 출전/DB 손실 경고, 허브 메뉴의 세션 단위 진행 안내 켜기/끄기. 모달·상호작용 프롬프트·사망 화면 우선, 별도 보상·저장/의뢰 변경 없음. EditMode 9 케이스 및 PlayMode 1개 작성, Unity UI/해상도 실측 미확보.
 
+## P9 접근성 3차
+
+- 주요 안내/전투/메뉴 글씨 확대 및 고대비 USS, 기존 그래픽 적용/복원 흐름과 연동. 움직임 감소에서 피해 숫자 위치 상승/페이드, 피격 링, 선택적 burst 밀도/페이드 제한. 필수 보스/함정/돌진 경고와 전투 판정은 변경하지 않는다. 독립 graphics-settings schema 2: 검증된 v1만 메모리 호환 읽기, 명시적 적용 전 파일 재기록 없음. 전역 키/음량 및 백신 슬롯 스키마 변경 없음. EditMode 2개 및 PlayMode 1개 추가, 기존 reduced-motion 단언 갱신. 실제 Unity UI/Windows/DPI 검증 미확보.
+
 ## 저장/QA 차단 정책
 
 - 자동 `Repository integrity and Python tests (no Unity runtime)`는 라이선스 비의존 구조·데이터·검증기 검사이며, C# 컴파일/Unity 실행 통과의 증거가 아니다. 동일 워크플로를 수동 실행했을 때의 `Unity verification gate`는 라이선스 확인, 검증기 자체 테스트, EditMode와 PlayMode의 실제 통과 증거가 모두 있어야 성공한다. 라이선스 미설정/skip, XML 누락, 0개 통과 또는 결과 불일치는 검증 실패다. 로컬 Unity Hub 환경의 검증은 해당 head SHA 및 두 원본 XML을 별도로 기록한다. Windows 독립 실행 빌드와 수동 QA는 별도 게이트다. 로컬 검증은 `python tools/ci/run_unity_local.py`로 실행하고 생성된 `summary.json`과 원본 XML을 같은 커밋의 증거로 보관한다. 로컬 증거는 hosted 체크를 자동으로 통과시키지 않는다.

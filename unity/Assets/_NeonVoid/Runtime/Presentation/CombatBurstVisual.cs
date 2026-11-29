@@ -220,7 +220,7 @@ namespace NeonVoid.Presentation
                 float age=(Time.time-slot.Started)/Lifetime;
                 if(age>=1f) { slot.Line.enabled=false; continue; }
                 Color c=slot.Color;
-                c.a*=1f-Mathf.Clamp01(age);
+                if (!PresentationOptions.ReducedMotion) c.a*=1f-Mathf.Clamp01(age);
                 slot.Line.startColor=slot.Line.endColor=c;
             }
         }

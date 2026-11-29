@@ -72,7 +72,9 @@ namespace NeonVoid.UI
             Choice("그래픽 품질",new[]{"낮음","보통","높음"},_draft.quality,i=>_draft.quality=i);
             Choice("전투 효과 밀도",new[]{"낮음 · 8개","보통 · 16개","높음 · 24개"},_draft.effects,i=>_draft.effects=i);
             Toggle("피해량 숫자 표시",_draft.damageNumbers,v=>_draft.damageNumbers=v);
-            Toggle("움직임 감소 (반동·상하 움직임·대시 잔상)",_draft.reducedMotion,v=>_draft.reducedMotion=v);
+            Toggle("움직임 감소 (반동·잔상·피격 링·피해 숫자 이동)",_draft.reducedMotion,v=>_draft.reducedMotion=v);
+            Toggle("큰 글씨 (주요 안내 및 전투 정보)",_draft.largeText,v=>_draft.largeText=v);
+            Toggle("고대비 (주요 패널 배경 및 텍스트)",_draft.highContrast,v=>_draft.highContrast=v);
             _controls.Add(new Label("보스·함정·돌진 경고는 항상 표시됩니다."){pickingMode=PickingMode.Ignore});
             _controls.Add(new Button(()=>{_draft=new GraphicsOptions();Rebuild();}){text="그래픽 기본값"});
         }

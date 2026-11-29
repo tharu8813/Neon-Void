@@ -120,8 +120,9 @@ namespace NeonVoid.UI
 
                 // Slot-based staggering reduces overlaps without nondeterministic RNG.
                 current.style.left = local.x - 82f + (i % 3 - 1) * 19f;
-                current.style.top = local.y - 32f - progress * 40f - (i % 4) * 12f;
-                current.style.opacity = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.45f, 1f, progress));
+                current.style.top = local.y - 32f - progress * PresentationOptions.DamageNumberRise - (i % 4) * 12f;
+                current.style.opacity = PresentationOptions.ReducedMotion ? 1f :
+                    1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.45f, 1f, progress));
                 current.style.display = DisplayStyle.Flex;
             }
         }
