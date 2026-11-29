@@ -2,6 +2,8 @@
   <ui:Style src="NeonVoidHud.uss" />
   <ui:VisualElement name="hud" class="hud" picking-mode="Ignore">
 
+    <ui:VisualElement name="combatDamageLayer" class="combat-damage-layer" picking-mode="Ignore" />
+
     <ui:VisualElement name="boardPanel" class="board hidden" picking-mode="Ignore">
       <ui:Label name="boardTitle" class="board__title" text="메인보드" />
       <ui:VisualElement name="boardRows" picking-mode="Ignore" />

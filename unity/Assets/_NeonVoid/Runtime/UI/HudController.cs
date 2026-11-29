@@ -85,6 +85,7 @@ namespace NeonVoid.UI
         [SerializeField] private string interactKey = "F";
 
         private UIDocument _document;
+        private readonly CombatDamageOverlay _damageOverlay = new CombatDamageOverlay();
         private SimulationRunner _runner;
         private PlayerInputRouter _router;
 
@@ -329,6 +330,7 @@ namespace NeonVoid.UI
 
         private void OnEnable()
         {
+            _damageOverlay.Enable(gameObject.scene);
             if (hub != null)
             {
                 hub.SkillTerminalUsed += OpenSkillScreen;
@@ -349,6 +351,7 @@ namespace NeonVoid.UI
 
         private void OnDisable()
         {
+            _damageOverlay.Disable();
             if (hub != null)
             {
                 hub.SkillTerminalUsed -= OpenSkillScreen;
@@ -357,6 +360,11 @@ namespace NeonVoid.UI
 
             if (_runner != null)
                 _runner.Unregister(this);
+        }
+
+        private void LateUpdate()
+        {
+            _damageOverlay.Render(_document != null ? _document.rootVisualElement : null);
         }
 
         void ISimulationTickReceiver.OnSimulationTick(long tickIndex) => Redraw();

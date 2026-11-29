@@ -79,6 +79,33 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator CombatNumbersUseActualDamageAndIgnorePointerPicking()
+        {
+            yield return ArenaWithTheHud();
+            var cameraObject = _arena.Track(new GameObject("Damage number test camera"));
+            cameraObject.tag = "MainCamera";
+            Camera camera = cameraObject.AddComponent<Camera>();
+            camera.transform.position = new Vector3(0f, 12f, -5f);
+            camera.transform.LookAt(_arena.Player.transform.position);
+            yield return _arena.Tick(2);
+
+            var layer = Element<VisualElement>("combatDamageLayer");
+            Assert.AreEqual(PickingMode.Ignore, layer.pickingMode);
+            var request = new DamageRequest { Flat = 3f, Type = DamageType.True };
+            var one = _arena.Player.ReceiveDamage(request, CombatStats.StartingVaccine());
+            var two = _arena.Player.ReceiveDamage(request, CombatStats.StartingVaccine());
+            Assert.Greater(one.HealthRemoved + two.HealthRemoved, 0f);
+            yield return _arena.Tick(2);
+
+            var number = layer.Q<Label>(className: "combat-damage-number");
+            Assert.IsNotNull(number);
+            StringAssert.Contains("TRUE x2", number.text);
+            Assert.AreEqual(PickingMode.Ignore, number.pickingMode);
+            _hud.enabled = false;
+            Assert.AreEqual(0, layer.childCount);
+        }
+
+        [UnityTest]
         public IEnumerator TheHealthBarShowsTheVaccinesOwnHealth()
         {
             yield return ArenaWithTheHud();

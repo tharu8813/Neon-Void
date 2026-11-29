@@ -1,0 +1,72 @@
+using NeonVoid.Combat;
+using NeonVoid.UI;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace NeonVoid.Tests
+{
+    public sealed class DamageNumberBufferTests
+    {
+        private static DamageOutcome Hit(float amount, DamageType type = DamageType.Physical,
+            bool critical = false, bool nullified = false, bool killed = false) =>
+            new DamageOutcome(new DamageResolution(100f, 1f, 100f, critical, type),
+                amount, killed, nullified, default);
+
+        [Test]
+        public void SameActorTypeAndCritMergeActualHealthLoss()
+        {
+            var b = new DamageNumberBuffer();
+            Assert.IsTrue(b.Add(1, Vector3.zero, Hit(2.5f), 0f));
+            b.Add(1, Vector3.one, Hit(4f), 0.1f);
+            Assert.AreEqual(6.5d, b.At(0).Total);
+            Assert.AreEqual(2, b.At(0).Hits);
+            Assert.AreEqual(Vector3.one, b.At(0).Position);
+            Assert.AreEqual("6.5 AD x2", DamageNumberBuffer.Format(b.At(0)));
+            b.Add(1, Vector3.zero, Hit(3f, critical: true), 0.1f);
+            b.Add(1, Vector3.zero, Hit(3f, DamageType.Magic), 0.1f);
+            b.Add(2, Vector3.zero, Hit(3f), 0.1f);
+            Assert.AreEqual("CRIT 3 AD", DamageNumberBuffer.Format(b.At(1)));
+            Assert.AreEqual("3 AP", DamageNumberBuffer.Format(b.At(2)));
+            Assert.AreEqual(2, b.At(3).ActorId);
+        }
+
+        [Test]
+        public void IgnoresZeroAndNullifiedButKeepsLethalDamage()
+        {
+            var b = new DamageNumberBuffer();
+            Assert.IsFalse(b.Add(1, Vector3.zero, Hit(0f), 0f));
+            Assert.IsFalse(b.Add(1, Vector3.zero, Hit(5f, nullified: true), 0f));
+            Assert.IsFalse(b.Add(1, Vector3.zero, Hit(float.NaN), 0f));
+            Assert.IsFalse(b.At(0).Active);
+            Assert.IsTrue(b.Add(1, Vector3.zero, Hit(0.005f, DamageType.True, killed: true), 0f));
+            Assert.AreEqual("<0.01 TRUE", DamageNumberBuffer.Format(b.At(0)));
+        }
+
+        [Test]
+        public void MergeWindowIsFixedAndSlotsExpire()
+        {
+            var b = new DamageNumberBuffer();
+            b.Add(1, Vector3.zero, Hit(1f), 0f);
+            b.Add(1, Vector3.zero, Hit(1f), 0.1f);
+            b.Add(1, Vector3.zero, Hit(1f), 0.2f);
+            Assert.AreEqual(2, b.At(0).Hits);
+            Assert.AreEqual(1, b.At(1).Hits);
+            b.Expire(0.81f);
+            Assert.IsFalse(b.At(0).Active);
+            Assert.IsTrue(b.At(1).Active);
+            b.Clear();
+            Assert.IsFalse(b.At(1).Active);
+        }
+
+        [Test]
+        public void CapacityReplacesOldestWithoutGrowing()
+        {
+            var b = new DamageNumberBuffer();
+            for (int i = 0; i < DamageNumberBuffer.Capacity; i++)
+                b.Add(i + 1, Vector3.zero, Hit(1f), i * 0.001f);
+            b.Add(999, Vector3.zero, Hit(1f), 0.1f);
+            Assert.AreEqual(999, b.At(0).ActorId);
+            Assert.AreEqual(2, b.At(1).ActorId);
+        }
+    }
+}

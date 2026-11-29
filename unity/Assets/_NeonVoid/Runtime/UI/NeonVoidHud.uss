@@ -1255,3 +1255,27 @@
   white-space: normal;
   padding: 8px 0;
 }
+
+/* Floating combat numbers are behind interactive HUD elements and never pick input. */
+.combat-damage-layer {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    overflow: hidden;
+}
+.combat-damage-number {
+    position: absolute;
+    width: 164px;
+    height: 32px;
+    -unity-text-align: middle-center;
+    -unity-font-style: bold;
+    font-size: 19px;
+    -unity-text-outline-width: 1px;
+    -unity-text-outline-color: rgb(12, 15, 25);
+    white-space: nowrap;
+}
+.combat-damage-number--crit {
+    font-size: 23px;
+}

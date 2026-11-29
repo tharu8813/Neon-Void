@@ -35,6 +35,7 @@ namespace NeonVoid.Combat
         {
             _allocator = new ActorIdAllocator();
             _runCombatSeed = DefaultRunCombatSeed;
+            AnyDamageTaken = null;
         }
 
         /// <summary>Used until a mission supplies the run's own combat seed.</summary>
@@ -182,6 +183,9 @@ namespace NeonVoid.Combat
         /// <summary>Raised for every landed hit, for HUD and VFX. Read-only information.</summary>
         public event Action<CombatActor, DamageOutcome> DamageTaken;
 
+        /// <summary>Presentation observation of all actors, including dynamically spawned ones.</summary>
+        public static event Action<CombatActor, DamageOutcome> AnyDamageTaken;
+
         /// <summary>
         /// Raised on the <b>attacker</b> when one of its hits lands, which is what plugin
         /// triggers are written against: docs/03 phrases them as 탄환 적중 시 and 타격 시,
@@ -323,6 +327,7 @@ namespace NeonVoid.Combat
                 Shields, _runner != null ? _runner.TickIndex : 0L);
 
             DamageTaken?.Invoke(this, outcome);
+            AnyDamageTaken?.Invoke(this, outcome);
 
             if (outcome.Killed)
                 Died?.Invoke(this);
