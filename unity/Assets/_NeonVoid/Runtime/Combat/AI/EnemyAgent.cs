@@ -48,6 +48,7 @@ namespace NeonVoid.Combat.AI
         private EnemyBrainState _state;
         private EnemyArchetype _archetype;
         private readonly List<CombatActor> _knownActors = new List<CombatActor>();
+        private long _knownRevision = -1;
         private PerceivedActor[] _perceptionBuffer = System.Array.Empty<PerceivedActor>();
         private readonly HashSet<int> _supportedThisRound = new HashSet<int>();
 
@@ -118,7 +119,7 @@ namespace NeonVoid.Combat.AI
 
         private void OnEnable()
         {
-            RefreshKnownActors();
+            _knownRevision = -1;
 
             _runner = _runner != null ? _runner : FindFirstObjectByType<SimulationRunner>();
             if (_runner == null)
@@ -131,25 +132,21 @@ namespace NeonVoid.Combat.AI
 
         private void OnDisable()
         {
+            _knownActors.Clear();
+            _knownRevision = -1;
             if (_runner != null)
                 _runner.Unregister(this);
         }
 
-        /// <summary>
-        /// Rebuilds the hostile list. Called on enable rather than every tick: scanning the
-        /// scene per enemy per tick is quadratic, and the prototype scene's roster does not
-        /// change mid-run. A spawner must call this when it adds an actor.
-        /// </summary>
-        public void RefreshKnownActors()
+        /// <summary>Compatibility hook for spawners: mark stale without a scene scan.
+        /// The next decision uses the shared registry, including later spawns/team changes.</summary>
+        public void RefreshKnownActors() => _knownRevision = -1;
+
+        private void EnsureKnownActors()
         {
-            _knownActors.Clear();
-            foreach (CombatActor actor in FindObjectsByType<CombatActor>(FindObjectsSortMode.None))
-                if (actor != null && _self != null && _self.IsHostileTo(actor))
-                    _knownActors.Add(actor);
-
-            // Sorted by actor id so perception order is stable and the decision is reproducible.
-            _knownActors.Sort((a, b) => a.ActorId.CompareTo(b.ActorId));
-
+            if (_knownRevision == CombatActor.ActiveRosterRevision) return;
+            CombatActor.CopyActiveHostiles(_self.TeamId, _knownActors);
+            _knownRevision = CombatActor.ActiveRosterRevision;
             if (_perceptionBuffer.Length < _knownActors.Count)
                 _perceptionBuffer = new PerceivedActor[_knownActors.Count];
         }
@@ -200,12 +197,13 @@ namespace NeonVoid.Combat.AI
                 return;
 
             _supportedThisRound.Clear();
-            Collider[] nearby = Physics.OverlapSphere(
-                transform.position, _archetype.SupportRadiusUnits, ~0, QueryTriggerInteraction.Ignore);
+            using var nearby = CombatPhysicsQuery.Overlap(transform.position, _archetype.SupportRadiusUnits);
 
-            for (int i = 0; i < nearby.Length; ++i)
+            for (int i = 0; i < nearby.Count; ++i)
             {
-                var ally = nearby[i].GetComponentInParent<CombatActor>();
+                var collider = nearby.ColliderAt(i);
+                if (collider == null) continue;
+                var ally = collider.GetComponentInParent<CombatActor>();
                 if (ally == null || ally == _self || !ally.IsAlive)
                     continue;
                 if (_self.IsHostileTo(ally))
@@ -219,6 +217,7 @@ namespace NeonVoid.Combat.AI
 
         private EnemyPerception BuildPerception()
         {
+            EnsureKnownActors();
             int written=0;
             // Compact dead Unity object references without allocating a sliced array each tick.
             for(int i=_knownActors.Count-1;i>=0;i--)
@@ -293,7 +292,8 @@ namespace NeonVoid.Combat.AI
             for (int i = 0; i < _knownActors.Count; ++i)
             {
                 CombatActor target = _knownActors[i];
-                if (target == null || target.ActorId != targetActorId || !target.IsAlive)
+                if (target == null || target.ActorId != targetActorId || !target.IsAlive ||
+                    !target.isActiveAndEnabled || !_self.IsHostileTo(target))
                     continue;
 
                 var request = new DamageRequest

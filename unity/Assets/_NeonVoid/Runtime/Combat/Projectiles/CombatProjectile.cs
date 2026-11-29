@@ -53,14 +53,7 @@ namespace NeonVoid.Combat.Projectiles
         private bool _launched;
         private CombatSurfaceVisual _visual;
         private ProjectilePool _pool;
-        private RaycastHit[] _sweepBuffer;
-        private Collider[] _acquireBuffer;
-        public const int QueryBufferSize = 16;
-        private static readonly System.Collections.Generic.IComparer<RaycastHit> DistanceComparer = new HitDistanceComparer();
-        private sealed class HitDistanceComparer : System.Collections.Generic.IComparer<RaycastHit>
-        {
-            public int Compare(RaycastHit a, RaycastHit b) => a.distance.CompareTo(b.distance);
-        }
+        public const int QueryBufferSize = CombatPhysicsQuery.Capacity;
 
         internal void BindPool(ProjectilePool pool, SimulationRunner runner)
         {
@@ -206,23 +199,16 @@ namespace NeonVoid.Combat.Projectiles
             if (_attacker == null)
                 return null;
 
-            if(_acquireBuffer==null) _acquireBuffer=new Collider[QueryBufferSize];
-            Collider[] near=_acquireBuffer;
-            int count=Physics.OverlapSphereNonAlloc(transform.position,DraftHomingAcquireRangeUnits,
-                near,~0,QueryTriggerInteraction.Ignore);
-            if(count==near.Length)
-            {
-                near=Physics.OverlapSphere(transform.position,DraftHomingAcquireRangeUnits,
-                    ~0,QueryTriggerInteraction.Ignore);
-                count=near.Length;
-            }
+            using var near = CombatPhysicsQuery.Overlap(transform.position, DraftHomingAcquireRangeUnits);
 
             CombatActor best = null;
             float bestDistance = float.MaxValue;
 
-            for (int i = 0; i < count; ++i)
+            for (int i = 0; i < near.Count; ++i)
             {
-                var candidate = near[i].GetComponentInParent<CombatActor>();
+                var collider = near.ColliderAt(i);
+                if (collider == null) continue;
+                var candidate = collider.GetComponentInParent<CombatActor>();
                 if (candidate == null || !candidate.IsAlive || !_attacker.IsHostileTo(candidate))
                     continue;
 
@@ -254,25 +240,15 @@ namespace NeonVoid.Combat.Projectiles
             float step = _speedUnitsPerSecond * (float)SimulationClock.TickDeltaSeconds;
             Vector3 origin = transform.position;
 
-            // RaycastHitAll rather than the first hit: a piercing shot must consider every
-            // enemy on the segment, and the ledger decides which of them it may damage.
-            if(_sweepBuffer==null) _sweepBuffer=new RaycastHit[QueryBufferSize];
-            RaycastHit[] hits=_sweepBuffer;
-            bool initialOverlap=Physics.CheckSphere(origin,_radiusUnits,~0,QueryTriggerInteraction.Ignore);
-            int count=initialOverlap?hits.Length:Physics.SphereCastNonAlloc(origin,_radiusUnits,_direction,hits,step,~0,
-                QueryTriggerInteraction.Ignore);
-            // A full NonAlloc buffer may omit a closer wall or target. Never truncate.
-            if(count==hits.Length)
-            {
-                hits=Physics.SphereCastAll(origin,_radiusUnits,_direction,step,~0,QueryTriggerInteraction.Ignore);
-                count=hits.Length;
-            }
-            System.Array.Sort(hits,0,count,DistanceComparer);
+            // Preserve full-query fallback, initial overlap and distance order through
+            // the same scoped scratch pool used by beams and other combat queries.
+            using var hits = CombatPhysicsQuery.Sweep(origin, _radiusUnits, _direction, step);
 
-            for (int i = 0; i < count; ++i)
+            for (int i = 0; i < hits.Count; ++i)
             {
-                if(hits[i].collider==null) continue;
-                var actor = hits[i].collider.GetComponentInParent<CombatActor>();
+                var hit = hits.HitAt(i);
+                if (hit.collider == null) continue;
+                var actor = hit.collider.GetComponentInParent<CombatActor>();
                 if (actor == null)
                 {
                     // Geometry. A non-piercing shot stops; a piercing one would too, since it
@@ -323,7 +299,6 @@ namespace NeonVoid.Combat.Projectiles
             _homingTarget=null;
             _homingTurnDegreesPerTick=0f;
             _ledger?.ResetForReuse();
-            if(_acquireBuffer!=null) System.Array.Clear(_acquireBuffer,0,_acquireBuffer.Length);
             if (_pool != null) _pool.Return(this);
             else Destroy(gameObject);
         }

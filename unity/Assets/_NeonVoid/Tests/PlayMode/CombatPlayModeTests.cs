@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using NeonVoid.Combat;
 using NeonVoid.Combat.AI;
 using NeonVoid.Combat.Projectiles;
@@ -35,6 +36,65 @@ namespace NeonVoid.Tests.PlayModeTests
         {
             _arena?.Dispose();
             _arena = null;
+        }
+
+        [UnityTest]
+        public IEnumerator ActorRosterTracksLateSpawnsDisableReenableAndTeamChanges()
+        {
+            _arena = PrototypeArena.Build();
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var first = _arena.SpawnEnemyNear(_arena.Player, "first", 30f);
+            var second = _arena.SpawnEnemyNear(_arena.Player, "second", 32f);
+            var list = new List<CombatActor>();
+            CombatActor.CopyActiveHostiles(PrototypeArena.PlayerTeam, list);
+            Assert.Contains(first, list);
+            Assert.Contains(second, list);
+            Assert.Less(list.IndexOf(first), list.IndexOf(second));
+            Assert.IsTrue(CombatActor.TryFindActive(first.ActorId, out var found));
+            Assert.AreSame(first, found);
+            long revision = CombatActor.ActiveRosterRevision;
+            first.gameObject.SetActive(false);
+            Assert.Greater(CombatActor.ActiveRosterRevision, revision);
+            Assert.IsFalse(CombatActor.TryFindActive(first.ActorId, out _));
+            CombatActor.CopyActiveHostiles(PrototypeArena.PlayerTeam, list);
+            Assert.IsFalse(list.Contains(first));
+            first.gameObject.SetActive(true);
+            Assert.IsTrue(CombatActor.TryFindActive(first.ActorId, out found));
+            Assert.AreSame(first, found);
+            first.Configure(PrototypeArena.PlayerTeam, PrototypeArena.PlayerStats());
+            CombatActor.CopyActiveHostiles(PrototypeArena.PlayerTeam, list);
+            Assert.IsFalse(list.Contains(first));
+            Assert.Contains(second, list);
+            CombatActor.CopyActiveHostiles(PrototypeArena.EnemyTeam, list);
+            Assert.Contains(first, list);
+            Assert.Contains(_arena.Player, list);
+            Assert.IsFalse(list.Contains(second));
+            int removedId = second.ActorId;
+            Object.Destroy(second.gameObject);
+            yield return _arena.Tick(2);
+            Assert.IsFalse(CombatActor.TryFindActive(removedId, out _));
+        }
+
+        [UnityTest]
+        public IEnumerator EnemyAcquiresNewHostileWithoutExplicitSceneRefresh()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.5f, 0f));
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var enemy = _arena.Enemies[0];
+            var agent = PrototypeArena.MakeChaser(enemy);
+            yield return _arena.Tick(2);
+            var newTarget = _arena.SpawnEnemyNear(enemy, "late hostile", 3f);
+            newTarget.Configure(PrototypeArena.PlayerTeam, PrototypeArena.PlayerStats());
+            // The existing player is farther away. Removing it also rules out target stickiness.
+            _arena.Player.gameObject.SetActive(false);
+            yield return _arena.Tick(2);
+            Assert.AreEqual(newTarget.ActorId, agent.LastIntent.TargetActorId);
+            newTarget.gameObject.SetActive(false);
+            _arena.Player.gameObject.SetActive(true);
+            yield return _arena.Tick(2);
+            Assert.AreEqual(_arena.Player.ActorId, agent.LastIntent.TargetActorId);
         }
 
         [UnityTest]

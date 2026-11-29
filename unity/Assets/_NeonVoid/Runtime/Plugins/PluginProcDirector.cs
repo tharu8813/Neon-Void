@@ -55,7 +55,6 @@ namespace NeonVoid.Plugins
         private ProcQueue _queue;
         private ProcTriggerRouter _router;
         private SimulationRunner _runner;
-        private readonly Dictionary<int, CombatActor> _actorsById = new Dictionary<int, CombatActor>();
         private readonly HashSet<int> _damagedByExplosion = new HashSet<int>();
 
         private readonly Dictionary<int, int> _resolvedByEffectId = new Dictionary<int, int>();
@@ -359,16 +358,10 @@ namespace NeonVoid.Plugins
         }
 
         /// <summary>
-        /// Rebuilds the id lookup. Called at startup rather than per tick, like the enemy
-        /// agents' own roster; a spawner must call this when it adds an actor.
+        /// Compatibility hook for existing spawners. CombatActor now maintains the live ID
+        /// index on enable/disable, so explicit scene scans are no longer needed.
         /// </summary>
-        public void RefreshActorIndex()
-        {
-            _actorsById.Clear();
-            foreach (CombatActor actor in FindObjectsByType<CombatActor>(FindObjectsSortMode.None))
-                if (actor != null)
-                    _actorsById[actor.ActorId] = actor;
-        }
+        public void RefreshActorIndex() { }
 
         /// <summary>
         /// Hands the owner everything its carried plugins contribute to the stat snapshot.
@@ -1259,7 +1252,7 @@ namespace NeonVoid.Plugins
 
         private void Resolve(ProcEvent evt, PluginDefinition plugin)
         {
-            if (!_actorsById.TryGetValue(evt.TargetActorId, out CombatActor target) || target == null)
+            if (!CombatActor.TryFindActive(evt.TargetActorId, out CombatActor target))
                 return;
 
             _resolvedByEffectId.TryGetValue(evt.EffectId, out int resolved);
