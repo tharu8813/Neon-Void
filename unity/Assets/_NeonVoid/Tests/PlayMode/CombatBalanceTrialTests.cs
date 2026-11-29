@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using NeonVoid.Combat;
 using NeonVoid.Combat.Skills;
+using NeonVoid.Combat.Stats;
 using NeonVoid.Plugins;
 using NeonVoid.Progression;
 using NUnit.Framework;
@@ -31,7 +32,9 @@ namespace NeonVoid.Tests.PlayModeTests
         [Serializable]
         public sealed class Trial
         {
-            public int schema=1;
+            public int schema=2;
+            public bool extremeFixture;
+            public int ownedCards,peakShieldLayers,minimumObservedInterval;
             public string scenario,unityVersion;
             public int requestedFrames,actualTicks,configuredAttackInterval,minShotEventGap,maxShotEventGap;
             public int shotEvents,landedReports,projectileReports,skillOriginReports,otherReports,criticalReports;
@@ -84,6 +87,65 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.Greater(resolved,0);
         }
 
+        private static PluginDefinition[] AllCardsForStress()
+        {
+            // Give the rare-bonus card last: all approved rare cards are already owned.
+            // This avoids a random free card being counted as an extra distinct grant.
+            var cards=new List<PluginDefinition>();
+            var bonus=PluginCatalog.RareAcquisition();
+            foreach(var card in PluginCatalog.All())
+                if(card.ProposalId!=bonus.ProposalId)cards.Add(card);
+            cards.Add(bonus);
+            return cards.ToArray();
+        }
+
+        private static PluginDefinition[] ChainStressCards()=>new[]{
+            PluginCatalog.ArcChain(),PluginCatalog.DetonationGlyph(),
+            PluginCatalog.CorrosionMark(),PluginCatalog.ThrottleAmplifier(),
+            PluginCatalog.ExecutionBarrier(),PluginCatalog.PeriodicBarrier()
+        };
+
+        [UnityTest]
+        public IEnumerator MaxLevelChainAndShieldStressRespectsRuntimeBounds()
+        {
+            Trial report=null;
+            yield return Run("max_chain_shield",720,true,false,ChainStressCards(),t=>report=t,extreme:true);
+            Assert.IsNotNull(report);
+            Assert.Greater(report.actualTicks,0);
+            Assert.Greater(report.projectileReports,0);
+            Assert.Greater(report.successfulCasts,0);
+            Assert.Greater(report.peakShieldLayers,0);
+            Assert.Greater(report.enemyOutcomeHealingRequested,0);
+            Assert.Greater(report.blockedByCooldown,0);
+            Assert.AreEqual(AttackRateMath.IntervalTicks(StatCaps.Draft().MaxAttacksPerSecond),
+                report.configuredAttackInterval);
+            // These cards have no bonus volley/burst: a shorter gap would bypass the cap.
+            Assert.GreaterOrEqual(report.minShotEventGap,report.minimumObservedInterval);
+            Assert.Greater(report.shotEvents,1);
+            foreach(var proc in report.procs)
+            {
+                Assert.AreEqual(PluginLevels.MaxLevelFor(proc.id),proc.level);
+                if(proc.id==PluginCatalog.ArcChain().ProposalId ||
+                    proc.id==PluginCatalog.DetonationGlyph().ProposalId)
+                    Assert.Greater(proc.resolved,0,proc.id);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator AllApprovedCardsAtMaxLevelCanRunTogether()
+        {
+            Trial report=null;
+            var cards=AllCardsForStress();
+            yield return Run("all_max",720,true,false,cards,t=>report=t,extreme:true);
+            Assert.IsNotNull(report);
+            Assert.AreEqual(cards.Length,report.ownedCards);
+            Assert.Greater(report.shotEvents,0);
+            Assert.Greater(report.enemyHealthRemoved,0);
+            Assert.Greater(report.successfulCasts,0);
+            foreach(var proc in report.procs)
+                Assert.AreEqual(PluginLevels.MaxLevelFor(proc.id),proc.level,proc.id);
+        }
+
         [UnityTest,Category("BalanceTrial")]
         public IEnumerator ExportControlledCombatTrials()
         {
@@ -104,12 +166,14 @@ namespace NeonVoid.Tests.PlayModeTests
                 PluginCatalog.LaserCore(),PluginCatalog.BoomerangProtocol(),PluginCatalog.SupportRound()});
             yield return Export(output,"finite_target",true,true,new[]{
                 PluginCatalog.ThrottleAmplifier(),PluginCatalog.ArcChain()});
+            yield return Export(output,"max_chain_shield",true,false,ChainStressCards(),extreme:true);
+            yield return Export(output,"all_max",true,false,AllCardsForStress(),extreme:true);
         }
 
-        private IEnumerator Export(string output,string name,bool skills,bool finite,PluginDefinition[] cards)
+        private IEnumerator Export(string output,string name,bool skills,bool finite,PluginDefinition[] cards,bool extreme=false)
         {
             Trial report=null;
-            yield return Run(name,1800,skills,finite,cards,t=>report=t);
+            yield return Run(name,1800,skills,finite,cards,t=>report=t,extreme);
             Assert.IsNotNull(report);
             File.WriteAllText(Path.Combine(output,"trial-"+name+".json"),JsonUtility.ToJson(report,true));
         }
@@ -136,7 +200,7 @@ namespace NeonVoid.Tests.PlayModeTests
                 new SkillShape{Kind=SkillEffectKind.SelfHeal});
         }
 
-        private IEnumerator Run(string scenario,int frames,bool skills,bool finite,PluginDefinition[] cards,Action<Trial> done)
+        private IEnumerator Run(string scenario,int frames,bool skills,bool finite,PluginDefinition[] cards,Action<Trial> done,bool extreme=false)
         {
             // Use the default +Z aim; the second and third targets are off the central ray.
             _arena=PrototypeArena.Build(new Vector3(0f,0.7f,2.4f),
@@ -147,6 +211,13 @@ namespace NeonVoid.Tests.PlayModeTests
             var stats=CombatStats.StartingVaccine();
             if(skills){stats.AbilityPower=20;stats.OmnivampPercent=15;}
             stats.MaxHealth=1000;
+            // Deliberately unreachable fixture values, not a proposed player build or tuning.
+            if(extreme)
+            {
+                stats.AttacksPerSecondBonus=1000;
+                stats.OmnivampPercent=250;
+                stats.OnHitLifestealPercent=250;
+            }
             _arena.Player.Configure(PrototypeArena.PlayerTeam,stats);
             foreach(var enemy in _arena.Enemies)
             {
@@ -155,7 +226,15 @@ namespace NeonVoid.Tests.PlayModeTests
                 enemy.Configure(PrototypeArena.EnemyTeam,target);
             }
             foreach(var card in cards)
+            {
                 Assert.AreEqual(PluginGrantVerdict.Granted,_arena.Procs.Grant(card,out string why),why);
+                if(!extreme)continue;
+                for(int level=PluginLevels.FirstLevel+1;level<=PluginLevels.MaxLevelFor(card.ProposalId);level++)
+                    Assert.AreEqual(PluginGrantVerdict.LevelledUp,_arena.Procs.Grant(card,out why),why);
+                Assert.AreEqual(PluginGrantVerdict.RejectedAlreadyCarried,_arena.Procs.Grant(card,out why),why);
+                Assert.AreEqual(PluginLevels.MaxLevelFor(card.ProposalId),
+                    _arena.Procs.Loadout.LevelOf(card.ProposalId));
+            }
             if(skills)EquipFixtureSkills();
             Physics.SyncTransforms();
 
@@ -164,6 +243,8 @@ namespace NeonVoid.Tests.PlayModeTests
             var report=new Trial{
                 scenario=scenario,unityVersion=Application.unityVersion,requestedFrames=frames,
                 configuredAttackInterval=_arena.Attacker.IntervalTicks,
+                minimumObservedInterval=_arena.Attacker.IntervalTicks,
+                extremeFixture=extreme,ownedCards=_arena.Procs.Loadout.OwnedCount,
                 initialMana=_arena.Player.Mana.Current,minimumMana=_arena.Player.Mana.Current,
                 initialHealth=_arena.Player.Health.Current,primaryInitialHealth=primary.Health.Current,
                 grantedCards=new string[cards.Length],procs=new ProcCount[cards.Length]
@@ -245,12 +326,24 @@ namespace NeonVoid.Tests.PlayModeTests
                         }
                     }
                     yield return null;
+                    report.minimumObservedInterval=Math.Min(report.minimumObservedInterval,_arena.Attacker.IntervalTicks);
+                    report.peakShieldLayers=Math.Max(report.peakShieldLayers,_arena.Player.Shields.LayerCount);
+                    if(extreme)AssertExtremeState();
                     report.minimumMana=Math.Min(report.minimumMana,_arena.Player.Mana.Current);
                     report.peakShield=Math.Max(report.peakShield,_arena.Player.Shields.Total);
                 }
                 report.actualTicks=(int)(_arena.Runner.TickIndex-start);
                 report.finalMana=_arena.Player.Mana.Current;
                 report.finalHealth=_arena.Player.Health.Current;
+                if(extreme)
+                {
+                    AssertFiniteNonnegative(report.enemyHealthRemoved,"damage");
+                    AssertFiniteNonnegative(report.reportedHealthRemoved,"hit damage");
+                    AssertFiniteNonnegative(report.enemyOutcomeHealingRequested,"requested healing");
+                    Assert.AreEqual(report.enemyHealthRemoved,report.reportedHealthRemoved,0.01);
+                    Assert.AreEqual(report.castAttempts,report.successfulCasts+report.cooldownRefusals+
+                        report.manaRefusals+report.otherRefusals);
+                }
                 report.observedDamagePerSecond=report.actualTicks>0?report.enemyHealthRemoved*TickRate/report.actualTicks:0;
                 report.blockedByCooldown=_arena.Procs.BlockedByInternalCooldown-cooldownBefore;
                 report.blockedByCycleOrLimit=_arena.Procs.BlockedByCycleOrLimit-cycleBefore;
@@ -269,6 +362,37 @@ namespace NeonVoid.Tests.PlayModeTests
             }
             yield return null;
             done(report);
+        }
+
+        private static void AssertFiniteNonnegative(double value,string label)
+        {
+            Assert.IsFalse(double.IsNaN(value)||double.IsInfinity(value),label);
+            Assert.GreaterOrEqual(value,0,label);
+        }
+
+        private void AssertExtremeState()
+        {
+            var player=_arena.Player;
+            AssertFiniteNonnegative(player.Health.Current,"player health");
+            Assert.LessOrEqual(player.Health.Current,player.Health.Max);
+            AssertFiniteNonnegative(player.Mana.Current,"mana");
+            Assert.LessOrEqual(player.Mana.Current,player.Mana.Max);
+            AssertFiniteNonnegative(player.Shields.Total,"shield");
+            double sum=0;
+            for(int i=0;i<player.Shields.LayerCount;i++)
+            {
+                var layer=player.Shields.LayerAt(i);
+                AssertFiniteNonnegative(layer.Remaining,"shield layer");
+                sum+=layer.Remaining;
+            }
+            Assert.AreEqual(sum,player.Shields.Total,Math.Max(0.001,sum*0.00001));
+            Assert.GreaterOrEqual(_arena.Attacker.IntervalTicks,
+                AttackRateMath.IntervalTicks(StatCaps.Draft().MaxAttacksPerSecond));
+            foreach(var enemy in _arena.Enemies)
+            {
+                AssertFiniteNonnegative(enemy.Health.Current,"enemy health");
+                Assert.LessOrEqual(enemy.Health.Current,enemy.Health.Max);
+            }
         }
 
         [TearDown]
