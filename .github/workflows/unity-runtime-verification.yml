@@ -11,8 +11,7 @@ name: Unity runtime verification (licensed)
 # Explicit execution only: a missing external credential must not make the
 # independent repository checks fail on every push. This workflow still fails
 # closed when requested, including when no license or reports are available.
-on:
-  workflow_dispatch::
+on: [workflow_dispatch]:
 
 concurrency:
   group: unity-editmode-${{ github.ref }}
