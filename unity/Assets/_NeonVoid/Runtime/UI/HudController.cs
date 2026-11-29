@@ -86,6 +86,8 @@ namespace NeonVoid.UI
 
         private UIDocument _document;
         private readonly CombatDamageOverlay _damageOverlay = new CombatDamageOverlay();
+        private readonly HudCombatDetails _combatDetails = new HudCombatDetails();
+        private MissionRunDirector _mission;
         private SimulationRunner _runner;
         private PlayerInputRouter _router;
 
@@ -290,6 +292,7 @@ namespace NeonVoid.UI
         private void Awake()
         {
             _document = GetComponent<UIDocument>();
+            _mission = FindFirstObjectByType<MissionRunDirector>();
 
             if (player == null)
             {
@@ -378,6 +381,8 @@ namespace NeonVoid.UI
             HudSnapshot snapshot = Gather();
             Last = snapshot;
             Draw(snapshot);
+            _combatDetails.Draw(_document.rootVisualElement, player, caster,
+                CurrentArea()?.Flow?.Run ?? _mission?.State, KeyFor("Dash", "Space"));
 
             SaveNotice = GatherSaveNotice();
             DrawSaveNotice(SaveNotice);
@@ -432,7 +437,7 @@ namespace NeonVoid.UI
                     SkillDefinition definition = skills.SlotAt(i);
                     bool equipped = definition.SkillId != 0;
                     slots[i] = new HudSkillSlot(
-                        equipped, skills.CooldownRemaining(i), definition.BaseCooldownTicks);
+                        equipped, skills.CooldownRemaining(i), skills.CooldownTotal(i));
                 }
             }
 

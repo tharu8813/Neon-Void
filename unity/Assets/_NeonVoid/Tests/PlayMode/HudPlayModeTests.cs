@@ -1,6 +1,8 @@
 #if UNITY_EDITOR
 using System.Collections;
 using NeonVoid.Combat;
+using NeonVoid.Combat.Skills;
+using NeonVoid.Combat.Status;
 using NeonVoid.UI;
 using NUnit.Framework;
 using UnityEditor;
@@ -103,6 +105,37 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(PickingMode.Ignore, number.pickingMode);
             _hud.enabled = false;
             Assert.AreEqual(0, layer.childCount);
+        }
+
+        [UnityTest]
+        public IEnumerator CombatDetailsShowSkillRestrictionsAndDashState()
+        {
+            yield return ArenaWithTheHud();
+            var skill=PrototypeArena.SkillFrom("skill.hud_test",new SkillDefinition
+            {
+                SkillId=1234, ManaCost=0f, BaseCooldownTicks=120
+            },new SkillShape{Kind=SkillEffectKind.SelfHeal},SkillStatusEffect.None);
+            _arena.Caster.Equip(0,skill);
+            _hud.Redraw();
+            Assert.AreEqual("준비",Element<Label>("skillState0").text);
+            Assert.AreEqual(skill.DisplayName,Element<Label>("skillName0").text);
+            Assert.IsTrue(Element<VisualElement>("missionPanel").ClassListContains("hidden"));
+
+            _arena.Player.ApplyStatus(StatusEffectId.Silence,1f);
+            _hud.Redraw();
+            Assert.AreEqual("제한",Element<Label>("skillState0").text);
+            Assert.IsFalse(Element<VisualElement>("skillSlot0").ClassListContains("skill--ready"));
+            var chips=Element<VisualElement>("statusList");
+            bool found=false;
+            foreach(var child in chips.Children())
+                if(child is Label label && !label.ClassListContains("hidden") && label.text.StartsWith("제한"))
+                    found=true;
+            Assert.IsTrue(found);
+            _arena.Player.Status.Remove(StatusEffectId.Silence);
+            _arena.Driver.RequestDash(Vector2.right);
+            yield return _arena.Tick(2);
+            Assert.Less(Element<ProgressBar>("dashBar").value,1f);
+            Assert.AreEqual(PickingMode.Ignore,Element<ProgressBar>("dashBar").pickingMode);
         }
 
         [UnityTest]

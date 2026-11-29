@@ -28,31 +28,54 @@
 
     <ui:VisualElement name="hudBottom" class="hud__bottom" picking-mode="Ignore">
 
-      <ui:VisualElement name="vitalsPanel" class="vitals" picking-mode="Ignore">
+      <ui:VisualElement name="vitalsPanel" class="vitals combat-card" picking-mode="Ignore">
+        <ui:Label class="combat-heading" text="VACCINE / 생존 상태" picking-mode="Ignore" />
+        <ui:VisualElement name="statusList" class="combat-status-list" picking-mode="Ignore" />
         <ui:VisualElement name="shieldRow" class="vitals__shield hidden" picking-mode="Ignore">
           <ui:Label name="shieldLabel" class="vitals__shield-label" text="보호막" />
           <ui:Label name="shieldValue" class="vitals__shield-value" text="0" />
         </ui:VisualElement>
+        <ui:Label class="combat-caption" text="HP / 체력" picking-mode="Ignore" />
         <ui:ProgressBar name="healthBar" class="bar bar--health" low-value="0" high-value="1" value="1" />
+        <ui:Label class="combat-caption" text="MP / 마나" picking-mode="Ignore" />
         <ui:ProgressBar name="manaBar" class="bar bar--mana" low-value="0" high-value="1" value="1" />
       </ui:VisualElement>
 
-      <ui:VisualElement name="skillsPanel" class="skills" picking-mode="Ignore">
+      <ui:VisualElement name="actionPanel" class="combat-action combat-card" picking-mode="Ignore">
+        <ui:Label class="combat-heading" text="ACTIVE / 스킬" picking-mode="Ignore" />
+        <ui:VisualElement name="skillsPanel" class="skills" picking-mode="Ignore">
         <ui:VisualElement name="skillSlot0" class="skill" picking-mode="Ignore">
           <ui:Label name="skillKey0" class="skill__key" text="Q" />
+          <ui:Label name="skillName0" class="combat-skill-name" text="미장착" picking-mode="Ignore" />
+          <ui:Label name="skillState0" class="combat-skill-state" text="" picking-mode="Ignore" />
           <ui:ProgressBar name="skillBar0" class="bar bar--skill" low-value="0" high-value="1" value="1" />
         </ui:VisualElement>
         <ui:VisualElement name="skillSlot1" class="skill" picking-mode="Ignore">
           <ui:Label name="skillKey1" class="skill__key" text="E" />
+          <ui:Label name="skillName1" class="combat-skill-name" text="미장착" picking-mode="Ignore" />
+          <ui:Label name="skillState1" class="combat-skill-state" text="" picking-mode="Ignore" />
           <ui:ProgressBar name="skillBar1" class="bar bar--skill" low-value="0" high-value="1" value="1" />
         </ui:VisualElement>
         <ui:VisualElement name="skillSlot2" class="skill" picking-mode="Ignore">
           <ui:Label name="skillKey2" class="skill__key" text="R" />
+          <ui:Label name="skillName2" class="combat-skill-name" text="미장착" picking-mode="Ignore" />
+          <ui:Label name="skillState2" class="combat-skill-state" text="" picking-mode="Ignore" />
           <ui:ProgressBar name="skillBar2" class="bar bar--skill" low-value="0" high-value="1" value="1" />
         </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:Label name="dashState" class="combat-caption" text="" picking-mode="Ignore" />
+        <ui:ProgressBar name="dashBar" class="bar bar--gauge" low-value="0" high-value="1" value="1" picking-mode="Ignore" />
       </ui:VisualElement>
 
-      <ui:VisualElement name="areaPanel" class="area hidden" picking-mode="Ignore">
+      <ui:VisualElement name="missionPanel" class="combat-mission combat-card hidden" picking-mode="Ignore">
+        <ui:Label class="combat-heading" text="MISSION / 의뢰" picking-mode="Ignore" />
+        <ui:Label name="missionLevel" class="combat-mission-level" text="" picking-mode="Ignore" />
+        <ui:ProgressBar name="missionXp" class="bar bar--mission" low-value="0" high-value="1" value="0" picking-mode="Ignore" />
+        <ui:Label name="pluginCount" class="combat-caption" text="" picking-mode="Ignore" />
+      </ui:VisualElement>
+
+      <ui:VisualElement name="areaPanel" class="area combat-card hidden" picking-mode="Ignore">
+        <ui:Label class="combat-heading" text="SECTOR / 구역" picking-mode="Ignore" />
         <ui:Label name="areaName" class="area__name" text="CPU" />
         <ui:Label name="areaObjectives" class="area__objectives" text="0 / 3" />
         <ui:VisualElement name="purificationGauge" class="area__gauge hidden" picking-mode="Ignore">

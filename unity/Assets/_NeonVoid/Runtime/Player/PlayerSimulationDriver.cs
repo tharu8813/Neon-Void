@@ -57,6 +57,7 @@ namespace NeonVoid.Player
 
         /// <summary>Authoritative movement state as of the last completed tick.</summary>
         public PlayerMotionState State => _state;
+        public int DashCooldownTotalTicks => motionConfig.DashCooldownTicks;
 
         /// <summary>
         /// <see cref="IDashState"/>, so effects written against dashing can ask without this

@@ -1279,3 +1279,96 @@
 .combat-damage-number--crit {
     font-size: 23px;
 }
+
+
+/* P6 combat HUD. Keep the center clear and preserve the existing modal layouts. */
+.combat-card {
+    background-color: rgba(18, 29, 57, 0.92);
+    border-top-width: 2px;
+    border-top-color: rgb(125, 234, 255);
+    border-bottom-width: 1px;
+    border-bottom-color: rgba(125, 234, 255, 0.22);
+    padding: 10px 12px;
+    margin-left: 4px;
+    margin-right: 4px;
+    min-width: 0;
+    flex-shrink: 1;
+}
+.combat-heading {
+    font-size: 12px;
+    letter-spacing: 1px;
+    color: rgb(125, 234, 255);
+    -unity-font-style: bold;
+    margin-bottom: 5px;
+}
+.combat-caption {
+    font-size: 12px;
+    color: rgb(202, 220, 240);
+    margin-top: 3px;
+    white-space: normal;
+}
+.combat-action { width: 390px; }
+.combat-mission { width: 230px; }
+.combat-mission-level {
+    font-size: 21px;
+    color: rgb(235, 244, 255);
+    -unity-font-style: bold;
+}
+.combat-status-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-bottom: 3px;
+}
+.combat-status-chip {
+    font-size: 11px;
+    color: rgb(127, 236, 181);
+    background-color: rgba(42, 83, 74, 0.70);
+    padding: 2px 4px;
+    margin: 1px;
+    white-space: normal;
+}
+.combat-status-chip--negative {
+    color: rgb(255, 190, 215);
+    background-color: rgba(101, 36, 68, 0.85);
+}
+.combat-status-chip--control {
+    border-left-width: 2px;
+    border-left-color: rgb(243, 107, 170);
+    -unity-font-style: bold;
+}
+.combat-skill-name {
+    font-size: 12px;
+    color: rgb(235, 244, 255);
+    white-space: normal;
+    -unity-text-align: middle-center;
+}
+.combat-skill-state {
+    font-size: 11px;
+    color: rgb(202, 220, 240);
+    white-space: normal;
+    -unity-text-align: middle-center;
+}
+.combat-skill-blocked .combat-skill-state { color: rgb(255, 167, 195); }
+.combat-action .skills {
+    align-items: stretch;
+}
+.combat-action .skill {
+    width: 33%;
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 2px;
+    padding: 5px;
+    background-color: rgba(8, 14, 32, 0.84);
+    border-bottom-width: 2px;
+    border-bottom-color: rgb(67, 89, 128);
+}
+.combat-action .skill--ready { border-bottom-color: rgb(127, 236, 181); }
+.combat-action .skill__key {
+    font-size: 19px;
+    -unity-font-style: bold;
+}
+.bar--mission .unity-progress-bar__progress { background-color: rgb(189, 139, 250); }
+.hud__bottom { flex-wrap: wrap; }
+.vitals { width: 300px; }
+.area { width: 240px; }
