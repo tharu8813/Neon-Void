@@ -897,6 +897,7 @@ namespace NeonVoid.UI
             SkillScreenOpen = true;
             _chosenSlot = 0;
             _skillSignature = string.Empty;
+            Show(_skillMessage, false);
             SuspendCombatInput(true);
         }
 
@@ -925,10 +926,20 @@ namespace NeonVoid.UI
         /// </summary>
         public SkillEquipResult EquipSkill(string documentKey)
         {
-            if (caster == null || skillLibrary == null)
-                return default;
+            string[] before = EquippedSkillKeys();
+            if (caster == null || skillLibrary == null ||
+                (hub != null && (!SkillScreenOpen ||
+                    (hub.Flow != null && hub.Flow.Phase != MissionFlowPhase.Hub) ||
+                    !hub.IsInReach(HubTerminalKind.Skills))) ||
+                (!string.IsNullOrEmpty(documentKey) && skillLibrary.Find(documentKey) == null))
+            {
+                Sound(AudioCue.UiRefuse);
+                SetText(_skillMessage, "장착 가능한 허브 터미널 또는 스킬을 확인하세요.");
+                Show(_skillMessage, true);
+                return new SkillEquipResult(SkillEquipVerdict.Unavailable, before, -1);
+            }
 
-            SkillEquipResult result = SkillSlots.Equip(EquippedSkillKeys(), _chosenSlot, documentKey);
+            SkillEquipResult result = SkillSlots.Equip(before, _chosenSlot, documentKey);
             if (!result.Changed)
             {
                 Sound(AudioCue.UiRefuse);
@@ -937,8 +948,13 @@ namespace NeonVoid.UI
 
             // Written slot by slot, because a swap moves two of them.
             for (int i = 0; i < result.Slots.Length; ++i)
-                caster.Equip(i, skillLibrary.Find(result.Slots[i]));
+                if (before[i] != result.Slots[i])
+                    caster.Equip(i, skillLibrary.Find(result.Slots[i]));
 
+            SetText(_skillMessage, result.Verdict == SkillEquipVerdict.Swapped
+                ? "두 슬롯의 스킬을 교환했습니다."
+                : result.Verdict == SkillEquipVerdict.Cleared ? "슬롯을 비웠습니다." : "스킬을 장착했습니다.");
+            Show(_skillMessage, true);
             Sound(AudioCue.UiConfirm);
             _skillSignature = string.Empty;
             return result;
@@ -954,7 +970,8 @@ namespace NeonVoid.UI
             }
 
             string[] equipped = EquippedSkillKeys();
-            string signature = $"{_chosenSlot}|{string.Join(",", equipped)}";
+            CombatStats stats = player != null ? player.Stats : CombatStats.StartingVaccine();
+            string signature = $"{_chosenSlot}|{string.Join(",", equipped)}|{stats.AttackDamage:R}|{stats.AbilityPower:R}|{stats.SkillHaste:R}|{SkillKey(0)}|{SkillKey(1)}|{SkillKey(2)}";
             if (signature == _skillSignature)
                 return;
 
@@ -962,10 +979,16 @@ namespace NeonVoid.UI
 
             SetText(
                 _skillSubtitle,
-                $"슬롯을 고른 뒤 아래에서 스킬을 선택하세요. 지금은 {_chosenSlot + 1}번 슬롯입니다.");
+                $"선택 슬롯 [{SkillKey(_chosenSlot)}] · 장착 또는 교환 · 현재 능력치 기준 시전 미리보기");
 
             RebuildSkillSlots(equipped);
-            RebuildSkillPool(equipped);
+            RebuildSkillPool(equipped, stats);
+        }
+
+        private string SkillKey(int index)
+        {
+            string fallback = skillKeys != null && index < skillKeys.Length ? skillKeys[index] : string.Empty;
+            return KeyFor($"Skill{index + 1}", fallback);
         }
 
         private void RebuildSkillSlots(string[] equipped)
@@ -983,17 +1006,26 @@ namespace NeonVoid.UI
                 var panel = new VisualElement();
                 panel.AddToClassList("skill-slot");
                 Toggle(panel, SkillSlotChosen, i == _chosenSlot);
-                panel.RegisterCallback<ClickEvent>(_ => ChooseSkillSlot(slot));
-
-                string key = skillKeys != null && i < skillKeys.Length ? skillKeys[i] : string.Empty;
-                panel.Add(Line("skill-slot__key", KeyFor($"Skill{i + 1}", key)));
+                var select = new Button(() => ChooseSkillSlot(slot))
+                {
+                    text = $"[{SkillKey(i)}] " + (i == _chosenSlot ? "선택 중" : "선택"),
+                    name = $"skillSelect{i}",
+                };
+                select.AddToClassList("skill-slot__select");
+                panel.Add(select);
                 panel.Add(Line("skill-slot__name", asset != null ? asset.DisplayName : "비어 있음"));
+                if (asset != null && i == _chosenSlot)
+                {
+                    var clear = new Button(() => EquipSkill(SkillSlots.Empty)) { text = "장착 해제" };
+                    clear.AddToClassList("skill-slot__clear");
+                    panel.Add(clear);
+                }
 
                 _skillSlotRow.Add(panel);
             }
         }
 
-        private void RebuildSkillPool(string[] equipped)
+        private void RebuildSkillPool(string[] equipped, CombatStats stats)
         {
             if (_skillPool == null || skillLibrary == null)
                 return;
@@ -1017,16 +1049,17 @@ namespace NeonVoid.UI
                 var left = new VisualElement();
                 left.AddToClassList("skill-row__left");
                 left.pickingMode = PickingMode.Ignore;
-                left.Add(Line("skill-row__name", asset.DisplayName));
-                left.Add(Line(
-                    "skill-row__detail",
-                    $"MP {asset.Definition.ManaCost:0} · 쿨타임 {asset.Definition.BaseCooldownTicks / 60f:0.#}초" +
-                    (inSlot >= 0 ? $" · 현재 {inSlot + 1}번 슬롯" : string.Empty)));
+                row.Add(SkillRangePreview.Create(asset.Shape));
+                left.Add(Line("skill-row__name", asset.DisplayName +
+                    (inSlot >= 0 ? $" · [{SkillKey(inSlot)}] 장착" : "")));
+                foreach (string detail in SkillPresentation.Describe(asset, stats))
+                    left.Add(Line("skill-row__detail", detail));
                 row.Add(left);
 
                 var equip = new Button(() => EquipSkill(documentKey))
                 {
-                    text = inSlot == _chosenSlot ? "장착됨" : $"{_chosenSlot + 1}번에",
+                    text = inSlot == _chosenSlot ? "장착됨" : inSlot >= 0
+                        ? $"[{SkillKey(_chosenSlot)}]와 교환" : $"[{SkillKey(_chosenSlot)}] 장착",
                 };
                 equip.AddToClassList("skill-row__equip");
                 equip.SetEnabled(inSlot != _chosenSlot);

@@ -180,7 +180,7 @@ namespace NeonVoid.UI
             return "준비";
         }
 
-        private static string StatusName(StatusEffectId id)
+        internal static string StatusName(StatusEffectId id)
         {
             switch(id)
             {

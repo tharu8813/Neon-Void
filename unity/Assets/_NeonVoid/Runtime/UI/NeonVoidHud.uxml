@@ -108,7 +108,7 @@
         <ui:Label name="skillTitle" class="skills-screen__title" text="스킬 장착" picking-mode="Ignore" />
         <ui:Label name="skillSubtitle" class="skills-screen__subtitle" text="" picking-mode="Ignore" />
         <ui:VisualElement name="skillSlotRow" class="skills-screen__slots" />
-        <ui:Label name="skillPoolTitle" class="key-group" text="보유 스킬" picking-mode="Ignore" />
+        <ui:Label name="skillPoolTitle" class="key-group" text="스킬 라이브러리 · 범위 도식은 개별 축척" picking-mode="Ignore" />
         <ui:ScrollView name="skillPool" class="skills-screen__pool" />
         <ui:Label name="skillMessage" class="skills-screen__message hidden" text="" picking-mode="Ignore" />
         <ui:VisualElement name="skillFooter" class="skills-screen__footer">
