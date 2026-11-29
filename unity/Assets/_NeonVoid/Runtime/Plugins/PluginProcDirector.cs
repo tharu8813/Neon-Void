@@ -1,3 +1,4 @@
+using NeonVoid.Presentation;
 using System.Collections.Generic;
 using NeonVoid.Combat;
 using NeonVoid.Combat.Proc;
@@ -1304,15 +1305,19 @@ namespace NeonVoid.Plugins
             if (next == null)
                 return;
 
+            Vector3 start = from.transform.position;
+            Vector3 end = next.transform.position;
             Strike(next, plugin, HitOrigin.Skill);
+            CombatBurstVisual.Link(owner, CombatBurstKind.Chain, start, end);
         }
 
         /// <summary>G17: everything hostile around the target, the target included.</summary>
         private void Explode(in PluginDefinition plugin, CombatActor at)
         {
             _damagedByExplosion.Clear();
+            Vector3 center = at.transform.position;
             Collider[] inside = Physics.OverlapSphere(
-                at.transform.position, plugin.RadiusUnits, ~0, QueryTriggerInteraction.Ignore);
+                center, plugin.RadiusUnits, ~0, QueryTriggerInteraction.Ignore);
 
             for (int i = 0; i < inside.Length; ++i)
             {
@@ -1324,6 +1329,7 @@ namespace NeonVoid.Plugins
 
                 Strike(actor, plugin, HitOrigin.Skill);
             }
+            CombatBurstVisual.Ring(owner, CombatBurstKind.Explosion, center, plugin.RadiusUnits);
         }
 
         /// <summary>

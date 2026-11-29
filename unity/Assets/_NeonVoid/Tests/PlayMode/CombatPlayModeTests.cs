@@ -131,6 +131,38 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(new Vector4((float)CombatSurfaceKind.PlayerShot,0f,0.13f,0f),block.GetVector("_CueData"));
         }
 
+        [UnityTest]
+        public IEnumerator CombatBurstPoolIsBoundedAndDoesNotCreateColliders()
+        {
+            _arena=PrototypeArena.Build();
+            yield return _arena.Tick(1);
+            Vector3 start=_arena.PlayerObject.transform.position;
+            Vector3 end=start+Vector3.right*3f;
+            CombatBurstVisual.Link(_arena.Player,CombatBurstKind.Chain,start,end);
+            var pool=_arena.PlayerObject.GetComponent<CombatBurstVisual>();
+            Assert.IsNotNull(pool);
+            var line=pool.GetComponentInChildren<LineRenderer>();
+            Assert.AreEqual(start,line.GetPosition(0));
+            Assert.AreEqual(end,line.GetPosition(line.positionCount-1));
+            Assert.AreEqual(9,line.positionCount);
+            for(int i=0;i<CombatBurstVisual.Capacity*3;i++)
+                CombatBurstVisual.Ring(_arena.Player,CombatBurstKind.Explosion,start,2f);
+            Assert.AreEqual(CombatBurstVisual.Capacity,pool.AllocatedCount);
+            var lines=pool.GetComponentsInChildren<LineRenderer>();
+            Assert.AreEqual(CombatBurstVisual.Capacity,lines.Length);
+            foreach(var cue in lines)
+            {
+                Assert.IsEmpty(cue.GetComponentsInChildren<Collider>());
+                Assert.AreSame(line.sharedMaterial,cue.sharedMaterial);
+            }
+            yield return _arena.Tick(30);
+            foreach(var cue in lines) Assert.IsFalse(cue.enabled);
+            int before=pool.EmittedCount;
+            pool.enabled=false;
+            CombatBurstVisual.Ring(_arena.Player,CombatBurstKind.Heal,start,1f);
+            Assert.AreEqual(before,pool.EmittedCount);
+        }
+
         // --- enemy AI ----------------------------------------------------------------------
 
         [UnityTest]
@@ -379,6 +411,9 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return _arena.Tick(2);
 
             Assert.IsTrue(result.Succeeded, $"The cast was refused: {result.Rejection}");
+            var cues=_arena.PlayerObject.GetComponent<CombatBurstVisual>();
+            Assert.IsNotNull(cues);
+            Assert.AreEqual(CombatBurstKind.Cone,cues.LastKind);
             Assert.Less(enemy.Health.Current, before, "The cone hit nothing.");
             Assert.IsTrue(enemy.Status.Has(StatusEffectId.Slow), "The slow was not applied.");
             Assert.Less(_arena.Player.Mana.Current, _arena.Player.Mana.Max, "No mana was spent.");
@@ -539,6 +574,10 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsTrue(_arena.Caster.CastSlot(0, Vector2.zero).Succeeded);
             yield return _arena.Tick(2);
             Assert.Greater(_arena.Player.Health.Current, wounded, "The heal did nothing.");
+            var cues=_arena.PlayerObject.GetComponent<CombatBurstVisual>();
+            Assert.IsNotNull(cues);
+            Assert.AreEqual(CombatBurstKind.Heal,cues.LastKind);
+            int emitted=cues.EmittedCount;
 
             // At full health the cast is still spent. docs/03 lists this case and does not say
             // how to resolve it, so the mana goes and the decision stays open.
@@ -551,6 +590,7 @@ namespace NeonVoid.Tests.PlayModeTests
 
             Assert.AreEqual(_arena.Player.Health.Max, _arena.Player.Health.Current, 1e-3f);
             Assert.Less(_arena.Player.Mana.Current, manaBefore, "A full-health cast was free.");
+            Assert.AreEqual(emitted,cues.EmittedCount,"No actual healing must not show a heal cue.");
         }
 
         [UnityTest]

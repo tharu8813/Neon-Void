@@ -250,7 +250,11 @@ namespace NeonVoid.Combat.Skills
                     break;
                 case SkillEffectKind.Teleport:
                     if (motionDriver != null)
+                    {
+                        Vector3 departure = transform.position;
                         motionDriver.TeleportTo(new Vector2(blinkDestination.x, blinkDestination.z));
+                        CombatBurstVisual.Blink(_actor, departure, transform.position);
+                    }
                     break;
                 case SkillEffectKind.SelfHeal:
                     CastSelfHeal(asset);
@@ -311,6 +315,7 @@ namespace NeonVoid.Combat.Skills
                 if (status.Applies)
                     actor.ApplyStatus(status.Id, status.Magnitude, 0f, status.DurationTicksOverride);
             }
+            CombatBurstVisual.Cone(_actor, self, facing, shape.RadiusUnits, shape.ConeHalfAngleDegrees);
         }
 
         /// <summary>
@@ -332,6 +337,8 @@ namespace NeonVoid.Combat.Skills
             float healed = _actor.Heal(amount);
             if (healed <= 0f)
                 Debug.Log($"{asset.DisplayName}: already at full health; the cast was spent anyway.", this);
+            else
+                CombatBurstVisual.Ring(_actor, CombatBurstKind.Heal, transform.position, 0.85f);
         }
 
         /// <summary>
@@ -350,8 +357,11 @@ namespace NeonVoid.Combat.Skills
                 return;
 
             long now = _runner != null ? _runner.TickIndex : 0L;
+            float before = _actor.Shields.Total;
             _actor.Shields.Grant(
                 asset.Definition.SkillId.ToString(), amount, now, asset.Shape.Field.DurationTicks);
+            if (_actor.Shields.Total > before)
+                CombatBurstVisual.Ring(_actor, CombatBurstKind.Shield, transform.position, 0.95f);
         }
 
         /// <summary>
@@ -375,7 +385,10 @@ namespace NeonVoid.Combat.Skills
                 removed += _actor.Status.Remove(cleansed[i]);
 
             if (removed > 0)
+            {
                 Debug.Log($"{asset.DisplayName}: cleared {removed} control effect(s).", this);
+                CombatBurstVisual.Ring(_actor, CombatBurstKind.Cleanse, transform.position, 1.05f);
+            }
         }
 
         /// <summary>
@@ -419,6 +432,7 @@ namespace NeonVoid.Combat.Skills
             if (best == null)
                 return;
 
+            Vector3 targetPosition = best.transform.position;
             DamageOutcome outcome = best.ReceiveDamage(
                 asset.Definition.Damage, _actor.Stats, _actor.RollCrit(asset.Definition.Damage));
 
@@ -430,6 +444,7 @@ namespace NeonVoid.Combat.Skills
             SkillStatusEffect status = asset.AppliedStatus;
             if (status.Applies)
                 best.ApplyStatus(status.Id, status.Magnitude, 0f, status.DurationTicksOverride);
+            CombatBurstVisual.Link(_actor, CombatBurstKind.LockOn, self, targetPosition);
         }
 
         private void CastField(SkillAsset asset)
