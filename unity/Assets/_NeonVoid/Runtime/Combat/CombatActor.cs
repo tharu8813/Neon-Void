@@ -237,7 +237,7 @@ namespace NeonVoid.Combat
             _caps = StatCaps.Draft();
             _health = HealthPool.Full(_baseStats.MaxHealth);
             _status = new StatusContainer(StatusCatalog.Draft());
-            _mana = ManaPool.Starting();
+            _mana = ManaPool.ForStats(_baseStats);
             _skills = new SkillLoadout();
             _lifestealPolicy = LifestealPolicy.Draft();
             _statsDirty = true;
@@ -512,6 +512,10 @@ namespace NeonVoid.Combat
             }
 
             _health = HealthPool.Full(_baseStats.MaxHealth);
+            // Keep an existing deficit on reconfiguration; full pools stay full.
+            float deficit = Mathf.Max(0f, _mana.Max - _mana.Current);
+            _mana = ManaPool.ForStats(_baseStats);
+            _mana.Current = Mathf.Max(0f, _mana.Max - deficit);
             _statsDirty = true;
         }
 
@@ -539,7 +543,7 @@ namespace NeonVoid.Combat
             }
 
             _health = HealthPool.Full(_baseStats.MaxHealth);
-            _mana = ManaPool.Starting();
+            _mana = ManaPool.ForStats(_baseStats);
             _status.Clear();
             _statsDirty = true;
 

@@ -25,6 +25,16 @@ namespace NeonVoid.Combat
         public float CritDamageMultiplier;      // [확정] start 1.20
         public float CritChancePercent;         // [초안] start 0
 
+        // --- Permanent additions to authored movement / shot / mana baselines ------------
+        // Zero is neutral, including for existing enemy archetypes and custom test blocks.
+        public float MoveSpeedBonus;
+        public float AttacksPerSecondBonus;
+        public float ProjectileSpeedBonusMultiplier;
+        public float ProjectileSizeBonus;
+        public float LuckPercentPoints;
+        public float MaxManaBonus;
+        public float ManaRegenBonus;
+
         // --- Penetration ---------------------------------------------------------------
         public float PhysicalPenFlat;           // [초안] start 0
         public float PhysicalPenPercent;        // [초안] start 0, expressed as 0..1
@@ -126,6 +136,13 @@ namespace NeonVoid.Combat
         /// </summary>
         public void Validate()
         {
+            RequireFinite(MoveSpeedBonus, nameof(MoveSpeedBonus));
+            RequireFinite(AttacksPerSecondBonus, nameof(AttacksPerSecondBonus));
+            RequireFinite(ProjectileSpeedBonusMultiplier, nameof(ProjectileSpeedBonusMultiplier));
+            RequireFinite(ProjectileSizeBonus, nameof(ProjectileSizeBonus));
+            RequireFinite(LuckPercentPoints, nameof(LuckPercentPoints));
+            RequireFinite(MaxManaBonus, nameof(MaxManaBonus));
+            RequireFinite(ManaRegenBonus, nameof(ManaRegenBonus));
             RequireFinite(AttackDamage, nameof(AttackDamage));
             RequireFinite(AbilityPower, nameof(AbilityPower));
             RequireFinite(CritDamageMultiplier, nameof(CritDamageMultiplier));

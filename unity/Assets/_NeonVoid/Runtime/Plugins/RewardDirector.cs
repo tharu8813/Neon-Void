@@ -30,9 +30,11 @@ namespace NeonVoid.Plugins
         [SerializeField] private PluginProcDirector procs;
 
         [Tooltip(
-            "[미확정] 행운 is an investable stat that nothing reads yet (D-011), so the roll " +
-            "uses this until it is connected.")]
+            "[초안] Scene baseline luck, before committed permanent investment.")]
         [SerializeField] private int draftLuck;
+
+        public float EffectiveLuck => Mathf.Max(0, draftLuck) +
+            (procs != null && procs.Owner != null ? procs.Owner.BaseStats.LuckPercentPoints : 0f);
 
         private MissionFlow _flow;
         private int _missionsSeen = -1;
@@ -112,7 +114,7 @@ namespace NeonVoid.Plugins
             int purified = _flow != null ? _flow.PurifiedCount : 0;
 
             var conditions = new RewardConditions(
-                DifficultyOf(hardware), purified, Mathf.Max(0, draftLuck));
+                DifficultyOf(hardware), purified, EffectiveLuck);
 
             RewardScreen screen = Session.Open(
                 missionDirector.Identity.RunId, conditions, missionDirector.Identity.Seed);

@@ -58,6 +58,8 @@ namespace NeonVoid.Player
         /// <summary>Authoritative movement state as of the last completed tick.</summary>
         public PlayerMotionState State => _state;
         public int DashCooldownTotalTicks => motionConfig.DashCooldownTicks;
+        public float EffectiveWalkBaseSpeed => motionConfig.MoveSpeedUnitsPerSecond +
+            (_actor != null ? _actor.BaseStats.MoveSpeedBonus : 0f);
 
         /// <summary>
         /// <see cref="IDashState"/>, so effects written against dashing can ask without this
@@ -182,8 +184,10 @@ namespace NeonVoid.Player
             }
 
             bool wasDashing = _state.IsDashing;
+            var effectiveConfig = motionConfig;
+            effectiveConfig.MoveSpeedUnitsPerSecond = EffectiveWalkBaseSpeed;
             _state = PlayerMotionSimulation.Step(
-                _state, command, motionConfig, out Vector2 desired, speedMultiplier);
+                _state, command, effectiveConfig, out Vector2 desired, speedMultiplier);
 
             // The rising edge. A dash that is still running is not a new one.
             bool dashBegan = _state.IsDashing && !wasDashing;

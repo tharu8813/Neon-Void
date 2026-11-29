@@ -95,17 +95,12 @@ namespace NeonVoid.Tests
         }
 
         [Test]
-        public void AStatNothingAppliesIsRefused()
+        public void NewlyConnectedStatsCommitAndRefundTheirActualCosts()
         {
-            // 이동속도 is a real row of the table with no field in the combat stat block.
-            // Taking the point would spend something permanent on nothing at all.
             GivePoints(10);
-
-            SaveCommitResult result = Invest(InvestableStat.MoveSpeed);
-
-            Assert.AreEqual(SaveCommitVerdict.Rejected, result.Verdict);
-            Assert.AreEqual(10, Vaccine.unusedStatPoints);
-            Assert.IsEmpty(Vaccine.permanentInvestments);
+            Assert.AreEqual(SaveCommitVerdict.Committed,Invest(InvestableStat.MoveSpeed).Verdict);
+            Assert.AreEqual(9,Vaccine.unusedStatPoints);
+            Assert.AreEqual(1,VaccineInvestments.Read(Vaccine)[0].Steps);
         }
 
         [Test]

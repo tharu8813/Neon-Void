@@ -1901,6 +1901,7 @@ namespace NeonVoid.UI
 
             for (int pass = 0; pass < 2; pass++)
             {
+                if (pass == 1 && sheet.ConnectedCount == sheet.Rows.Count) continue;
                 _growthRows.Add(Line("growth-section", pass == 0 ? "투자 가능 능력치" : "아직 연결되지 않은 능력치"));
                 for (int i = 0; i < sheet.Rows.Count; ++i)
                 {

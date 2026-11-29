@@ -120,7 +120,7 @@ namespace NeonVoid.Plugins
             PluginRarity rarity,
             RewardDifficulty difficulty,
             int purifiedThisMission,
-            int luck,
+            float luck,
             float pityMultiplier)
         {
             int index = (int)rarity;
@@ -132,7 +132,7 @@ namespace NeonVoid.Plugins
                 return 0f;
 
             weight *= MulFor(difficulty)[index];
-            weight *= 1f + (LuckPerPoint[index] * Math.Max(0, luck));
+            weight *= 1f + (LuckPerPoint[index] * (float.IsNaN(luck) || float.IsInfinity(luck) ? 0f : Math.Max(0f, luck)));
             weight *= 1f + (ProgressPerPurify[index] * Math.Max(0, purifiedThisMission));
 
             if (rarity >= PluginRarity.Legendary)

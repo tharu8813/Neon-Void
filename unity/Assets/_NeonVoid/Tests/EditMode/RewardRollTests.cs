@@ -44,6 +44,18 @@ namespace NeonVoid.Tests
         // --- the shape ----------------------------------------------------------------------
 
         [Test]
+        public void HalfPointOfLuckIsNotTruncated()
+        {
+            var table=RewardRollTable.Approved();
+            var conditions=new RewardConditions(RewardDifficulty.Normal,0,0.5f);
+            Assert.AreEqual(0.5f,conditions.Luck);
+            float zero=table.WeightOf(PluginRarity.Legendary,RewardDifficulty.Normal,0,0f,1f);
+            float half=table.WeightOf(PluginRarity.Legendary,RewardDifficulty.Normal,0,conditions.Luck,1f);
+            Assert.AreEqual(zero*(1f+0.035f*0.5f),half,0.0001f);
+            Assert.AreEqual(0f,table.WeightOf(PluginRarity.Mythic,RewardDifficulty.Normal,0,conditions.Luck,1f));
+        }
+
+        [Test]
         public void AScreenHasThreeSlots()
         {
             // [확정] docs/03 section 3 item 1.

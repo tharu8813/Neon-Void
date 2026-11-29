@@ -92,29 +92,10 @@ namespace NeonVoid.Tests
         }
 
         [Test]
-        public void TheSevenRowsWithNoFieldInTheStatBlockAreTheOnesRefused()
+        public void AllTwentyTwoRowsAreConnected()
         {
-            // Named explicitly, so connecting one is a change to this list rather than a quiet
-            // behaviour change nobody notices.
-            var expected = new HashSet<InvestableStat>
-            {
-                InvestableStat.MoveSpeed,
-                InvestableStat.AttacksPerSecond,
-                InvestableStat.ProjectileSpeed,
-                InvestableStat.Luck,
-                InvestableStat.MaxMana,
-                InvestableStat.ManaRegen,
-                InvestableStat.ProjectileSize,
-            };
-
-            var actual = new HashSet<InvestableStat>();
-            for (int i = 0; i < StatInvestments.All.Length; ++i)
-            {
-                if (!StatInvestments.All[i].IsConnected)
-                    actual.Add(StatInvestments.All[i].Stat);
-            }
-
-            CollectionAssert.AreEquivalent(expected, actual);
+            foreach(var row in StatInvestments.All)
+                Assert.IsTrue(row.IsConnected,row.SaveKey);
         }
 
         private static void Expect(InvestableStat stat, float increment, int cost)
@@ -217,12 +198,25 @@ namespace NeonVoid.Tests
         }
 
         [Test]
-        public void ARowThisBuildCannotApplyIsSkippedRatherThanThrowing()
+        public void NewStatsUseTheirAuthoredUnitsAndDoNotAccumulate()
         {
-            // A save written by a later build may hold a stat this one does not apply. Losing
-            // that row's effect is right; refusing to load the save is not.
-            CombatStats start = CombatStats.StartingVaccine();
-            Assert.DoesNotThrow(() => StatInvestments.Apply(start, One(InvestableStat.Luck, 4)));
+            var basis=CombatStats.StartingVaccine();
+            var allocation=new List<VaccineStatInvestment>();
+            foreach(var stat in new[]{InvestableStat.MoveSpeed,InvestableStat.AttacksPerSecond,
+                InvestableStat.ProjectileSpeed,InvestableStat.ProjectileSize,InvestableStat.Luck,
+                InvestableStat.MaxMana,InvestableStat.ManaRegen})
+                allocation.Add(new VaccineStatInvestment(stat,2,2*StatInvestments.CostOf(stat)));
+            var a=StatInvestments.Apply(basis,allocation);
+            var b=StatInvestments.Apply(basis,allocation);
+            Assert.AreEqual(0.1f,a.MoveSpeedBonus,0.0001f);
+            Assert.AreEqual(0.1f,a.AttacksPerSecondBonus,0.0001f);
+            Assert.AreEqual(1.04f,StatInvestments.ValueOf(a,InvestableStat.ProjectileSpeed),0.0001f);
+            Assert.AreEqual(12f,StatInvestments.ValueOf(a,InvestableStat.ProjectileSize));
+            Assert.AreEqual(1f,a.LuckPercentPoints);
+            Assert.AreEqual(110f,NeonVoid.Combat.Skills.ManaPool.ForStats(a).Max);
+            Assert.AreEqual(5.5f,NeonVoid.Combat.Skills.ManaPool.ForStats(a).RegenPerSecond);
+            Assert.AreEqual(a.ProjectileSizeBonus,b.ProjectileSizeBonus);
+            Assert.AreEqual(0f,basis.ProjectileSizeBonus);
         }
 
         [Test]

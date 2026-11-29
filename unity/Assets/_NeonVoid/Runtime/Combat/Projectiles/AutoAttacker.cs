@@ -110,7 +110,7 @@ namespace NeonVoid.Combat.Projectiles
         /// </para>
         /// </summary>
         public int IntervalTicks => AttackRateMath.IntervalTicksFor(
-            attacksPerSecond,
+            attacksPerSecond + (_actor != null ? _actor.BaseStats.AttacksPerSecondBonus : 0f),
             StatusAttackSpeedMultiplier + _passiveAttackSpeedFraction,
             _caps.MaxAttacksPerSecond);
 
@@ -124,14 +124,18 @@ namespace NeonVoid.Combat.Projectiles
         /// </para>
         /// </summary>
         public float EffectiveProjectileSpeed =>
-            projectileSpeed * (StatusProjectileSpeedMultiplier + _passiveProjectileSpeedFraction);
+            projectileSpeed * (1f + (_actor != null ? _actor.BaseStats.ProjectileSpeedBonusMultiplier : 0f))
+                * (StatusProjectileSpeedMultiplier + _passiveProjectileSpeedFraction);
 
         /// <summary>
         /// The collision radius this attacker's shots fly with, after G03 확장 탄두.
         /// docs/03's 유효 충돌크기 - what the sweep tests with, not what the body looks like.
         /// </summary>
         public float EffectiveProjectileRadius =>
-            CombatProjectile.BaseRadiusUnits * (1f + Mathf.Max(0f, _passiveProjectileSizeFraction));
+            CombatProjectile.BaseRadiusUnits *
+                (1f + (_actor != null ? _actor.BaseStats.ProjectileSizeBonus /
+                    NeonVoid.Progression.StatInvestments.DraftBaseProjectileSize : 0f))
+                * (1f + Mathf.Max(0f, _passiveProjectileSizeFraction));
 
         private float StatusAttackSpeedMultiplier =>
             _actor != null ? StatusStatContribution.AttackSpeedMultiplier(_actor.Status) : 1f;
@@ -514,7 +518,7 @@ namespace NeonVoid.Combat.Projectiles
             var orb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             orb.name = "NV Shot";
             orb.transform.position = transform.position + direction * 1.0f;
-            orb.transform.localScale = Vector3.one * 0.26f;
+            orb.transform.localScale = Vector3.one * (2f * EffectiveProjectileRadius);
 
             // The visual must not take part in physics: the projectile does its own sweep, and
             // a collider here would also push the player around.

@@ -69,14 +69,14 @@ namespace NeonVoid.Tests
         }
 
         [Test]
-        public void ARowNothingAppliesOffersNoPurchaseAndSaysWhy()
+        public void NewlyConnectedSpeedOffersAnAdditivePreview()
         {
-            GrowthSheetRow speed = RowFor(Open(), InvestableStat.MoveSpeed);
-
-            Assert.IsFalse(speed.Connected);
-            Assert.IsFalse(speed.Affordable, "a point would be spent on nothing at all");
-            Assert.IsFalse(speed.HasPreview, "a stat nothing reads was given a 구매 후 값");
-            Assert.IsNotEmpty(speed.Unavailable);
+            GrowthSheetRow speed=RowFor(Open(),InvestableStat.MoveSpeed);
+            Assert.IsTrue(speed.Connected);
+            Assert.IsTrue(speed.Affordable);
+            Assert.IsTrue(speed.HasPreview);
+            Assert.AreNotEqual(speed.Current,speed.Preview);
+            Assert.IsEmpty(speed.Unavailable);
         }
 
         // --- 구매 전후 값 ------------------------------------------------------------------
@@ -88,7 +88,7 @@ namespace NeonVoid.Tests
             var ad=RowFor(sheet,InvestableStat.AttackDamage);
             Assert.AreEqual("저장 불가",ad.PurchaseState(sheet.CanInvest));
             Assert.IsFalse(ad.HasPreview);
-            Assert.AreEqual("미연결",RowFor(sheet,InvestableStat.MoveSpeed).PurchaseState(sheet.CanInvest));
+            Assert.AreEqual("저장 불가",RowFor(sheet,InvestableStat.MoveSpeed).PurchaseState(sheet.CanInvest));
         }
 
         [Test]
@@ -100,7 +100,7 @@ namespace NeonVoid.Tests
             Assert.AreEqual(a.PointsSpent,b.PointsSpent);
             Assert.AreNotEqual(a.ContentKey(),b.ContentKey());
             Assert.Greater(a.ConnectedCount,0);
-            Assert.Less(a.ConnectedCount,a.Rows.Count);
+            Assert.AreEqual(a.Rows.Count,a.ConnectedCount);
         }
 
         [Test]

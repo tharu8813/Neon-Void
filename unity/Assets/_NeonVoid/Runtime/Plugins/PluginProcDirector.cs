@@ -37,6 +37,7 @@ namespace NeonVoid.Plugins
         [Header("Wiring")]
         [Tooltip("The actor whose hits trigger these plugins.")]
         [SerializeField] private CombatActor owner;
+        public CombatActor Owner => owner;
 
         [Tooltip("Prototype: grant the draft plugins when the mission starts.")]
         [SerializeField] private bool grantPrototypePluginsOnStart = true;

@@ -115,13 +115,7 @@ namespace NeonVoid.Progression
     /// live here as named constants rather than anywhere they would be mistaken for approved.
     /// </para>
     /// <para>
-    /// <b>Seven of the twenty-two rows are refused, not quietly stored.</b> 이동속도, 발사속도,
-    /// 탄환속도, 행운, 최대 마나, 초당 마나 재생 and 탄환 크기 are real rows in the table, but
-    /// they are not fields of <see cref="CombatStats"/> - they live in the motion config, the
-    /// auto-attacker and the mana pool, each of which reads its own serialized value rather
-    /// than the actor's stat block. Taking a player's point for one of them would spend
-    /// something they cannot get back on nothing at all, so the table carries the row, says why
-    /// it is not connected, and the command refuses it.
+    /// All 22 rows are connected. Movement and firing additions keep scene-authored baselines intact.
     /// </para>
     /// <para>
     /// <b>Application order.</b> docs/02 section 2: base → E 승인 영구 투자 → 플러그인/버프·디버프
@@ -149,6 +143,7 @@ namespace NeonVoid.Progression
         public const float DraftMaxManaPerStep = 5f;
         public const float DraftManaRegenPerStep = 0.25f;
         public const float DraftProjectileSizePerStep = 1f;
+        public const float DraftBaseProjectileSize = 10f; // GDD: size stat 10 corresponds to authored base radius.
         public const float DraftFlatPenPerStep = 0.5f;
         public const float DraftPercentPenPerStep = 0.25f;
         public const float DraftOnHitLifestealPerStep = 0.25f;
@@ -180,16 +175,16 @@ namespace NeonVoid.Progression
             Row(InvestableStat.AbilityPower, "abilityPower", "주문력", DraftAbilityPowerPerStep, DraftOrdinaryCost, true),
             Row(InvestableStat.PhysicalArmor, "physicalArmor", "물리 방어력", DraftArmorPerStep, DraftOrdinaryCost, true),
             Row(InvestableStat.MagicResistance, "magicResistance", "마법 방어력", DraftMagicResistPerStep, DraftOrdinaryCost, true),
-            Row(InvestableStat.MoveSpeed, "moveSpeed", "이동속도", DraftMoveSpeedPerStep, DraftOrdinaryCost, false),
-            Row(InvestableStat.AttacksPerSecond, "attacksPerSecond", "발사속도", DraftAttacksPerSecondPerStep, DraftOrdinaryCost, false),
-            Row(InvestableStat.ProjectileSpeed, "projectileSpeed", "탄환속도", DraftProjectileSpeedPerStep, DraftOrdinaryCost, false),
+            Row(InvestableStat.MoveSpeed, "moveSpeed", "이동속도", DraftMoveSpeedPerStep, DraftOrdinaryCost, true),
+            Row(InvestableStat.AttacksPerSecond, "attacksPerSecond", "발사속도", DraftAttacksPerSecondPerStep, DraftOrdinaryCost, true),
+            Row(InvestableStat.ProjectileSpeed, "projectileSpeed", "탄환속도", DraftProjectileSpeedPerStep, DraftOrdinaryCost, true),
             Row(InvestableStat.CritChance, "critChance", "치명타 확률", DraftCritChancePerStep, DraftOrdinaryCost, true),
             Row(InvestableStat.CritDamage, "critDamage", "치명타 피해", DraftCritDamagePerStep, DraftOrdinaryCost, true),
             Row(InvestableStat.SkillHaste, "skillHaste", "스킬 가속", DraftSkillHastePerStep, DraftOrdinaryCost, true),
-            Row(InvestableStat.Luck, "luck", "행운", DraftLuckPerStep, DraftOrdinaryCost, false),
-            Row(InvestableStat.MaxMana, "maxMana", "최대 마나", DraftMaxManaPerStep, DraftOrdinaryCost, false),
-            Row(InvestableStat.ManaRegen, "manaRegen", "초당 마나 재생", DraftManaRegenPerStep, DraftOrdinaryCost, false),
-            Row(InvestableStat.ProjectileSize, "projectileSize", "탄환 크기", DraftProjectileSizePerStep, DraftUncommonCost, false),
+            Row(InvestableStat.Luck, "luck", "행운", DraftLuckPerStep, DraftOrdinaryCost, true),
+            Row(InvestableStat.MaxMana, "maxMana", "최대 마나", DraftMaxManaPerStep, DraftOrdinaryCost, true),
+            Row(InvestableStat.ManaRegen, "manaRegen", "초당 마나 재생", DraftManaRegenPerStep, DraftOrdinaryCost, true),
+            Row(InvestableStat.ProjectileSize, "projectileSize", "탄환 크기", DraftProjectileSizePerStep, DraftUncommonCost, true),
             Row(InvestableStat.PhysicalPenFlat, "physicalPenFlat", "고정 물리 관통", DraftFlatPenPerStep, DraftUncommonCost, true),
             Row(InvestableStat.MagicPenFlat, "magicPenFlat", "고정 마법 관통", DraftFlatPenPerStep, DraftUncommonCost, true),
             Row(InvestableStat.PhysicalPenPercent, "physicalPenPercent", "비율 물리 관통", DraftPercentPenPerStep, DraftUncommonCost, true),
@@ -290,6 +285,13 @@ namespace NeonVoid.Progression
                 float amount = row.DraftIncrementPerStep * invested.Steps;
                 switch (invested.Stat)
                 {
+                    case InvestableStat.MoveSpeed: result.MoveSpeedBonus += amount; break;
+                    case InvestableStat.AttacksPerSecond: result.AttacksPerSecondBonus += amount; break;
+                    case InvestableStat.ProjectileSpeed: result.ProjectileSpeedBonusMultiplier += amount; break;
+                    case InvestableStat.Luck: result.LuckPercentPoints += amount; break;
+                    case InvestableStat.MaxMana: result.MaxManaBonus += amount; break;
+                    case InvestableStat.ManaRegen: result.ManaRegenBonus += amount; break;
+                    case InvestableStat.ProjectileSize: result.ProjectileSizeBonus += amount; break;
                     case InvestableStat.MaxHealth: result.MaxHealth += amount; break;
                     case InvestableStat.AttackDamage: result.AttackDamage += amount; break;
                     case InvestableStat.AbilityPower: result.AbilityPower += amount; break;
@@ -337,6 +339,13 @@ namespace NeonVoid.Progression
         {
             switch (stat)
             {
+                case InvestableStat.MoveSpeed: return stats.MoveSpeedBonus;
+                case InvestableStat.AttacksPerSecond: return stats.AttacksPerSecondBonus;
+                case InvestableStat.ProjectileSpeed: return 1f + stats.ProjectileSpeedBonusMultiplier;
+                case InvestableStat.ProjectileSize: return DraftBaseProjectileSize + stats.ProjectileSizeBonus;
+                case InvestableStat.Luck: return stats.LuckPercentPoints;
+                case InvestableStat.MaxMana: return NeonVoid.Combat.Skills.ManaPool.Starting().Max + stats.MaxManaBonus;
+                case InvestableStat.ManaRegen: return NeonVoid.Combat.Skills.ManaPool.Starting().RegenPerSecond + stats.ManaRegenBonus;
                 case InvestableStat.MaxHealth: return stats.MaxHealth;
                 case InvestableStat.AttackDamage: return stats.AttackDamage;
                 case InvestableStat.AbilityPower: return stats.AbilityPower;
@@ -368,6 +377,14 @@ namespace NeonVoid.Progression
 
             switch (stat)
             {
+                case InvestableStat.MoveSpeed:
+                    return $"+{value:0.##} 유닛/초";
+                case InvestableStat.AttacksPerSecond:
+                    return $"+{value:0.##} 발/초";
+                case InvestableStat.ProjectileSpeed:
+                    return $"x{value:0.##}";
+                case InvestableStat.Luck:
+                    return $"{value:0.#}%";
                 case InvestableStat.CritDamage:
                     return $"x{value:0.##}";
 
