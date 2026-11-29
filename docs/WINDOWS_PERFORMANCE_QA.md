@@ -23,3 +23,7 @@ Compare this change against the previous QA build (`e876f92`) using the same har
 ## P9 actor and query comparison
 
 Compare `7425211` against the new commit in the same mission and settings. Active actor ID lookup is shared, and sorted hostile snapshots are built once per team per roster revision. Each enemy copies only the hostile snapshot when stale. The registry is global like the prior scene search; disabled actors are now excluded and late spawns/team changes become visible without explicit refresh. Death alone does not remove an actor. Ordinary projectile sweeps, homing acquisition and support overlap share the existing scoped physics scratch pool; dense and initial-overlap fallback remains intentionally allocating to avoid dropping results. This reduces retained per-projectile arrays and scene-search allocations, not the number of physics queries. Verify dense overlap, wall/penetration, homing and actual AI targeting in Unity, then compare sampled workload, p95/p99, simulation cost and GC allocations. No measured improvement is claimed.
+
+## P9 HUD comparison
+
+Compare `cf7c546` against the new commit using idle hub, sustained damage numbers, and graphics/key settings. Empty damage frames skip slot iteration and tree lookup; visibility changes are conditional and existing labels survive damage-number toggles. Key labels and conflicts are cached per immutable binding table, and the session control guide is rebuilt when that table changes. No measured rendering speedup is claimed; profile UI layout, GC and frame distribution on the QA player.

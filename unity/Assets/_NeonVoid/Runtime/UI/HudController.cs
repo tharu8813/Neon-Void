@@ -201,6 +201,9 @@ namespace NeonVoid.UI
         private ProgressBar _promptBar;
         private VisualElement _onboardingPanel;
         private Label _onboardingTitle, _onboardingDetail, _sessionControls;
+        private KeyBindingTable _sessionControlTable;
+        private string _sessionControlText;
+        private static readonly string[] SkillActions = { "Skill1", "Skill2", "Skill3" };
         private Button _sessionGuide;
         public bool OnboardingEnabled { get; private set; } = true;
 
@@ -1001,10 +1004,16 @@ namespace NeonVoid.UI
             SetText(_sessionMenu.Q<Label>("sessionClones"), view.Clones);
             SetText(_sessionMenu.Q<Label>("sessionPlugins"), view.Plugins);
             SetText(_sessionMenu.Q<Label>("sessionNotice"), view.Notice);
-            SetText(_sessionControls, $"이동: {OnboardingHint.MoveKeys(bindings?.Table)}\n" +
-                $"마우스 조준 · 자동 공격 · 대시 [{KeyFor("Dash", "Space")}]\n" +
-                $"스킬 [{SkillKey(0)}] / [{SkillKey(1)}] / [{SkillKey(2)}] · 상호작용 [{KeyFor("Interact", interactKey)}]\n" +
-                "DB 보관은 복제 사망에 안전하지만 출전 소지는 소실됩니다. 최종 파기 시 DB도 소실됩니다.");
+            var table = bindings?.Table;
+            if (_sessionControlText == null || !ReferenceEquals(_sessionControlTable, table))
+            {
+                _sessionControlTable = table;
+                _sessionControlText = $"이동: {OnboardingHint.MoveKeys(table)}\n" +
+                    $"마우스 조준 · 자동 공격 · 대시 [{KeyFor("Dash", "Space")}]\n" +
+                    $"스킬 [{SkillKey(0)}] / [{SkillKey(1)}] / [{SkillKey(2)}] · 상호작용 [{KeyFor("Interact", interactKey)}]\n" +
+                    "DB 보관은 복제 사망에 안전하지만 출전 소지는 소실됩니다. 최종 파기 시 DB도 소실됩니다.";
+            }
+            SetText(_sessionControls, _sessionControlText);
             if (_sessionGuide != null)
                 _sessionGuide.text = OnboardingEnabled ? "진행 안내: 켜짐" : "진행 안내: 꺼짐";
             if (_sessionEnter != null)
@@ -1142,7 +1151,7 @@ namespace NeonVoid.UI
         private string SkillKey(int index)
         {
             string fallback = skillKeys != null && index < skillKeys.Length ? skillKeys[index] : string.Empty;
-            return KeyFor($"Skill{index + 1}", fallback);
+            return KeyFor(SkillActions[index], fallback);
         }
 
         private void RebuildSkillSlots(string[] equipped)
@@ -2102,7 +2111,7 @@ namespace NeonVoid.UI
                     continue;
 
                 string fallback = skillKeys != null && i < skillKeys.Length ? skillKeys[i] : string.Empty;
-                string text = KeyFor($"Skill{i + 1}", fallback);
+                string text = KeyFor(SkillActions[i], fallback);
 
                 if (_skillKeyLabels[i].text != text)
                     _skillKeyLabels[i].text = text;
@@ -2234,7 +2243,7 @@ namespace NeonVoid.UI
                     continue;
 
                 string fallback = skillKeys != null && i < skillKeys.Length ? skillKeys[i] : string.Empty;
-                _skillKeyLabels[i].text = KeyFor($"Skill{i + 1}", fallback);
+                _skillKeyLabels[i].text = KeyFor(SkillActions[i], fallback);
             }
 
             _saveNotice = root.Q<Label>("saveNotice");

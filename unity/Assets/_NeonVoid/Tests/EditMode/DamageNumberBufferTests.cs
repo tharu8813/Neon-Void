@@ -59,6 +59,28 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void ActiveCountTracksMergeExpiryReplacementAndClear()
+        {
+            var b = new DamageNumberBuffer();
+            Assert.AreEqual(0, b.ActiveCount);
+            b.Add(1, Vector3.zero, Hit(1), 0f);
+            b.Add(1, Vector3.zero, Hit(2), 0.1f);
+            Assert.AreEqual(1, b.ActiveCount);
+            b.Add(2, Vector3.zero, Hit(1), 0.81f); // replace expired slot without increment
+            Assert.AreEqual(1, b.ActiveCount);
+            for (int i = 0; i < DamageNumberBuffer.Capacity + 3; i++)
+                b.Add(i + 10, Vector3.zero, Hit(1), 0.82f);
+            Assert.AreEqual(DamageNumberBuffer.Capacity, b.ActiveCount);
+            b.Expire(2f);
+            Assert.AreEqual(0, b.ActiveCount);
+            b.Add(3, Vector3.zero, Hit(1), 2f);
+            b.Clear();
+            b.Clear();
+            Assert.AreEqual(0, b.ActiveCount);
+            Assert.IsFalse(b.At(0).Active);
+        }
+
+        [Test]
         public void CapacityReplacesOldestWithoutGrowing()
         {
             var b = new DamageNumberBuffer();

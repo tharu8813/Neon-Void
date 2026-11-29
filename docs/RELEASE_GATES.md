@@ -39,3 +39,5 @@ P9 4차: [Windows 성능 기록](WINDOWS_PERFORMANCE_QA.md) 구현. 실제 장�
 P9 5차: tick 등록 및 proc 경로 할당 최적화 코드 반영. 회귀 시험 작성, 실제 성능 향상/GC 비용 및 Unity 실행 검증은 여전히 남아 있다.
 
 P9 6차: 활성 actor 등록부와 physics scratch 재사용을 적용했다. 비활성/늦은 생성/팀 변경 회귀 시험 작성, Unity 실행 및 성능 실측은 미확보.
+
+P9 7차: 피해 숫자 유휴 경로 및 키/세션 안내 캐시 최적화. 실제 Unity UI 동작, 해상도별 배치, GC 및 FPS 검증은 남아 있다.

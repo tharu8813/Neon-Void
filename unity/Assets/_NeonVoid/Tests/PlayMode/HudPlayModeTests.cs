@@ -152,6 +152,23 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsNotNull(number);
             StringAssert.Contains("TRUE x2", number.text);
             Assert.AreEqual(PickingMode.Ignore, number.pickingMode);
+            try
+            {
+                PresentationOptions.Apply(new GraphicsOptions {damageNumbers=false});
+                yield return _arena.Tick(2);
+                Assert.AreSame(number, layer.Q<Label>(className: "combat-damage-number"));
+                Assert.AreEqual(DisplayStyle.None, number.style.display.value);
+                _arena.Player.ReceiveDamage(request, CombatStats.StartingVaccine());
+                PresentationOptions.Apply(new GraphicsOptions());
+                yield return _arena.Tick(2);
+                Assert.AreEqual(DisplayStyle.None, number.style.display.value);
+                _arena.Player.ReceiveDamage(request, CombatStats.StartingVaccine());
+                yield return _arena.Tick(2);
+                Assert.AreSame(number, layer.Q<Label>(className: "combat-damage-number"));
+                Assert.AreEqual(DisplayStyle.Flex, number.style.display.value);
+                StringAssert.DoesNotContain("x2", number.text);
+            }
+            finally { PresentationOptions.Apply(new GraphicsOptions()); }
             _hud.enabled = false;
             Assert.AreEqual(0, layer.childCount);
         }

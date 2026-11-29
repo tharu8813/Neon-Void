@@ -27,13 +27,25 @@ namespace NeonVoid.UI
         private readonly Entry[] _entries = new Entry[Capacity];
         public Entry At(int index) => _entries[index];
 
-        public void Clear() => Array.Clear(_entries, 0, _entries.Length);
+        // Counts occupied slots (including expired slots until Expire or replacement).
+        public int ActiveCount { get; private set; }
+
+        public void Clear()
+        {
+            if (ActiveCount == 0) return;
+            Array.Clear(_entries, 0, _entries.Length);
+            ActiveCount = 0;
+        }
 
         public void Expire(float now)
         {
+            if (ActiveCount == 0) return;
             for (int i = 0; i < Capacity; i++)
                 if (_entries[i].Active && now - _entries[i].StartedAt >= LifetimeSeconds)
+                {
                     _entries[i] = default;
+                    ActiveCount--;
+                }
         }
 
         public bool Add(int actorId, Vector3 position, in DamageOutcome damage, float now)
@@ -65,6 +77,7 @@ namespace NeonVoid.UI
             }
 
             int index = vacant >= 0 ? vacant : oldest;
+            if (!_entries[index].Active) ActiveCount++;
             _entries[index] = new Entry
             {
                 Active = true, ActorId = actorId, Position = position,
