@@ -22,6 +22,15 @@ SCENE = "Assets/_NeonVoid/Scenes/Prototype_Loop.unity"
 METHOD = "NeonVoid.EditorTools.WindowsQaBuild.Build"
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+-qa(?:\.[0-9]+)?\Z")
 HEAD = re.compile(r"[0-9a-f]{40}\Z")
+SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+REQUIRED_PLAYER = (EXE, "UnityPlayer.dll", DATA + "/globalgamemanagers",
+                   DATA + "/boot.config", DATA + "/level0")
+REQUIRED_METADATA = ("BUILD_REPORT.json", "THIRD_PARTY_INVENTORY.csv",
+                     "RELEASE_GATES.md", "QA_README.txt")
+MANIFEST = "BUILD_MANIFEST.json"
+MAX_JSON_BYTES = 8 * 1024 * 1024
+RESERVED_WINDOWS = {"CON", "PRN", "AUX", "NUL"} | {f"{prefix}{digit}"
+                    for prefix in ("COM", "LPT") for digit in "123456789¹²³"}
 
 
 def require(condition, message):
@@ -41,17 +50,26 @@ def json_write(path, data):
     path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def check_pe_header(stream, name, size):
+    require(stream.read(2) == b"MZ", f"{name}: missing DOS header")
+    stream.seek(0x3C)
+    offset = stream.read(4)
+    require(len(offset) == 4, f"{name}: truncated header")
+    offset = struct.unpack("<I", offset)[0]
+    require(64 <= offset <= size - 6, f"{name}: invalid PE offset")
+    stream.seek(offset)
+    require(stream.read(6) == b"PE\0\0\x64\x86", f"{name}: not x64 PE")
+
+
 def pe_x64(path):
     with path.open("rb") as stream:
-        require(stream.read(2) == b"MZ", f"{path.name}: missing DOS header")
-        stream.seek(0x3C)
-        offset = stream.read(4)
-        require(len(offset) == 4, f"{path.name}: truncated header")
-        stream.seek(struct.unpack("<I", offset)[0])
-        require(stream.read(6) == b"PE\0\0\x64\x86", f"{path.name}: not x64 PE")
+        check_pe_header(stream, path.name, path.stat().st_size)
 
 
-def validate_player(player, report, head, version, editor_version):
+def validate_report(report, head, version, editor_version):
+    require(isinstance(head, str) and HEAD.fullmatch(head), "invalid expected head")
+    require(isinstance(version, str) and VERSION.fullmatch(version), "invalid expected QA version")
+    require(isinstance(editor_version, str) and bool(editor_version.strip()), "missing expected Unity version")
     require(isinstance(report, dict), "missing build report")
     expected = dict(result="Succeeded", head=head, version=version,
                     unityVersion=editor_version, scene=SCENE, target="StandaloneWindows64",
@@ -61,8 +79,11 @@ def validate_player(player, report, head, version, editor_version):
     require(type(report.get("errors")) is int and report["errors"] == 0, "build errors")
     require(type(report.get("warnings")) is int and report["warnings"] >= 0, "invalid warning count")
     require(report.get("sandboxOnly") is True, "QA sandbox policy not recorded")
-    for name in (EXE, "UnityPlayer.dll", DATA + "/globalgamemanagers",
-                 DATA + "/boot.config", DATA + "/level0"):
+
+
+def validate_player(player, report, head, version, editor_version):
+    validate_report(report, head, version, editor_version)
+    for name in REQUIRED_PLAYER:
         path = player / name
         require(path.is_file() and path.stat().st_size > 0, f"missing/empty player file: {name}")
     pe_x64(player / EXE)
@@ -94,8 +115,99 @@ def player_files(player):
     return files
 
 
+def windows_path(name):
+    """Canonical Windows-relative member; reject ambiguous extraction paths."""
+    require(isinstance(name, str) and bool(name), "empty member path")
+    parts = name.split("/")
+    for part in parts:
+        require(part not in ("", ".", "..") and not part.endswith((" ", ".")) and
+                not any(ord(ch) < 32 or ch in '<>:"\\|?*' for ch in part) and
+                part.split(".", 1)[0].rstrip(" ").upper() not in RESERVED_WINDOWS,
+                f"unsafe Windows member: {name!r}")
+    return "/".join(part.casefold() for part in parts)
+
+
+def checked_members(archive):
+    members, folded = {}, {}
+    for info in archive.infolist():
+        name = info.filename
+        key = windows_path(name)
+        mode = info.external_attr >> 16
+        require(not info.is_dir() and (stat.S_IFMT(mode) in (0, stat.S_IFREG)) and
+                not (info.flag_bits & 1), f"non-regular/encrypted ZIP member: {name}")
+        require(key not in folded, f"duplicate or case-colliding member: {name}")
+        folded[key] = name
+        members[name] = info
+    for key in folded:
+        parts = key.split("/")
+        require(all("/".join(parts[:i]) not in folded for i in range(1, len(parts))),
+                f"file/directory collision: {folded[key]}")
+    return members
+
+
+def read_json_member(archive, info):
+    require(0 < info.file_size <= MAX_JSON_BYTES, f"invalid metadata size: {info.filename}")
+    def unique_keys(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, f"duplicate JSON key: {key}")
+            result[key] = value
+        return result
+    return json.loads(archive.read(info).decode("utf-8"), object_pairs_hook=unique_keys)
+
+
+def verify_archive(path, head, version, editor_version, expected_sha=None):
+    """Verify without extracting or running anything. Not a signature or malware scan."""
+    actual_sha = digest(path)
+    if expected_sha is not None:
+        require(isinstance(expected_sha, str) and SHA256.fullmatch(expected_sha) and
+                actual_sha == expected_sha, "archive SHA-256 mismatch")
+    with zipfile.ZipFile(path) as archive:
+        members = checked_members(archive)
+        for name in (*REQUIRED_PLAYER, *REQUIRED_METADATA, MANIFEST):
+            require(name in members and members[name].file_size > 0, f"missing/empty ZIP member: {name}")
+        manifest = read_json_member(archive, members[MANIFEST])
+        require(isinstance(manifest, dict) and manifest.get("scope") == "internal QA" and
+                manifest.get("head") == head and manifest.get("version") == version,
+                "manifest identity mismatch")
+        report = read_json_member(archive, members["BUILD_REPORT.json"])
+        validate_report(report, head, version, editor_version)
+        records = manifest.get("files")
+        require(isinstance(records, list), "invalid manifest files")
+        seen = set()
+        for record in records:
+            require(isinstance(record, dict), "invalid manifest record")
+            name = record.get("path")
+            windows_path(name)
+            require(name != MANIFEST and name not in seen and name in members,
+                    f"unexpected or duplicate manifest member: {name}")
+            seen.add(name)
+            info = members[name]
+            size = record.get("size")
+            checksum = record.get("sha256")
+            require(type(size) is int and size >= 0 and size == info.file_size,
+                    f"manifest size mismatch: {name}")
+            require(isinstance(checksum, str) and SHA256.fullmatch(checksum),
+                    f"invalid manifest SHA-256: {name}")
+            sha = hashlib.sha256()
+            count = 0
+            with archive.open(info) as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    sha.update(chunk)
+                    count += len(chunk)
+            require(count == size and sha.hexdigest() == checksum,
+                    f"manifest payload mismatch: {name}")
+        require(seen == set(members) - {MANIFEST}, "unlisted ZIP members")
+        for name in (EXE, "UnityPlayer.dll"):
+            with archive.open(members[name]) as stream:
+                check_pe_header(stream, name, members[name].file_size)
+    return actual_sha
+
+
 def package(player, archive, report, manifest, gates):
     require(not archive.exists(), "archive exists")
+    validate_player(player, report, report["head"], report["version"], report["unityVersion"])
+    require(not (player / MANIFEST).exists(), "manifest already exists")
     # No user files or raw Editor logs in distributable payload. Inventory is not license clearance.
     shutil.copyfile(manifest, player / "THIRD_PARTY_INVENTORY.csv")
     shutil.copyfile(gates, player / "RELEASE_GATES.md")
@@ -121,14 +233,12 @@ def package(player, archive, report, manifest, gates):
                 info.external_attr = 0o100644 << 16
                 with path.open("rb") as src, out.open(info, "w", force_zip64=True) as dest:
                     shutil.copyfileobj(src, dest, length=1024 * 1024)
-        with zipfile.ZipFile(temporary) as check:
-            require(check.testzip() is None, "ZIP CRC verification failed")
-            require(len(check.namelist()) == len(records) + 1, "ZIP entry count mismatch")
+        sha = verify_archive(temporary, report["head"], report["version"], report["unityVersion"])
         temporary.replace(archive)
     finally:
         if temporary.exists():
             temporary.unlink()
-    return digest(archive)
+    return sha
 
 
 def run(root, editor, version):

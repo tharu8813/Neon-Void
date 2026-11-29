@@ -269,6 +269,10 @@
 
 - SaveStore에서 다른 슬롯/다른 명령 영수증 거부, 기존 디스크 스냅샷과 기대 상태 대조, 임시/교체 파일의 정확한 canonical 상태 검증, 오류 뒤 변경 없음이 확인되어야 WriteFailed, 백업 복원 후 재검증. 불확실한 교체는 중단 후 재오픈/영수증 재시도. 정상 저장 포맷·게임 정산 규칙 변경 없음. EditMode 6개 추가. 프로세스 간 잠금 및 Unity/실제 디스크 장애 시험은 미완료.
 
+## P9 통합 QA 3차
+
+- QA ZIP 생성 직전 및 별도 검증 CLI에서 exact manifest coverage, 파일별 SHA-256/크기, Windows 안전 경로/대소문자 충돌, 필수 파일, build report/HEAD/version, x64 PE signature 검사. 외부 기대 ZIP digest 필요. 6개 Python 합성 회귀 시험 추가. 외부 라이선스 인벤토리 검토 절차 기록, 승인·서명·실제 Windows 빌드/실행 없음.
+
 ## 저장/QA 차단 정책
 
 - 자동 `Repository integrity and Python tests (no Unity runtime)`는 라이선스 비의존 구조·데이터·검증기 검사이며, C# 컴파일/Unity 실행 통과의 증거가 아니다. 동일 워크플로를 수동 실행했을 때의 `Unity verification gate`는 라이선스 확인, 검증기 자체 테스트, EditMode와 PlayMode의 실제 통과 증거가 모두 있어야 성공한다. 라이선스 미설정/skip, XML 누락, 0개 통과 또는 결과 불일치는 검증 실패다. 로컬 Unity Hub 환경의 검증은 해당 head SHA 및 두 원본 XML을 별도로 기록한다. Windows 독립 실행 빌드와 수동 QA는 별도 게이트다. 로컬 검증은 `python tools/ci/run_unity_local.py`로 실행하고 생성된 `summary.json`과 원본 XML을 같은 커밋의 증거로 보관한다. 로컬 증거는 hosted 체크를 자동으로 통과시키지 않는다.

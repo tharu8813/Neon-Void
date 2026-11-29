@@ -21,3 +21,13 @@ Python CI exercises synthetic binary headers and manifest/hash logic only. The r
 ## Performance capture
 
 After extracting a successful QA ZIP, run `NeonVoid-QA.exe --nv-performance` to collect a local 60-second capture after warm-up. See [performance capture](WINDOWS_PERFORMANCE_QA.md). No public telemetry or minimum specification claim.
+
+## Independent package verification (no Unity required)
+
+Before extracting a QA package, run the following using the expected full Git commit, version, Unity editor version and SHA-256 from separately retained build evidence (not values copied from an untrusted archive):
+
+```powershell
+python tools/ci/verify_windows_qa.py <QA.zip> --head <full-commit> --version 0.0.0-qa.1 --unity-version 6000.3.24f1 --sha256 <64-hex-digest>
+```
+
+The builder now also invokes this content validator before publishing its temporary ZIP. It checks Windows-safe names, case collisions, file/directory collisions, regular unencrypted entries, required player/metadata, build report identity, exact manifest coverage, streamed sizes/SHA-256 and x64 PE signatures. CRC is checked by ZIP reads. No extraction or executable launch. The outer digest is independently supplied; a manifest and digest produced by an untrusted party are not authenticity or safety guarantees. Keep the package internal until rights and release decisions are reviewed. Actual Windows build and gameplay evidence are still required.
