@@ -1,4 +1,8 @@
 using System.Collections;
+using System.Collections.Generic;
+using NeonVoid.Combat.Proc;
+using NeonVoid.Combat.Status;
+using NeonVoid.Progression;
 using NeonVoid.Combat;
 using NeonVoid.Combat.AI;
 using NeonVoid.Combat.Projectiles;
@@ -283,6 +287,224 @@ namespace NeonVoid.Tests.PlayModeTests
                 overclock.HazardDamagePerHit, 0.001f);
             Assert.Greater(overclock.PlayerHealthLost, baseline.PlayerHealthLost);
             Assert.AreEqual(0, overclock.BranchShots);
+        }
+
+        // --- P8 / D-008: remaining candidates, isolated from production -------------------
+
+        private sealed class CompilerPrototype
+        {
+            private int _first = -1, _second = -1;
+            public bool Ready => _first >= 0 && _second >= 0;
+
+            public void ObserveResolved(int effectId, bool replay)
+            {
+                if (replay || effectId < 0 || effectId == _second) return;
+                if (_second >= 0) _first = _second;
+                _second = effectId;
+            }
+
+            public bool TryConsume(out int first, out int second)
+            {
+                first = _first;
+                second = _second;
+                if (!Ready) return false;
+                _first = _second = -1;
+                return true;
+            }
+        }
+
+        // Synthetic dispatcher using real queue and authored damage, not the spatial
+        // chain/explosion handlers of PluginProcDirector.
+        private const int CompilerEffectId = 900008;
+        private const float ReplayScale = 0.5f;
+
+        private ProcDrainReport ReplayPair(CompilerPrototype compiler, ProcQueue queue,
+            Dictionary<int, PluginDefinition> definitions, long tick, List<int> order)
+        {
+            Assert.IsTrue(compiler.TryConsume(out int first, out int second));
+            int owner = _arena.Player.ActorId, target = _boss.ActorId;
+            Assert.IsTrue(queue.TryEnqueue(CompilerEffectId, owner, target,
+                ProcChainPath.Root, tick).IsAllowed);
+            return queue.Drain((evt, q) =>
+            {
+                if (evt.EffectId == CompilerEffectId)
+                {
+                    q.TryEnqueue(first, owner, target, evt.ChildPath, tick,
+                        onHitEffectScale: ReplayScale);
+                    return;
+                }
+
+                order.Add(evt.EffectId);
+                compiler.ObserveResolved(evt.EffectId, replay: true);
+                _boss.ReceiveDamage(definitions[evt.EffectId].Damage.Scaled(evt.OnHitEffectScale),
+                    _arena.Player.Stats, critRolled: false);
+                if (evt.EffectId == first)
+                    q.TryEnqueue(second, owner, target, evt.ChildPath, tick,
+                        onHitEffectScale: ReplayScale);
+                else
+                    Assert.AreEqual(ProcVerdict.BlockedByCycle,
+                        q.TryEnqueue(CompilerEffectId, owner, target, evt.ChildPath, tick).Verdict);
+            });
+        }
+
+        [UnityTest]
+        public IEnumerator CompilerCandidateReplaysDistinctEffectsInOrderWithoutRearming()
+        {
+            yield return Arena();
+            _arena.WithoutPlugins();
+            _brain.enabled = false;
+            var chain = PluginCatalog.ArcChain();
+            var explosion = PluginCatalog.DetonationGlyph();
+            var definitions = new Dictionary<int, PluginDefinition>
+            {
+                { chain.EffectId, chain }, { explosion.EffectId, explosion }
+            };
+            var guard = new ProcChainGuard();
+            guard.Register(chain.Rule);
+            guard.Register(explosion.Rule);
+            guard.Register(ProcEffectRule.SingleUse(CompilerEffectId));
+            var queue = new ProcQueue(guard);
+            var compiler = new CompilerPrototype();
+            int owner = _arena.Player.ActorId, target = _boss.ActorId;
+
+            void ResolveOriginal(long tick)
+            {
+                Assert.IsTrue(queue.TryEnqueue(chain.EffectId, owner, target, ProcChainPath.Root, tick).IsAllowed);
+                Assert.IsTrue(queue.TryEnqueue(explosion.EffectId, owner, target, ProcChainPath.Root, tick).IsAllowed);
+                var original = queue.Drain((evt, q) =>
+                {
+                    _boss.ReceiveDamage(definitions[evt.EffectId].Damage, _arena.Player.Stats);
+                    compiler.ObserveResolved(evt.EffectId, replay: false);
+                });
+                Assert.AreEqual(2, original.Resolved);
+                Assert.IsTrue(compiler.Ready);
+            }
+
+            ResolveOriginal(0);
+            float before = _boss.Health.Current;
+            var order = new List<int>();
+            var refused = ReplayPair(compiler, queue, definitions, 1, order);
+            Assert.AreEqual(1, refused.BlockedByInternalCooldown);
+            Assert.IsEmpty(order);
+            Assert.AreEqual(before, _boss.Health.Current);
+            Assert.IsFalse(compiler.Ready);
+
+            int readyTick = System.Math.Max(chain.Rule.InternalCooldownTicks, explosion.Rule.InternalCooldownTicks);
+            Assert.Greater(readyTick, 1);
+            ResolveOriginal(readyTick);
+            before = _boss.Health.Current;
+            var replayed = ReplayPair(compiler, queue, definitions, 2L * readyTick, order);
+            CollectionAssert.AreEqual(new[] { chain.EffectId, explosion.EffectId }, order);
+            Assert.AreEqual(3, replayed.Resolved);
+            Assert.AreEqual(1, replayed.BlockedByCycle);
+            Assert.IsTrue(replayed.CompletedWithinBudget);
+            Assert.AreEqual(0, queue.PendingCount);
+            Assert.IsFalse(compiler.TryConsume(out _, out _));
+            Assert.Greater(before - _boss.Health.Current, 0f);
+            Debug.Log($"P8 compiler replay: damage={before - _boss.Health.Current}, {replayed}");
+        }
+
+        [UnityTest]
+        public IEnumerator CompilerCandidateNeedsTwoDistinctOrdinaryResolutions()
+        {
+            var compiler = new CompilerPrototype();
+            compiler.ObserveResolved(10, false);
+            compiler.ObserveResolved(10, false);
+            compiler.ObserveResolved(17, true);
+            Assert.IsFalse(compiler.Ready);
+            compiler.ObserveResolved(17, false);
+            compiler.ObserveResolved(12, false);
+            Assert.IsTrue(compiler.TryConsume(out int first, out int second));
+            Assert.AreEqual(17, first);
+            Assert.AreEqual(12, second);
+            Assert.IsFalse(compiler.TryConsume(out _, out _));
+            yield return null;
+        }
+
+        // Controlled flat true damage only. Never installed in the real damage pipeline.
+        private sealed class RebootPrototype
+        {
+            public bool Available { get; private set; } = true;
+            public const int PenaltyTicks = 120;
+            public const float PenaltyFraction = 0.5f;
+
+            public DamageOutcome ReceiveFixtureHit(CombatActor actor, float flat, long tick)
+            {
+                Assert.IsTrue(flat > 0 && !float.IsInfinity(flat) && !float.IsNaN(flat));
+                var attacker = CombatStats.StartingVaccine();
+                var request = new DamageRequest { Flat = flat, Type = DamageType.True };
+                Assert.AreEqual(0f, attacker.LowHealthDamageBonusPercent);
+                for (int i = 0; i < actor.Shields.LayerCount; i++)
+                    Assert.AreEqual(ShieldLayer.Never, actor.Shields.LayerAt(i).ExpiresAtTick);
+                float remaining = System.Math.Max(0f, flat - actor.Shields.Total);
+                bool prevent = Available && actor.IsAlive &&
+                    !actor.Status.Has(StatusEffectId.Invulnerable) && remaining >= actor.Health.Current;
+                if (prevent)
+                {
+                    Available = false;
+                    float keptHealth = System.Math.Min(1f, actor.Health.Current);
+                    actor.Shields.Grant("test-only.reboot", remaining - actor.Health.Current + keptHealth, tick, 1);
+                }
+                DamageOutcome result = actor.ReceiveDamage(request, attacker, isOnHitEvent: false);
+                if (prevent)
+                    actor.ApplyStatus(StatusEffectId.AttackSpeedDown, PenaltyFraction,
+                        durationTicksOverride: PenaltyTicks);
+                return result;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator RebootCandidateProtectsOneLethalHitBeforeDeathRegistration()
+        {
+            _arena = PrototypeArena.Build();
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            Assert.IsFalse(_arena.DeathDirector.HasCommitService, "test must not access permanent data");
+            var actor = _arena.Player;
+            actor.Configure(PrototypeArena.PlayerTeam, CombatStats.StartingVaccine());
+            actor.Shields.Clear();
+            var reboot = new RebootPrototype();
+            int deathEvents = 0, revivals = 0;
+            actor.Died += _ => deathEvents++;
+            actor.Revived += _ => revivals++;
+            int interval = _arena.Attacker.IntervalTicks;
+            long tick = _arena.Runner.TickIndex;
+
+            actor.Shields.Grant("fixture", 20f, tick, 0);
+            Assert.AreEqual(0f, reboot.ReceiveFixtureHit(actor, 10f, tick).HealthRemoved);
+            Assert.IsTrue(reboot.Available);
+            actor.Shields.Clear();
+            actor.ApplyStatus(StatusEffectId.Invulnerable, 1f, durationTicksOverride: 60);
+            Assert.IsTrue(reboot.ReceiveFixtureHit(actor, 200f, tick).Nullified);
+            Assert.IsTrue(reboot.Available);
+            actor.Status.Remove(StatusEffectId.Invulnerable);
+            Assert.IsFalse(reboot.ReceiveFixtureHit(actor, 10f, tick).Killed);
+            Assert.IsTrue(reboot.Available);
+
+            DamageOutcome saved = reboot.ReceiveFixtureHit(actor, 200f, tick);
+            Assert.IsFalse(saved.Killed);
+            Assert.IsTrue(actor.IsAlive);
+            Assert.AreEqual(1f, actor.Health.Current, 0.001f);
+            Assert.IsFalse(reboot.Available);
+            Assert.AreEqual(0, deathEvents);
+            Assert.AreEqual(0, revivals);
+            Assert.AreEqual(RunDeathPhase.Alive, _arena.DeathDirector.Ledger.Phase);
+            Assert.IsFalse(_arena.DeathDirector.Ledger.HasRegisteredDeath);
+            Assert.IsTrue(actor.Status.Has(StatusEffectId.AttackSpeedDown));
+            Assert.Greater(_arena.Attacker.IntervalTicks, interval);
+            Assert.AreEqual(0f, actor.Shields.Total, 0.001f);
+            yield return _arena.Tick(RebootPrototype.PenaltyTicks + 1);
+            Assert.IsFalse(actor.Status.Has(StatusEffectId.AttackSpeedDown));
+            Assert.AreEqual(interval, _arena.Attacker.IntervalTicks);
+
+            Assert.IsTrue(reboot.ReceiveFixtureHit(actor, 200f, _arena.Runner.TickIndex).Killed);
+            Assert.IsFalse(actor.IsAlive);
+            Assert.AreEqual(1, deathEvents);
+            Assert.AreEqual(0, revivals);
+            Assert.IsTrue(_arena.DeathDirector.Ledger.HasRegisteredDeath);
+            Assert.AreEqual(RunDeathPhase.AwaitingCommit, _arena.DeathDirector.Ledger.Phase);
+            Assert.IsFalse(_arena.DeathDirector.Ledger.MayReleaseResults);
+            Assert.IsFalse(_arena.DeathDirector.HasCommitService);
         }
 
         // --- the telegraph ----------------------------------------------------------------
