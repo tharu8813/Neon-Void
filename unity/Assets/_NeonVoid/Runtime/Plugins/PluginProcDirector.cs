@@ -38,6 +38,7 @@ namespace NeonVoid.Plugins
         [Tooltip("The actor whose hits trigger these plugins.")]
         [SerializeField] private CombatActor owner;
         public CombatActor Owner => owner;
+        public event System.Action<AudioCue> ProcSound;
 
         [Tooltip("Prototype: grant the draft plugins when the mission starts.")]
         [SerializeField] private bool grantPrototypePluginsOnStart = true;
@@ -1310,6 +1311,7 @@ namespace NeonVoid.Plugins
             Vector3 end = next.transform.position;
             Strike(next, plugin, HitOrigin.Skill);
             CombatBurstVisual.Link(owner, CombatBurstKind.Chain, start, end);
+            ProcSound?.Invoke(AudioCue.Chain);
         }
 
         /// <summary>G17: everything hostile around the target, the target included.</summary>
@@ -1331,6 +1333,7 @@ namespace NeonVoid.Plugins
                 Strike(actor, plugin, HitOrigin.Skill);
             }
             CombatBurstVisual.Ring(owner, CombatBurstKind.Explosion, center, plugin.RadiusUnits);
+            if (_damagedByExplosion.Count > 0) ProcSound?.Invoke(AudioCue.Explosion);
         }
 
         /// <summary>

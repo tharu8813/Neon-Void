@@ -1,4 +1,5 @@
 using System;
+using NeonVoid.Combat.Skills;
 using UnityEngine;
 
 namespace NeonVoid.Presentation
@@ -31,6 +32,17 @@ namespace NeonVoid.Presentation
 
         /// <summary>Something was refused.</summary>
         UiRefuse = 6,
+        Shot = 7,
+        CriticalHit = 8,
+        SkillAttack = 9,
+        SkillField = 10,
+        SkillBlink = 11,
+        SkillHeal = 12,
+        SkillShield = 13,
+        SkillCleanse = 14,
+        Chain = 15,
+        Explosion = 16,
+        RegionalWarning = 17,
     }
 
     /// <summary>
@@ -85,9 +97,41 @@ namespace NeonVoid.Presentation
             switch (cue)
             {
                 case AudioCue.Hit: return 4;
+                case AudioCue.Shot: return 3;
+                case AudioCue.CriticalHit: return 8;
+                case AudioCue.Chain:
+                case AudioCue.Explosion: return 8;
+                case AudioCue.RegionalWarning: return 30;
                 case AudioCue.PlayerHurt: return 8;
                 case AudioCue.BossWarning: return 30;
                 default: return VoiceLimiter.DraftSameCueIntervalTicks;
+            }
+        }
+
+        public static AudioCue ForSkill(SkillEffectKind kind)
+        {
+            switch(kind)
+            {
+                case SkillEffectKind.PersistentField: return AudioCue.SkillField;
+                case SkillEffectKind.Teleport: return AudioCue.SkillBlink;
+                case SkillEffectKind.SelfHeal: return AudioCue.SkillHeal;
+                case SkillEffectKind.SelfShield: return AudioCue.SkillShield;
+                case SkillEffectKind.CleanseControl: return AudioCue.SkillCleanse;
+                default: return AudioCue.SkillAttack;
+            }
+        }
+
+        // Headroom for overlapping shots/procs; player hurt and warnings retain priority in the mix.
+        public static float GainOf(AudioCue cue)
+        {
+            switch(cue)
+            {
+                case AudioCue.Shot: return 0.28f;
+                case AudioCue.Hit: return 0.35f;
+                case AudioCue.Chain:
+                case AudioCue.Explosion: return 0.48f;
+                case AudioCue.CriticalHit: return 0.65f;
+                default: return 1f;
             }
         }
 
@@ -96,6 +140,16 @@ namespace NeonVoid.Presentation
             switch (cue)
             {
                 case AudioCue.BossWarning: return 0.46f;
+                case AudioCue.RegionalWarning: return 0.56f;
+                case AudioCue.Shot: return 0.085f;
+                case AudioCue.Explosion: return 0.32f;
+                case AudioCue.Chain: return 0.17f;
+                case AudioCue.SkillField:
+                case AudioCue.SkillShield:
+                case AudioCue.SkillHeal:
+                case AudioCue.SkillCleanse: return 0.30f;
+                case AudioCue.SkillBlink:
+                case AudioCue.SkillAttack: return 0.22f;
                 case AudioCue.Dash: return 0.22f;
                 case AudioCue.PlayerHurt: return 0.26f;
                 case AudioCue.UiRefuse: return 0.18f;
@@ -127,6 +181,17 @@ namespace NeonVoid.Presentation
 
                 case AudioCue.UiConfirm:
                     return TwoTone(cue, 660f, 880f);
+                case AudioCue.Shot: return Render(cue, 1150f, 430f, 0.23f, 13f);
+                case AudioCue.CriticalHit: return TwoTone(cue, 880f, 1320f);
+                case AudioCue.SkillAttack: return Render(cue, 410f, 160f, 0.32f, 7f);
+                case AudioCue.SkillField: return TwoTone(cue, 196f, 392f);
+                case AudioCue.SkillBlink: return Render(cue, 220f, 1550f, 0.1f, 6f);
+                case AudioCue.SkillHeal: return TwoTone(cue, 523f, 784f);
+                case AudioCue.SkillShield: return TwoTone(cue, 392f, 588f);
+                case AudioCue.SkillCleanse: return Render(cue, 1350f, 660f, 0.04f, 5f);
+                case AudioCue.Chain: return Render(cue, 1650f, 240f, 0.65f, 8f);
+                case AudioCue.Explosion: return Render(cue, 95f, 42f, 0.85f, 6f);
+                case AudioCue.RegionalWarning: return TwoTone(cue, 220f, 440f);
 
                 case AudioCue.UiRefuse:
                     return Render(cue, 300f, 150f, noise: 0.05f, decay: 18f);
