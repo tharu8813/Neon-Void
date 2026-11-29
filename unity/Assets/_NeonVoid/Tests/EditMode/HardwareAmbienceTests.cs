@@ -20,12 +20,16 @@ namespace NeonVoid.Tests
                 var a=HardwareAmbience.Samples(zone);
                 Assert.AreEqual(HardwareAmbience.SampleRate*HardwareAmbience.LoopSeconds,a.Length);
                 double energy=0;
+                float peak=0f;
+                bool valid=true;
                 foreach(float sample in a)
                 {
-                    Assert.IsFalse(float.IsNaN(sample)||float.IsInfinity(sample));
-                    Assert.LessOrEqual(Math.Abs(sample),0.5f);
+                    valid &= !float.IsNaN(sample)&&!float.IsInfinity(sample);
+                    peak=Math.Max(peak,Math.Abs(sample));
                     energy+=sample*sample;
                 }
+                Assert.IsTrue(valid);
+                Assert.LessOrEqual(peak,0.5f);
                 Assert.Greater(energy,0);
                 Assert.Less(Math.Abs(a[0]-a[a.Length-1]),0.2f);
                 Assert.AreNotEqual(previous,a[137]);

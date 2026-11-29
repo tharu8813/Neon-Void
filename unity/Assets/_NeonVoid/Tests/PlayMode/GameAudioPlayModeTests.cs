@@ -125,6 +125,39 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator AmbienceSwitchesWithoutAllocatingAnotherSourceAndObeysVolume()
+        {
+            _audioObject=new GameObject("Ambience fixture");
+            using(var ambience=new HardwareAmbience(_audioObject))
+            {
+                ambience.Update(AmbientZone.Cpu,1f,HardwareAmbience.FadeSeconds);
+                ambience.Update(AmbientZone.Cpu,1f,HardwareAmbience.FadeSeconds);
+                var source=_audioObject.GetComponentInChildren<AudioSource>();
+                Assert.AreEqual(AmbientZone.Cpu,ambience.Current);
+                Assert.IsTrue(source.loop);
+                Assert.AreEqual(HardwareAmbience.Gain,source.volume,0.0001f);
+                var cpu=source.clip;
+                ambience.SetVolume(0f);
+                Assert.AreEqual(0f,source.volume);
+                ambience.Update(AmbientZone.Gpu,1f,HardwareAmbience.FadeSeconds*0.5f);
+                Assert.AreEqual(AmbientZone.Cpu,ambience.Current);
+                ambience.Update(AmbientZone.Gpu,1f,HardwareAmbience.FadeSeconds);
+                Assert.AreEqual(AmbientZone.Gpu,ambience.Current);
+                Assert.AreNotSame(cpu,source.clip);
+                Assert.AreEqual(0f,source.volume);
+                ambience.Update(AmbientZone.Gpu,1f,HardwareAmbience.FadeSeconds);
+                Assert.AreEqual(HardwareAmbience.Gain,source.volume,0.0001f);
+                ambience.Update(AmbientZone.Cpu,1f,HardwareAmbience.FadeSeconds);
+                Assert.AreSame(cpu,source.clip);
+                Assert.AreEqual(1,_audioObject.GetComponentsInChildren<AudioSource>().Length);
+                ambience.Stop();
+                Assert.AreEqual(AmbientZone.Silent,ambience.Current);
+                Assert.IsFalse(source.isPlaying);
+            }
+            yield return null;
+        }
+
+        [UnityTest]
         public IEnumerator ExistingVoicesRespondImmediatelyToMixAndDisable()
         {
             GameAudio audio=Audio(Settings(),null);

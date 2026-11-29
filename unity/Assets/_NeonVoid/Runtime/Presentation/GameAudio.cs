@@ -56,7 +56,7 @@ namespace NeonVoid.Presentation
         private MissionRunDirector _mission;
         private AudioCue[] _voiceCues;
         private HardwareAmbience _ambience;
-        public AmbientZone AmbientZone => _ambience != null ? _ambience.Current : AmbientZone.Silent;
+        public AmbientZone CurrentAmbientZone => _ambience != null ? _ambience.Current : AmbientZone.Silent;
 
         /// <summary>The volumes in force. Read from 전역 설정 and written back to it.</summary>
         public AudioMix Mix { get; private set; } = AudioMix.Default;
@@ -133,7 +133,11 @@ namespace NeonVoid.Presentation
 
         private void Update()
         {
-            if (_mission == null || _mission.Flow == null) return;
+            if (_mission == null || _mission.Flow == null)
+            {
+                _ambience?.Stop();
+                return;
+            }
             if (_ambience == null) _ambience = new HardwareAmbience(gameObject);
             var flow = _mission.Flow;
             _ambience.Update(HardwareAmbience.ZoneFor(flow.Phase, flow.CurrentArea, flow.AreaPhase),
@@ -297,7 +301,7 @@ namespace NeonVoid.Presentation
 
             // Presentation time advances even when the simulation is paused or absent.
             // Quantize to 60Hz for the limiter; never feed this clock into gameplay.
-            long now = (long)(Time.realtimeSinceStartupAsDouble * 60.0);
+            long now = (long)(Time.unscaledTimeAsDouble * 60.0);
             VoiceClaim claim = _limiter.Claim(
                 cue.ToString(),
                 now,
