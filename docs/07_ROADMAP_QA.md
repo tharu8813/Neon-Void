@@ -196,6 +196,10 @@
 - 실제 DamageMath/AttackRateMath/StatInvestments/PluginLevels/RewardRoller/AreaGenerator 및 XP 공식을 사용한 읽기 전용 CSV 내보내기 도구를 추가한다. 6종 기본 공격 빌드, 5구역×3 seed, 보스 패턴, 성장 및 36개 보상 조건에서 각각 1만 화면을 비교한다.
 - 시간 추정은 순차 처치와 가동률/이동 시간 가정을 분리한다. 실제 플레이 시간이나 전투 성능 증거가 아니다. D-011/D-015 수치 및 저장 정책 변경 없음. EditMode 3개 회귀 작성, Unity 실행 및 보고서 수치 확보 미완료. [실행/가정 문서](BALANCE_ANALYSIS.md).
 
+## P7 복합 효과 분석 2차
+
+- 전체 플러그인 레벨 및 서로 다른 카드 쌍의 고정 패시브 비교, 실제 스킬 에셋과 3슬롯 조합별 쿨다운/공유 마나 모델, 흡혈 정책 비교 CSV 추가. 조건부 발동/변환/랜덤/성장/범위 대상 수는 가정과 분리한다. EditMode 3개 회귀 추가. 실제 Unity 실행 및 출력 검증 미완료. [분석 문서](BALANCE_ANALYSIS.md).
+
 ## 저장/QA 차단 정책
 
 - 자동 `Repository integrity and Python tests (no Unity runtime)`는 라이선스 비의존 구조·데이터·검증기 검사이며, C# 컴파일/Unity 실행 통과의 증거가 아니다. 동일 워크플로를 수동 실행했을 때의 `Unity verification gate`는 라이선스 확인, 검증기 자체 테스트, EditMode와 PlayMode의 실제 통과 증거가 모두 있어야 성공한다. 라이선스 미설정/skip, XML 누락, 0개 통과 또는 결과 불일치는 검증 실패다. 로컬 Unity Hub 환경의 검증은 해당 head SHA 및 두 원본 XML을 별도로 기록한다. Windows 독립 실행 빌드와 수동 QA는 별도 게이트다. 로컬 검증은 `python tools/ci/run_unity_local.py`로 실행하고 생성된 `summary.json`과 원본 XML을 같은 커밋의 증거로 보관한다. 로컬 증거는 hosted 체크를 자동으로 통과시키지 않는다.

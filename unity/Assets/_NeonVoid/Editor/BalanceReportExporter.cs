@@ -197,6 +197,7 @@ namespace NeonVoid.EditorTools
                 "\nShared prototype boss/device stats, default elite x2.5, no scene overrides."+
                 "\nReward weights are before availability fallback. Screen trials use fixed conditions, pity, no ownership or rerolls."+
                 "\nNo playtime or balance target has been validated.\nGeneration failures:\n"+warnings);
+            EffectBalanceExporter.Export(output);
             Debug.Log("Neon Void balance report: "+output);
         }
 
