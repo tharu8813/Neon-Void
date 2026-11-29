@@ -1,0 +1,33 @@
+name: Repository checks (no Unity runtime)
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repository-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repository-checks:
+    name: Repository integrity and Python tests (no Unity runtime)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify package structure
+        run: python3 tools/verify_package.py
+      - name: Verify Unity assets and package metadata
+        run: python3 tools/ci/verify_project_metadata.py
+      - name: Test verification tools
+        run: python3 -m unittest discover -s tools/ci -p 'test_*.py' -v
+      - name: Report verification scope
+        if: always()
+        run: |
+          echo '### Verification scope' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Repository and Python checks only. Unity EditMode, PlayMode, C# compilation and Windows gameplay were not run by this workflow.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Runtime verification remains required: run the separate licensed workflow or collect commit-bound local evidence as described in README.md.' >> "$GITHUB_STEP_SUMMARY"

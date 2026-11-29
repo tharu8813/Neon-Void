@@ -6,12 +6,13 @@
 # A license file is a credential. Never commit it or include it in artifacts.
 # No pull_request_target or automatic self-hosted execution of public PRs.
 
-name: Unity EditMode tests
+name: Unity runtime verification (licensed)
 
+# Explicit execution only: a missing external credential must not make the
+# independent repository checks fail on every push. This workflow still fails
+# closed when requested, including when no license or reports are available.
 on:
-  push:
-    branches: ['**']
-  pull_request:
+  workflow_dispatch::
 
 concurrency:
   group: unity-editmode-${{ github.ref }}
