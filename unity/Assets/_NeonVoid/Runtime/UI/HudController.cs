@@ -199,6 +199,10 @@ namespace NeonVoid.UI
         private Label _promptSubject;
         private Label _promptDetail;
         private ProgressBar _promptBar;
+        private VisualElement _onboardingPanel;
+        private Label _onboardingTitle, _onboardingDetail, _sessionControls;
+        private Button _sessionGuide;
+        public bool OnboardingEnabled { get; private set; } = true;
 
         private VisualElement _areaPanel;
         private Label _areaName;
@@ -425,6 +429,7 @@ namespace NeonVoid.UI
             GatherBoard();
             DrawBoard();
             DrawSessionMenu();
+            DrawOnboarding();
         }
 
         /// <summary>
@@ -932,6 +937,34 @@ namespace NeonVoid.UI
                 save != null ? save.Store?.Layout.SlotId : null, _sessionUnsettledPurifiedRuns);
         }
 
+        public void SetOnboardingEnabled(bool enabled)
+        {
+            OnboardingEnabled = enabled;
+            DrawOnboarding();
+            if (_sessionGuide != null)
+                _sessionGuide.text = enabled ? "진행 안내: 켜짐" : "진행 안내: 꺼짐";
+        }
+
+        private void ToggleOnboarding() => SetOnboardingEnabled(!OnboardingEnabled);
+
+        private void DrawOnboarding()
+        {
+            if (_onboardingPanel == null) return;
+            var flow = CurrentArea()?.Flow ?? hub?.Flow ?? _mission?.Flow;
+            bool covered = SessionMenuOpen || SettingsOpen || SkillScreenOpen || DatabaseOpen ||
+                RewardOpen || ExtractOpen || Death.Shown || Growth.Shown || Prompt.HasSubject ||
+                player == null || !player.IsAlive;
+            var hint = OnboardingHint.From(flow?.Phase, flow?.AreaPhase ?? AreaProgressPhase.None,
+                flow?.PurifiedCount ?? 0, flow?.CanExtract ?? false, OnboardingEnabled, covered,
+                KeyFor("Interact", interactKey));
+            Show(_onboardingPanel, hint.Visible);
+            if (hint.Visible)
+            {
+                SetText(_onboardingTitle, hint.Title);
+                SetText(_onboardingDetail, hint.Detail);
+            }
+        }
+
         private void DrawSessionMenu()
         {
             if (_sessionMenu == null) return;
@@ -957,6 +990,12 @@ namespace NeonVoid.UI
             SetText(_sessionMenu.Q<Label>("sessionClones"), view.Clones);
             SetText(_sessionMenu.Q<Label>("sessionPlugins"), view.Plugins);
             SetText(_sessionMenu.Q<Label>("sessionNotice"), view.Notice);
+            SetText(_sessionControls, $"이동: {OnboardingHint.MoveKeys(bindings?.Table)}\n" +
+                $"마우스 조준 · 자동 공격 · 대시 [{KeyFor("Dash", "Space")}]\n" +
+                $"스킬 [{SkillKey(0)}] / [{SkillKey(1)}] / [{SkillKey(2)}] · 상호작용 [{KeyFor("Interact", interactKey)}]\n" +
+                "DB 보관은 복제 사망에 안전하지만 출전 소지는 소실됩니다. 최종 파기 시 DB도 소실됩니다.");
+            if (_sessionGuide != null)
+                _sessionGuide.text = OnboardingEnabled ? "진행 안내: 켜짐" : "진행 안내: 꺼짐";
             if (_sessionEnter != null)
             {
                 _sessionEnter.text = view.EnterLabel;
@@ -2193,6 +2232,9 @@ namespace NeonVoid.UI
             _sessionSettings = root.Q<Button>("sessionSettings");
             _sessionQuit = root.Q<Button>("sessionQuit");
             _sessionReopen = root.Q<Button>("sessionReopen");
+            _sessionControls = root.Q<Label>("sessionControls");
+            _sessionGuide = root.Q<Button>("sessionGuide");
+            if (_sessionGuide != null) _sessionGuide.clicked += ToggleOnboarding;
             if (_sessionEnter != null) _sessionEnter.clicked += EnterSession;
             if (_sessionSettings != null) _sessionSettings.clicked += OpenSettings;
             if (_sessionQuit != null) _sessionQuit.clicked += Application.Quit;
@@ -2308,6 +2350,9 @@ namespace NeonVoid.UI
             _promptSubject = root.Q<Label>("promptSubject");
             _promptDetail = root.Q<Label>("promptDetail");
             _promptBar = root.Q<ProgressBar>("promptBar");
+            _onboardingPanel = root.Q<VisualElement>("onboardingPanel");
+            _onboardingTitle = root.Q<Label>("onboardingTitle");
+            _onboardingDetail = root.Q<Label>("onboardingDetail");
 
             _areaPanel = root.Q<VisualElement>("areaPanel");
             _areaName = root.Q<Label>("areaName");

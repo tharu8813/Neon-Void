@@ -4,6 +4,7 @@ using NeonVoid.Combat;
 using NeonVoid.Combat.Skills;
 using NeonVoid.Combat.Status;
 using NeonVoid.UI;
+using NeonVoid.Missions;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -78,6 +79,32 @@ namespace NeonVoid.Tests.PlayModeTests
             var found = Root.Q<T>(name);
             Assert.IsNotNull(found, $"the HUD has no {typeof(T).Name} named '{name}'");
             return found;
+        }
+
+        [UnityTest]
+        public IEnumerator OnboardingPanelIsPassiveAndCanBeDisabled()
+        {
+            yield return ArenaWithTheHud();
+            var panel = Element<VisualElement>("onboardingPanel");
+            Assert.AreEqual(PickingMode.Ignore, panel.pickingMode);
+            Assert.AreEqual(PickingMode.Ignore, Element<Label>("onboardingDetail").pickingMode);
+            Assert.IsNotNull(Element<Button>("sessionGuide"));
+            Assert.IsNotNull(Element<Label>("sessionControls"));
+            _hud.SetOnboardingEnabled(false);
+            yield return _arena.Tick(1);
+            Assert.IsTrue(panel.ClassListContains("hidden"));
+            _hud.SetOnboardingEnabled(true);
+            yield return _arena.Tick(1);
+            Assert.IsTrue(_hud.OnboardingEnabled);
+            // The arena may use a test-only flow, so compare against the observed state.
+            var flow = _arena.Mission.Flow;
+            var expected = OnboardingHint.From(flow?.Phase, flow?.AreaPhase ?? AreaProgressPhase.None,
+                flow?.PurifiedCount ?? 0, flow?.CanExtract ?? false, true,
+                _hud.SessionMenuOpen || _hud.SettingsOpen || _hud.SkillScreenOpen ||
+                _hud.DatabaseOpen || _hud.RewardOpen || _hud.ExtractOpen || _hud.Death.Shown ||
+                _hud.Growth.Shown || _hud.Prompt.HasSubject || !_arena.Player.IsAlive, "F");
+            Assert.AreEqual(!expected.Visible, panel.ClassListContains("hidden"));
+            if (expected.Visible) Assert.AreEqual(expected.Title, Element<Label>("onboardingTitle").text);
         }
 
         [UnityTest]

@@ -20,6 +20,10 @@
     </ui:VisualElement>
 
     <ui:VisualElement name="hudMiddle" class="hud__middle" picking-mode="Ignore">
+      <ui:VisualElement name="onboardingPanel" class="onboarding hidden" picking-mode="Ignore">
+        <ui:Label name="onboardingTitle" class="onboarding-title" text="" picking-mode="Ignore" />
+        <ui:Label name="onboardingDetail" class="onboarding-detail" text="" picking-mode="Ignore" />
+      </ui:VisualElement>
       <ui:VisualElement name="promptPanel" class="prompt hidden" picking-mode="Ignore">
         <ui:Label name="promptSubject" class="prompt__subject" text="" />
         <ui:Label name="promptDetail" class="prompt__detail" text="" />
@@ -176,6 +180,9 @@
             <ui:Label name="sessionPlugins" class="session-value" text="" picking-mode="Ignore" />
           </ui:VisualElement>
           <ui:Label name="sessionNotice" class="session-notice" text="" picking-mode="Ignore" />
+          <ui:Label class="onboarding-title" text="조작 및 출전 안내" picking-mode="Ignore" />
+          <ui:Label name="sessionControls" class="session-controls" text="" picking-mode="Ignore" />
+          <ui:Button name="sessionGuide" class="session-secondary guide-toggle" text="진행 안내: 켜짐" />
         </ui:ScrollView>
         <ui:Button name="sessionEnter" class="session-primary" text="허브 입장" />
         <ui:VisualElement class="session-actions">

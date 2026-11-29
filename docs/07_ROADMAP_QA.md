@@ -237,6 +237,10 @@
 
 - clean HEAD의 Unity 프로젝트만 임시 추출, URP/루프 씬 생성, QA 전용 제품 ID와 샌드박스 설정, Windows x64 엄격 빌드, native report/PE/데이터 파일 검증, ZIP/파일별 SHA-256/출처 인벤토리 기록. 원본 프로젝트 설정/저장 및 출시 버전은 변경하지 않는다. Python 합성 테스트 5개 추가. 실제 빌드, 서명, 권리 승인 및 Windows 플레이 미검증. [빌드 절차](WINDOWS_QA_BUILD.md).
 
+## P9 신규 사용자 안내 2차
+
+- 실제 MissionFlow 기반 6단계 안내(허브/메인보드/소목표/보스/정화/철수), 실제 키 바인딩과 메뉴 조작 안내, 출전/DB 손실 경고, 허브 메뉴의 세션 단위 진행 안내 켜기/끄기. 모달·상호작용 프롬프트·사망 화면 우선, 별도 보상·저장/의뢰 변경 없음. EditMode 9 케이스 및 PlayMode 1개 작성, Unity UI/해상도 실측 미확보.
+
 ## 저장/QA 차단 정책
 
 - 자동 `Repository integrity and Python tests (no Unity runtime)`는 라이선스 비의존 구조·데이터·검증기 검사이며, C# 컴파일/Unity 실행 통과의 증거가 아니다. 동일 워크플로를 수동 실행했을 때의 `Unity verification gate`는 라이선스 확인, 검증기 자체 테스트, EditMode와 PlayMode의 실제 통과 증거가 모두 있어야 성공한다. 라이선스 미설정/skip, XML 누락, 0개 통과 또는 결과 불일치는 검증 실패다. 로컬 Unity Hub 환경의 검증은 해당 head SHA 및 두 원본 XML을 별도로 기록한다. Windows 독립 실행 빌드와 수동 QA는 별도 게이트다. 로컬 검증은 `python tools/ci/run_unity_local.py`로 실행하고 생성된 `summary.json`과 원본 XML을 같은 커밋의 증거로 보관한다. 로컬 증거는 hosted 체크를 자동으로 통과시키지 않는다.

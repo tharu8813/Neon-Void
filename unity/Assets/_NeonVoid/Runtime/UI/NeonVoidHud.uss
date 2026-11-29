@@ -1511,3 +1511,14 @@
 .settings-graphics Label { white-space:normal; color:rgb(214,226,242); }
 .settings-graphics Button { min-height:30px; color:rgb(226,236,250); background-color:rgb(28,44,68); }
 .graphics-notice { margin-top:8px; margin-bottom:8px; color:rgb(255,211,122); }
+
+/* P9 non-interactive guide; shares the prompt's layout instead of adding an overlay. */
+.onboarding {
+    max-width: 86%; width: 540px; padding: 8px 14px;
+    background-color: rgba(10,16,28,0.88);
+    border-left-width: 2px; border-left-color: rgb(125,234,255);
+}
+.onboarding-title { color: rgb(125,234,255); font-size: 13px; -unity-font-style: bold; white-space: normal; }
+.onboarding-detail { color: rgb(226,236,250); font-size: 13px; white-space: normal; margin-top: 3px; }
+.session-controls { color: rgb(214,226,242); font-size: 13px; white-space: normal; margin-top: 6px; }
+.guide-toggle { flex-grow: 0; margin-top: 8px; margin-bottom: 8px; }
