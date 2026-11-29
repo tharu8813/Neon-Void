@@ -82,6 +82,28 @@ namespace NeonVoid.Tests
         // --- 구매 전후 값 ------------------------------------------------------------------
 
         [Test]
+        public void LockedSavingIsNotReportedAsInsufficientPoints()
+        {
+            var sheet=Open(canInvest:false);
+            var ad=RowFor(sheet,InvestableStat.AttackDamage);
+            Assert.AreEqual("저장 불가",ad.PurchaseState(sheet.CanInvest));
+            Assert.IsFalse(ad.HasPreview);
+            Assert.AreEqual("미연결",RowFor(sheet,InvestableStat.MoveSpeed).PurchaseState(sheet.CanInvest));
+        }
+
+        [Test]
+        public void ContentKeyTracksAllocationEvenWhenPointTotalsMatch()
+        {
+            var a=Open(allocation:new[]{new VaccineStatInvestment(InvestableStat.AttackDamage,1,1)});
+            var b=Open(allocation:new[]{new VaccineStatInvestment(InvestableStat.AbilityPower,1,1)});
+            Assert.AreEqual(a.UnusedPoints,b.UnusedPoints);
+            Assert.AreEqual(a.PointsSpent,b.PointsSpent);
+            Assert.AreNotEqual(a.ContentKey(),b.ContentKey());
+            Assert.Greater(a.ConnectedCount,0);
+            Assert.Less(a.ConnectedCount,a.Rows.Count);
+        }
+
+        [Test]
         public void AConnectedRowShowsWhatItIsAndWhatOneMorePointWouldMakeIt()
         {
             GrowthSheetRow ad = RowFor(Open(), InvestableStat.AttackDamage);

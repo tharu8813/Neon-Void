@@ -9,7 +9,7 @@ namespace NeonVoid.UI
     {
         internal PluginDatabaseRow(
             string instanceId, string documentKey, string proposalId, string name, string effect,
-            PluginRarity rarity, PluginHolding holding, bool known)
+            PluginRarity rarity, PluginHolding holding, bool known, int level)
         {
             InstanceId = instanceId ?? string.Empty;
             DocumentKey = documentKey ?? string.Empty;
@@ -19,6 +19,7 @@ namespace NeonVoid.UI
             Rarity = rarity;
             Holding = holding;
             IsKnownHere = known;
+            Level = level;
         }
 
         /// <summary>What a move command names. The save's own id for this instance.</summary>
@@ -37,6 +38,13 @@ namespace NeonVoid.UI
         public string Effect { get; }
 
         public PluginRarity Rarity { get; }
+        /// <summary>Saved level, not a speculative in-run merged level.</summary>
+        public int Level { get; }
+        public string LevelLabel => IsKnownHere ? $"Lv.{Level}" : "레벨 확인 불가";
+        public string RiskLabel => Holding == PluginHolding.Archive
+            ? "복제 시 보존 · 최종 파기 시 소실" : "다음 의뢰 사망 시 소실";
+        public string PreviewRisk => Holding == PluginHolding.Archive
+            ? "출전으로 이동하면 사망 시 소실 대상" : "보관으로 이동하면 복제 시 보존";
 
         /// <summary>보관 DB or 출전 소지.</summary>
         public PluginHolding Holding { get; }
@@ -112,6 +120,21 @@ namespace NeonVoid.UI
         /// <summary>Whether the vaccine owns nothing at all yet.</summary>
         public bool IsEmpty => Rows.Count == 0;
 
+        // Counts alone miss swaps, different IDs and changed saved levels.
+        public string ContentKey()
+        {
+            var key=new System.Text.StringBuilder();
+            foreach(var row in Rows)
+                key.Append((int)row.Holding).Append(':').Append(row.InstanceId.Length)
+                    .Append(':').Append(row.InstanceId).Append(';');
+            return key.ToString();
+        }
+
+        public int VisibleCount(PluginHolding? filter)
+        {
+            return filter.HasValue ? CountIn(filter.Value) : Rows.Count;
+        }
+
         private int CountIn(PluginHolding holding)
         {
             IReadOnlyList<PluginDatabaseRow> rows = Rows;
@@ -161,14 +184,14 @@ namespace NeonVoid.UI
                     into.Add(new PluginDatabaseRow(
                         id.Value, id.DocumentKey, string.Empty, "알 수 없는 플러그인",
                         "이 빌드가 이름을 알지 못하는 인스턴스입니다.", PluginRarity.Common, holding,
-                        known: false));
+                        known: false, level: id.Level));
                     continue;
                 }
 
                 PluginCardText text = PluginCardTexts.For(proposalId);
                 into.Add(new PluginDatabaseRow(
                     id.Value, id.DocumentKey, proposalId, text.Name, text.Effect,
-                    RarityOf(proposalId), holding, known: true));
+                    RarityOf(proposalId), holding, known: true, level: id.Level));
             }
         }
 

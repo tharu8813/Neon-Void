@@ -79,7 +79,9 @@ namespace NeonVoid.UI
         public string PreviewReduction { get; }
 
         /// <summary>Whether a 구매 후 value exists to draw beside the current one.</summary>
-        public bool HasPreview => Preview.Length > 0;
+        public bool HasPreview => !string.IsNullOrEmpty(Preview);
+        public string PurchaseState(bool canInvest) => !Connected ? "미연결" :
+            !canInvest ? "저장 불가" : Affordable ? "투자 가능" : $"{Cost}p 부족";
 
         public override string ToString() =>
             $"{Name} x{Steps} · {Current}" + (HasPreview ? $" -> {Preview}" : string.Empty);
@@ -145,6 +147,26 @@ namespace NeonVoid.UI
 
         /// <summary>이미 투자한 포인트, which 무료 재분배 returns in full.</summary>
         public int PointsSpent { get; }
+        public int ConnectedCount
+        {
+            get
+            {
+                int count=0;
+                foreach(var row in Rows) if(row.Connected) count++;
+                return count;
+            }
+        }
+
+        public string ContentKey()
+        {
+            var key=new System.Text.StringBuilder();
+            foreach(var row in Rows)
+                key.Append((int)row.Stat).Append('|').Append(row.Steps).Append('|')
+                    .Append(row.Current).Append('|').Append(row.Preview).Append('|')
+                    .Append(row.CurrentReduction).Append('|').Append(row.PreviewReduction)
+                    .Append('|').Append(row.Affordable).Append(';');
+            return key.ToString();
+        }
 
         /// <summary>What the last refused purchase said. Empty after one that succeeded.</summary>
         public string Refusal { get; }

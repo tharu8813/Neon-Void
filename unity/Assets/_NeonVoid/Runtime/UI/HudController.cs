@@ -149,6 +149,7 @@ namespace NeonVoid.UI
         private Button _databaseClose;
         private string _databaseSignature = string.Empty;
         private bool _databaseOpen;
+        private PluginHolding? _databaseFilter;
 
         private VisualElement _settingsVolumes;
         private readonly SliderInt[] _volumeSliders = new SliderInt[4];
@@ -1108,6 +1109,7 @@ namespace NeonVoid.UI
         public void OpenDatabaseScreen()
         {
             _databaseOpen = true;
+            _databaseFilter = null;
             _databaseSignature = string.Empty;
         }
 
@@ -1130,13 +1132,13 @@ namespace NeonVoid.UI
                 return;
 
             PluginDatabaseSheet sheet = database.Sheet;
-            SetText(_databaseCounts, $"보관 {sheet.ArchiveCount} · 출전 {sheet.LoadoutCount}");
+            SetText(_databaseCounts, $"보관 {sheet.ArchiveCount} · 출전 {sheet.LoadoutCount} · 개수 제한 없음");
 
             string note = database.LastRefusal.Length > 0 ? database.LastRefusal : sheet.Unavailable;
             Show(_databaseNote, note.Length > 0);
             SetText(_databaseNote, note);
 
-            string signature = $"{sheet.ArchiveCount}|{sheet.LoadoutCount}|{note}|{sheet.CanMove}";
+            string signature = $"{sheet.ContentKey()}|{note}|{sheet.CanMove}|{_databaseFilter}";
             if (signature == _databaseSignature)
                 return;
 
@@ -1155,14 +1157,31 @@ namespace NeonVoid.UI
                 return;
 
             _databaseSlots.Clear();
+            var filters = new VisualElement();
+            filters.AddToClassList("database-filters");
+            AddDatabaseFilter(filters, null, $"전체 {sheet.Rows.Count}");
+            AddDatabaseFilter(filters, PluginHolding.Archive, $"보관 {sheet.ArchiveCount}");
+            AddDatabaseFilter(filters, PluginHolding.Loadout, $"출전 {sheet.LoadoutCount}");
+            _databaseSlots.Add(filters);
 
             IReadOnlyList<PluginDatabaseRow> rows = sheet.Rows;
-            if (rows.Count == 0)
+            if (sheet.VisibleCount(_databaseFilter) == 0)
+            {
+                _databaseSlots.Add(Line("database-risk", "표시할 플러그인이 없습니다."));
                 return;
+            }
+            PluginHolding? previous = null;
 
             for (int i = 0; i < rows.Count; ++i)
             {
                 PluginDatabaseRow row = rows[i];
+                if (_databaseFilter.HasValue && row.Holding != _databaseFilter.Value)
+                    continue;
+                if (previous != row.Holding)
+                {
+                    _databaseSlots.Add(Line("database-section", PluginDatabaseSheet.LabelOf(row.Holding)));
+                    previous = row.Holding;
+                }
 
                 var panel = new VisualElement();
                 panel.AddToClassList("learn-slot");
@@ -1180,7 +1199,7 @@ namespace NeonVoid.UI
                     row.IsKnownHere
                         ? $"{PluginCardTexts.LabelOf(row.Rarity)} · {PluginDatabaseSheet.LabelOf(row.Holding)}"
                         : PluginDatabaseSheet.LabelOf(row.Holding)));
-                titles.Add(Line("learn-slot__name", row.Name));
+                titles.Add(Line("learn-slot__name", row.Name + " · " + row.LevelLabel));
                 head.Add(titles);
 
                 var move = new Button(() => MovePlugin(row))
@@ -1194,8 +1213,27 @@ namespace NeonVoid.UI
 
                 panel.Add(head);
                 panel.Add(Line("learn-slot__effect", row.Effect));
+                var risk = Line("database-risk", row.RiskLabel);
+                risk.EnableInClassList("database-risk--exposed", row.Holding == PluginHolding.Loadout);
+                panel.Add(risk);
+                panel.Add(Line("database-destination", row.PreviewRisk));
+                if (!row.IsKnownHere)
+                    panel.Add(Line("database-destination", "인스턴스: " + row.InstanceId));
                 _databaseSlots.Add(panel);
             }
+        }
+
+        private void AddDatabaseFilter(VisualElement parent, PluginHolding? holding, string label)
+        {
+            var button = new Button(() =>
+            {
+                _databaseFilter = holding;
+                _databaseSignature = string.Empty;
+                DrawDatabase();
+            }) { text = label };
+            button.AddToClassList("database-filter");
+            button.EnableInClassList("database-filter--selected", _databaseFilter == holding);
+            parent.Add(button);
         }
 
         private void MovePlugin(PluginDatabaseRow row)
@@ -1203,7 +1241,7 @@ namespace NeonVoid.UI
             if (database == null)
                 return;
 
-            database.TryMove(row);
+            Sound(database.TryMove(row) ? AudioCue.UiConfirm : AudioCue.UiRefuse);
 
             // Redrawn either way: a refusal is as much a change to what the screen says as a
             // move is, and the signature would otherwise hold the old list.
@@ -1719,7 +1757,14 @@ namespace NeonVoid.UI
                 return;
             }
 
-            SetText(_growthPoints, $"보유 포인트 {sheet.UnusedPoints}p · 투자 {sheet.PointsSpent}p");
+            SetText(_growthPoints, $"미사용 {sheet.UnusedPoints}p · 투자 {sheet.PointsSpent}p · 연결 {sheet.ConnectedCount}/{sheet.Rows.Count}");
+            var vaccine = save != null && save.Store != null ? save.Store.Snapshot.vaccine : null;
+            SetText(_growthPanel.Q<Label>("growthIdentity"), vaccine == null
+                ? "백신 저장 정보 없음"
+                : $"영구 백신 Lv.{vaccine.permanentLevel} · 누적 {vaccine.permanentXp} XP · 복제 {vaccine.copiesRemaining}회");
+            SetText(_growthPanel.Q<Label>("growthRisk"), vaccine == null
+                ? "저장 확인 후 투자 가능"
+                : "복제 시 영구 성장 보존 · 최종 파기 시 초기화");
 
             Show(_growthUnavailable, sheet.Unavailable.Length > 0);
             SetText(_growthUnavailable, sheet.Unavailable);
@@ -1736,7 +1781,7 @@ namespace NeonVoid.UI
             // The table is twenty-two rows and changes only when a purchase lands. Rebuilding
             // it sixty times a second would be work for nothing.
             string signature =
-                $"{sheet.UnusedPoints}|{sheet.PointsSpent}|{sheet.CanInvest}|{sheet.Refusal}";
+                $"{sheet.UnusedPoints}|{sheet.PointsSpent}|{sheet.CanInvest}|{sheet.Refusal}|{sheet.ContentKey()}";
             if (signature == _growthSignature)
                 return;
 
@@ -1751,9 +1796,13 @@ namespace NeonVoid.UI
 
             _growthRows.Clear();
 
-            for (int i = 0; i < sheet.Rows.Count; ++i)
+            for (int pass = 0; pass < 2; pass++)
             {
+                _growthRows.Add(Line("growth-section", pass == 0 ? "투자 가능 능력치" : "아직 연결되지 않은 능력치"));
+                for (int i = 0; i < sheet.Rows.Count; ++i)
+                {
                 GrowthSheetRow row = sheet.Rows[i];
+                if (row.Connected != (pass == 0)) continue;
 
                 var line = new VisualElement();
                 line.AddToClassList("growth-row");
@@ -1787,6 +1836,7 @@ namespace NeonVoid.UI
                 {
                     InvestableStat stat = row.Stat;
                     var buy = new Button(() => Buy(stat)) { text = $"+1 · {row.Cost}p" };
+                    left.Add(Line("growth-row__remaining", $"투자 후 잔여 {sheet.UnusedPoints - row.Cost}p"));
                     buy.AddToClassList("growth-row__buy");
                     line.Add(buy);
                 }
@@ -1795,13 +1845,14 @@ namespace NeonVoid.UI
                     // Said, not hidden. A row the player cannot buy and is given no reason for
                     // reads as a broken button. The unconnected rows said their reason under
                     // the name already, so here they only need the word.
-                    var state = new Label(row.Connected ? $"{row.Cost}p 부족" : "미연결");
+                    var state = new Label(row.PurchaseState(sheet.CanInvest));
                     state.AddToClassList("growth-row__why");
                     state.pickingMode = PickingMode.Ignore;
                     line.Add(state);
                 }
 
                 _growthRows.Add(line);
+                }
             }
         }
 
@@ -1815,7 +1866,7 @@ namespace NeonVoid.UI
             values.AddToClassList("growth-row__values");
             values.pickingMode = PickingMode.Ignore;
 
-            var current = new Label(row.Current);
+            var current = new Label("현재 " + row.Current);
             current.AddToClassList("growth-row__current");
             values.Add(current);
 
@@ -1825,7 +1876,7 @@ namespace NeonVoid.UI
                 arrow.AddToClassList("growth-row__arrow");
                 values.Add(arrow);
 
-                var preview = new Label(row.Preview);
+                var preview = new Label("예상 " + row.Preview);
                 preview.AddToClassList("growth-row__preview");
                 values.Add(preview);
             }

@@ -92,6 +92,8 @@
 
     <ui:VisualElement name="growthPanel" class="growth hidden">
       <ui:Label name="growthTitle" class="growth__title" text="백신 성장 터미널" picking-mode="Ignore" />
+      <ui:Label name="growthIdentity" class="growth-identity" text="" picking-mode="Ignore" />
+      <ui:Label name="growthRisk" class="database-risk" text="" picking-mode="Ignore" />
       <ui:Label name="growthPoints" class="growth__points" text="" picking-mode="Ignore" />
       <ui:Label name="growthUnavailable" class="growth__unavailable hidden" text="" picking-mode="Ignore" />
       <ui:Button name="growthRedistribute" class="growth__redistribute" text="무료 재분배" />
@@ -145,9 +147,10 @@
     </ui:VisualElement>
 
     <ui:VisualElement name="databaseScreen" class="reward hidden">
-      <ui:VisualElement name="databaseCard" class="reward__card">
+      <ui:VisualElement name="databaseCard" class="reward__card database-card">
         <ui:Label name="databaseTitle" class="reward__title" text="플러그인 데이터베이스" picking-mode="Ignore" />
         <ui:Label name="databaseSubtitle" class="reward__subtitle" text="" picking-mode="Ignore" />
+        <ui:Label class="database-risk" text="보관: 복제 시 보존 / 출전: 사망 시 소실 / 최종 파기: 전체 소실" picking-mode="Ignore" />
         <ui:ScrollView name="databaseScroll" class="reward__slots learn__slots">
           <ui:VisualElement name="databaseSlots" class="learn__slots" />
         </ui:ScrollView>

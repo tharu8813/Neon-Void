@@ -66,6 +66,25 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void SavedLevelsAndOwnershipRiskAreDistinct()
+        {
+            string id=PluginInstanceId.Mint(PluginDocumentKeys.KeyFor("R02"),"a",3).Value;
+            var before=PluginDatabaseSheet.Build(Owning(new[]{id},null),true,"");
+            var after=PluginDatabaseSheet.Build(Owning(null,new[]{id}),true,"");
+            Assert.AreEqual(3,before.Rows[0].Level);
+            Assert.AreEqual("Lv.3",after.Rows[0].LevelLabel);
+            StringAssert.Contains("복제 시 보존",before.Rows[0].RiskLabel);
+            StringAssert.Contains("사망 시 소실",after.Rows[0].RiskLabel);
+            Assert.AreEqual(1,before.VisibleCount(null));
+            Assert.AreEqual(0,before.VisibleCount(PluginHolding.Loadout));
+            Assert.AreEqual(1,after.VisibleCount(PluginHolding.Loadout));
+            Assert.AreNotEqual(before.ContentKey(),after.ContentKey());
+            var other=PluginDatabaseSheet.Build(Owning(new[]{Instance("G02","b")},null),true,"");
+            Assert.AreEqual(before.ArchiveCount,other.ArchiveCount);
+            Assert.AreNotEqual(before.ContentKey(),other.ContentKey());
+        }
+
+        [Test]
         public void ARowKnowsWhereItWouldGo()
         {
             // [확정] docs/04 3.4: it is a move, so every row has exactly one destination and the
