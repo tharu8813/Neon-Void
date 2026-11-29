@@ -1047,6 +1047,7 @@ namespace NeonVoid.UI
             RewardResult result = rewards.Session.Pick(slot);
             Sound(result.Ok ? AudioCue.UiConfirm : AudioCue.UiRefuse);
             _rewardSignature = string.Empty;
+            DrawReward();
             return result;
         }
 
@@ -1059,6 +1060,7 @@ namespace NeonVoid.UI
             RewardResult result = rewards.Session.Reroll(slot);
             Sound(result.Ok ? AudioCue.UiClick : AudioCue.UiRefuse);
             _rewardSignature = string.Empty;
+            DrawReward();
             return result;
         }
 
@@ -1367,16 +1369,20 @@ namespace NeonVoid.UI
             RewardSession session = rewards.Session;
             RewardScreen screen = session.Screen;
 
-            SetText(_rewardRerolls, $"리롤 {session.RerollsLeft}회 남음");
+            SetText(_rewardRerolls, $"의뢰 공용 리롤 {session.RerollsLeft} / {NeonVoid.Core.DesignConstants.InitialRewardRerolls}");
             Show(_rewardRefusal, session.LastRefusal.Length > 0);
             SetText(_rewardRefusal, session.LastRefusal);
 
-            string signature = $"{screen}|{session.RerollsLeft}|{session.LastRefusal}";
+            PluginLoadout held = session.Loadout;
+            string signature = $"{screen}|{session.RerollsLeft}|{session.LastRefusal}|{held?.OwnedCount ?? -1}";
+            foreach (RewardCard card in screen.Cards)
+                if (!card.IsEmpty)
+                    signature += $"|{held?.LevelOf(card.Definition.ProposalId) ?? 0}:{held?.IsSuppressed(card.Definition.ProposalId) ?? false}";
             if (signature == _rewardSignature)
                 return;
 
             _rewardSignature = signature;
-            SetText(_rewardSubtitle, $"{screen.Offered}장 중 하나를 선택하세요");
+            SetText(_rewardSubtitle, $"구역 정화 보상 · {screen.Offered}장 중 1장 선택 · 의뢰 소지 {held?.OwnedCount ?? 0}개");
             RebuildRewardSlots(session, screen);
         }
 
@@ -1403,6 +1409,10 @@ namespace NeonVoid.UI
                     panel.Add(Line("reward-slot__grade", "—"));
                     panel.Add(Line("reward-slot__name", "남은 후보 없음"));
                     panel.Add(Line("reward-slot__effect", "이 등급과 그 아래에 줄 수 있는 플러그인이 없습니다."));
+                    var rerollEmpty = new Button(() => RerollReward(slot)) { name = $"rewardReroll{slot}", text = "이 카드 리롤" };
+                    rerollEmpty.AddToClassList("reward-slot__reroll");
+                    rerollEmpty.SetEnabled(session.RerollsLeft > 0);
+                    panel.Add(rerollEmpty);
                     _rewardSlots.Add(panel);
                     continue;
                 }
@@ -1410,38 +1420,38 @@ namespace NeonVoid.UI
                 PluginRarity grade = card.Definition.Rarity;
                 if (grade == PluginRarity.Rare)
                     panel.AddToClassList("reward-slot--rare");
-                else if (grade >= PluginRarity.Legendary)
+                else if (grade == PluginRarity.Legendary)
                     panel.AddToClassList("reward-slot--legendary");
 
                 PluginCardText text = PluginCardTexts.For(card.Definition.ProposalId);
-                panel.Add(Line("reward-slot__grade", PluginCardTexts.LabelOf(grade)));
-
-                // [확정] docs/03 3절 6항 leaves a card the player owns in the pool until it is
-                // at its ceiling, so an offered card may be a level-up. Saying which is the
-                // difference between "I already have this" and "this makes mine stronger".
-                PluginLoadout held = session.Loadout;
-                int level = held != null ? held.LevelOf(card.Definition.ProposalId) : 0;
-                panel.Add(Line(
-                    "reward-slot__name",
-                    level > 0 ? $"{text.Name} → Lv.{level + 1}" : text.Name));
-
+                RewardCardPreview preview = RewardCardPreview.For(card, session.Loadout);
+                string emblem = grade == PluginRarity.Legendary ? "◆◆◆" : grade == PluginRarity.Rare ? "◆◆" : "◆";
+                panel.Add(Line("reward-slot__grade", emblem + "  " + PluginCardTexts.LabelOf(grade)));
+                panel.Add(Line("reward-slot__name", text.Name));
+                panel.Add(Line("reward-slot__level", preview.LevelText));
+                panel.Add(Line("reward-slot__ownership", preview.Suppressed
+                    ? "출전 소지 · 감염 비활성 (강화 후에도 비활성)" : "의뢰 소지 · 영구 보관 아님"));
                 if (card.FellBack)
-                {
-                    panel.Add(Line(
-                        "reward-slot__fallback",
-                        $"{PluginCardTexts.LabelOf(card.RolledGrade)} 후보가 없어 대체되었습니다"));
-                }
+                    panel.Add(Line("reward-slot__fallback",
+                        $"{PluginCardTexts.LabelOf(card.RolledGrade)} 후보 부족 · 하위 등급 대체"));
 
-                panel.Add(Line("reward-slot__effect", text.Effect));
+                panel.Add(Line("reward-slot__effect", "기본 효과: " + text.Effect));
+                var values = new VisualElement();
+                values.AddToClassList("reward-slot__values");
+                values.Add(Line("reward-slot__values-heading", preview.Owned ? "현재 → 강화 후 (미리보기)" : "획득 시 수치 (미리보기)"));
+                foreach (string row in preview.Lines())
+                    values.Add(Line("reward-slot__value", row));
+                panel.Add(values);
 
                 var buttons = new VisualElement();
                 buttons.AddToClassList("reward-slot__buttons");
 
-                var take = new Button(() => TakeReward(slot)) { text = "받기" };
+                var take = new Button(() => TakeReward(slot)) { name = $"rewardTake{slot}", text = preview.Owned ? "강화" : "획득" };
                 take.AddToClassList("reward-slot__take");
+                take.SetEnabled(session.Loadout != null && !preview.AtCap);
                 buttons.Add(take);
 
-                var reroll = new Button(() => RerollReward(slot)) { text = "리롤" };
+                var reroll = new Button(() => RerollReward(slot)) { name = $"rewardReroll{slot}", text = "이 카드 리롤" };
                 reroll.AddToClassList("reward-slot__reroll");
                 reroll.SetEnabled(session.RerollsLeft > 0);
                 buttons.Add(reroll);

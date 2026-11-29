@@ -103,14 +103,74 @@ namespace NeonVoid.Tests
             var session = new RewardSession(RewardRoller.Approved(), loadout);
             RewardScreen screen = session.Open(Run, Normal(), Seed);
 
-            // Carry the first card already, so granting it again is refused as a duplicate.
-            loadout.TryGrant(screen.Cards[0].Definition, out _);
+            // Maxed after dealing: a stale offer must refuse without mutating or closing.
+            var card = screen.Cards[0].Definition;
+            loadout.TryGrant(card, out _);
+            for (int i = 1; i < PluginLevels.MaxLevelFor(card.ProposalId); i++)
+                loadout.TryGrant(card, out _);
 
             RewardResult result = session.Pick(0);
 
             Assert.AreEqual(RewardVerdict.LoadoutRefused, result.Verdict);
             Assert.IsTrue(session.IsOpen, "a refused grant threw the screen away");
             Assert.IsNotEmpty(session.LastRefusal);
+        }
+
+        [Test]
+        public void TakingAnUpgradeClosesScreenExactlyOnce()
+        {
+            RewardSession session=Session(out PluginLoadout loadout);
+            RewardScreen screen=session.Open(Run,Normal(),Seed);
+            var card=screen.Cards[0].Definition;
+            loadout.TryGrant(card,out _);
+            int before=loadout.LevelOf(card.ProposalId);
+            Assert.IsTrue(session.Pick(0).Ok);
+            Assert.IsFalse(session.IsOpen);
+            Assert.AreEqual(before+1,loadout.LevelOf(card.ProposalId));
+            Assert.AreEqual(RewardVerdict.NoScreenOpen,session.Pick(0).Verdict);
+            Assert.AreEqual(before+1,loadout.LevelOf(card.ProposalId));
+        }
+
+        [Test]
+        public void RandomPatchRewardRollsOnceAndPreviewUsesCarriedStats()
+        {
+            var card=PluginCatalog.RandomPatch();
+            var roller=new RewardRoller(new[]{card},RewardRollTable.Approved());
+            var loadout=new PluginLoadout();
+            var session=new RewardSession(roller,loadout);
+            var offered=session.Open(Run,Normal(),Seed).Cards[0];
+            var preview=RewardCardPreview.For(offered,loadout);
+            Assert.IsFalse(preview.Owned);
+            Assert.AreEqual(3,preview.Next.Passive.RandomStatCount);
+            Assert.IsTrue(session.Pick(0).Ok);
+            var owned=loadout.At(0);
+            Assert.AreEqual(0,owned.Passive.RandomStatCount);
+            Assert.AreEqual(3,owned.Passive.StatModifiers.Length);
+            var next=session.Open(Run,Normal(),Seed).Cards[0];
+            var upgrade=RewardCardPreview.For(next,loadout);
+            Assert.IsTrue(upgrade.Owned);
+            Assert.AreEqual(2,upgrade.Next.Level);
+            for(int i=0;i<3;i++)
+            {
+                Assert.AreEqual(owned.Passive.StatModifiers[i].Stat,upgrade.Next.Passive.StatModifiers[i].Stat);
+                Assert.AreEqual(owned.Passive.StatModifiers[i].FractionOfBase*1.5f,
+                    upgrade.Next.Passive.StatModifiers[i].FractionOfBase,0.0001f);
+            }
+            Assert.AreEqual(1,loadout.LevelOf(card.ProposalId),"preview mutated the loadout");
+            Assert.IsTrue(session.Pick(0).Ok);
+            Assert.AreEqual(2,loadout.LevelOf(card.ProposalId));
+        }
+
+        [Test]
+        public void SuppressedMaxedCardDoesNotReturnToRewardPool()
+        {
+            var card=PluginCatalog.Lightweight();
+            var loadout=new PluginLoadout();
+            for(int i=0;i<PluginLevels.MaxLevelFor(card.ProposalId);i++)
+                loadout.TryGrant(card,out _);
+            Assert.IsTrue(loadout.Suppress(card.ProposalId));
+            var session=new RewardSession(new RewardRoller(new[]{card},RewardRollTable.Approved()),loadout);
+            Assert.AreEqual(0,session.Open(Run,Normal(),Seed).Offered);
         }
 
         [Test]

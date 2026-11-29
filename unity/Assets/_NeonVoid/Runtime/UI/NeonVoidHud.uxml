@@ -116,10 +116,12 @@
     </ui:VisualElement>
 
     <ui:VisualElement name="rewardScreen" class="reward hidden">
-      <ui:VisualElement name="rewardCard" class="reward__card">
+      <ui:VisualElement name="rewardCard" class="reward__card reward__card--selection">
         <ui:Label name="rewardTitle" class="reward__title" text="보상 플러그인" picking-mode="Ignore" />
         <ui:Label name="rewardSubtitle" class="reward__subtitle" text="" picking-mode="Ignore" />
-        <ui:VisualElement name="rewardSlots" class="reward__slots" />
+        <ui:ScrollView name="rewardScroll" class="reward-selection-scroll">
+          <ui:VisualElement name="rewardSlots" class="reward__slots" />
+        </ui:ScrollView>
         <ui:Label name="rewardRefusal" class="reward__refusal hidden" text="" picking-mode="Ignore" />
         <ui:VisualElement name="rewardFooter" class="reward__footer">
           <ui:Label name="rewardRerolls" class="reward__rerolls" text="" picking-mode="Ignore" />
