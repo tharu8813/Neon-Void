@@ -364,18 +364,14 @@ namespace NeonVoid.Missions
             var built = new AreaHazard[AreaHazards.ActiveHazardCount(shape, cells.Count)];
             for (int i = 0; i < built.Length; ++i)
             {
-                var marker = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                var marker = new GameObject();
                 marker.name = $"Hazard {AreaHazards.NameOf(shape.Kind)} {i}";
                 marker.transform.SetParent(parent, worldPositionStays: true);
                 marker.transform.position = stations[i];
 
-                // The telegraph has to be readable 이펙트 품질 최저에서도, so the hazard is a
-                // flat disc on the floor at its own reach - the shape IS the warning, rather
-                // than a particle system drawn over one.
-                marker.transform.localScale =
-                    new Vector3(shape.RadiusUnits * 2f, 0.02f, shape.RadiusUnits * 2f);
-                UnityEngine.Object.Destroy(marker.GetComponent<Collider>());
-
+                // Essential phase-driven floor overlay, not a collider or optional particle.
+                // A unit-scale root also keeps the visual and simulation coordinates identical.
+                marker.AddComponent<AreaHazardVisual>();
                 var hazard = marker.AddComponent<AreaHazard>();
 
                 // Seeded per hazard from the area's own seed, so the same map plays the same

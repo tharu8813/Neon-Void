@@ -567,6 +567,57 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator HazardOverlayFollowsSimulationPhaseAndRadius()
+        {
+            _arena = PrototypeArena.Build();
+            yield return _arena.Tick(1);
+
+            var marker = new GameObject("Hazard phase overlay test");
+            marker.transform.SetParent(_arena.PlayerObject.transform, false);
+            marker.AddComponent<AreaHazardVisual>();
+            var hazard = marker.AddComponent<AreaHazard>();
+            var shape = new AreaHazardShape(AreaHazardKind.LaserField,
+                AreaHazardShape.MinTelegraphTicks, 3, 0, 2.4f, 1f, false);
+            hazard.Configure(shape, new[] { new Vector3(5000f, 0f, 5000f) }, 0, 1u);
+
+            var renderer = marker.GetComponent<MeshRenderer>();
+            Assert.IsNotNull(renderer.sharedMaterial, "essential overlay shader was not loaded");
+            Assert.AreEqual("NeonVoid/HazardFloor", renderer.sharedMaterial.shader.name);
+            Assert.IsFalse(renderer.enabled, "resting hazard must not show an attack");
+            Assert.IsEmpty(marker.GetComponentsInChildren<Collider>());
+            Assert.AreEqual(shape.RadiusUnits * 2f,
+                marker.GetComponent<MeshFilter>().sharedMesh.bounds.size.x, 0.001f);
+            Assert.AreEqual(shape.RadiusUnits * 2f,
+                marker.GetComponent<MeshFilter>().sharedMesh.bounds.size.z, 0.001f);
+
+            var tick = (NeonVoid.Core.ISimulationTickReceiver)hazard;
+            tick.OnSimulationTick(0);
+            Assert.AreEqual(AreaHazardPhase.Telegraphing, hazard.Phase);
+            Assert.IsTrue(renderer.enabled);
+            Assert.AreEqual(1f, renderer.sharedMaterial.GetFloat("_HazardPhase"));
+            Assert.AreEqual(0f, renderer.sharedMaterial.GetFloat("_HazardProgress"));
+
+            for (int i = 1; i < shape.TelegraphTicks; i++)
+                tick.OnSimulationTick(i);
+            Assert.AreEqual(AreaHazardPhase.Telegraphing, hazard.Phase);
+            Assert.Greater(renderer.sharedMaterial.GetFloat("_HazardProgress"), 0.9f);
+            Assert.AreEqual(0, hazard.HitsDealt);
+            tick.OnSimulationTick(shape.TelegraphTicks);
+            Assert.AreEqual(AreaHazardPhase.Active, hazard.Phase);
+            Assert.AreEqual(2f, renderer.sharedMaterial.GetFloat("_HazardPhase"));
+            Assert.IsTrue(renderer.enabled);
+
+            hazard.enabled = false;
+            Assert.IsFalse(renderer.enabled, "disabled simulation must not show danger");
+            hazard.enabled = true;
+            Assert.IsTrue(renderer.enabled, "re-enabled simulation must restore the marker");
+            for (int i = 1; i <= shape.ActiveTicks; i++)
+                tick.OnSimulationTick(shape.TelegraphTicks + i);
+            Assert.AreEqual(AreaHazardPhase.Resting, hazard.Phase);
+            Assert.IsFalse(renderer.enabled);
+        }
+
+        [UnityTest]
         public IEnumerator RamHazardsMoveWithoutStackingAcrossSeveralCycles()
         {
             _arena = PrototypeArena.Build();
@@ -576,6 +627,12 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return _arena.Tick(1);
             var hazards = _area.Root.GetComponentsInChildren<AreaHazard>();
             Assert.Greater(hazards.Length, 0);
+            foreach (var hazard in hazards)
+            {
+                Assert.IsNotNull(hazard.GetComponent<AreaHazardVisual>());
+                Assert.IsNotNull(hazard.GetComponent<MeshRenderer>().sharedMaterial);
+                Assert.IsEmpty(hazard.GetComponentsInChildren<Collider>());
+            }
             Assert.AreEqual(AreaHazards.ActiveHazardCount(AreaHazards.For(HardwareId.Ram),
                 _area.Layout.Hazards.Count), hazards.Length);
 

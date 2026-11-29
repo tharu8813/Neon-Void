@@ -26,8 +26,8 @@ namespace NeonVoid.Missions
     /// 먼저 나타나고 실제 레이저 판정은 늦게 발생. 비디오 이펙트만 반짝이고 판정 없는 것 금지</i>,
     /// and the same section's 합격 line asks that the danger read <i>이펙트 품질 최저에서도</i>.
     /// So the telegraph is counted in ticks by this component and the visual is drawn from the
-    /// phase - turning every effect off would make the hazard invisible, never harmless, and
-    /// never early.
+    /// phase. The essential floor marker is independent of optional effects; presentation never
+    /// changes damage timing.
     /// </para>
     /// <para>
     /// <b>It damages on the tick, not on a trigger.</b> A trigger would fire at the physics
@@ -51,6 +51,7 @@ namespace NeonVoid.Missions
         private readonly HashSet<int> _hitActors = new HashSet<int>();
         private int _ticksInPhase;
         private bool _configured;
+        private AreaHazardVisual _visual;
 
         int ISimulationTickReceiver.TickOrder => SimulationRunner.Order.Effects + 3;
 
@@ -110,6 +111,12 @@ namespace NeonVoid.Missions
             Phase = AreaHazardPhase.Resting;
             _ticksInPhase = shape.RestTicks > 0 ? (int)(_rng.NextUInt() % (uint)shape.RestTicks) : 0;
             _configured = true;
+            _visual = GetComponent<AreaHazardVisual>();
+            if (_visual != null)
+            {
+                _visual.Configure(shape.RadiusUnits);
+                RefreshVisual();
+            }
         }
 
         private void OnEnable()
@@ -117,12 +124,15 @@ namespace NeonVoid.Missions
             _runner = _runner != null ? _runner : FindFirstObjectByType<SimulationRunner>();
             if (_runner != null)
                 _runner.Register(this);
+            RefreshVisual();
         }
 
         private void OnDisable()
         {
             if (_runner != null)
                 _runner.Unregister(this);
+            if (_visual != null)
+                _visual.Sync(AreaHazardPhase.Resting, 0f);
         }
 
         void ISimulationTickReceiver.OnSimulationTick(long tickIndex)
@@ -134,7 +144,10 @@ namespace NeonVoid.Missions
                 Burn();
 
             if (++_ticksInPhase < LengthOf(Phase))
+            {
+                RefreshVisual();
                 return;
+            }
 
             _ticksInPhase = 0;
             Phase = NextAfter(Phase);
@@ -143,6 +156,15 @@ namespace NeonVoid.Missions
             // after drawing its line would be a telegraph that lied.
             if (Phase == AreaHazardPhase.Telegraphing && _shape.MovesBetweenCycles)
                 MoveToAnotherStation();
+
+            RefreshVisual();
+        }
+
+        private void RefreshVisual()
+        {
+            if (_visual != null)
+                _visual.Sync(_configured && !_shape.IsNone && isActiveAndEnabled
+                    ? Phase : AreaHazardPhase.Resting, PhaseProgress);
         }
 
         private static AreaHazardPhase NextAfter(AreaHazardPhase phase)
