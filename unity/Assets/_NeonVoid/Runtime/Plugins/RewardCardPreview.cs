@@ -43,11 +43,12 @@ namespace NeonVoid.Plugins
         public List<string> Lines()
         {
             var rows=new List<string>();
+            bool compare=Owned;
             void Value(string label,float a,float b,bool percent=false)
             {
                 if(a==0f && b==0f) return;
                 string Format(float x) => (percent?x*100f:x).ToString("0.##",CultureInfo.InvariantCulture)+(percent?"%":"");
-                rows.Add(label+"  "+(Owned?Format(a)+" → ":"")+Format(b));
+                rows.Add(label+"  "+(compare?Format(a)+" → ":"")+Format(b));
             }
             Value("기본 이동속도 가산",Current.Passive.MoveSpeedFraction,Next.Passive.MoveSpeedFraction,true);
             Value("기본 공격속도 가산",Current.Passive.AttackSpeedFraction,Next.Passive.AttackSpeedFraction,true);
