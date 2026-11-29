@@ -1,4 +1,6 @@
 using System.Collections;
+using System.Collections.Generic;
+using NeonVoid.Combat.Status;
 using NeonVoid.Combat;
 using NeonVoid.Combat.Projectiles;
 using NeonVoid.Combat.Stats;
@@ -134,6 +136,104 @@ namespace NeonVoid.Tests.PlayModeTests
 
             Assert.AreEqual(1, _arena.Attacker.ExtraShotsPerVolley);
             yield return null;
+        }
+
+        // --- exact tick cadence -----------------------------------------------------------
+
+        [UnityTest]
+        public IEnumerator BasicVolleyUsesExactlyTheConfiguredInterval()
+        {
+            _arena = PrototypeArena.Build();
+            yield return WithAnEmptyLoadout();
+            var ticks = new List<long>();
+            _arena.Attacker.ShotFired += _ => ticks.Add(_arena.Runner.TickIndex);
+            int interval = _arena.Attacker.IntervalTicks;
+            _arena.Attacker.enabled = true;
+            yield return _arena.Tick(1 + 2 * interval);
+            Assert.AreEqual(3, ticks.Count);
+            Assert.AreEqual(interval, ticks[1] - ticks[0]);
+            Assert.AreEqual(interval, ticks[2] - ticks[1]);
+        }
+
+        [UnityTest]
+        public IEnumerator CappedVolleyStillUsesExactlyTheCappedInterval()
+        {
+            _arena = PrototypeArena.Build();
+            yield return WithAnEmptyLoadout();
+            _arena.Attacker.SetPassiveShotShape(100f, 0f, 0f);
+            var ticks = new List<long>();
+            _arena.Attacker.ShotFired += _ => ticks.Add(_arena.Runner.TickIndex);
+            int interval = AttackRateMath.IntervalTicks(StatCaps.Draft().MaxAttacksPerSecond);
+            Assert.AreEqual(interval, _arena.Attacker.IntervalTicks);
+            _arena.Attacker.enabled = true;
+            yield return _arena.Tick(1 + 3 * interval);
+            Assert.AreEqual(4, ticks.Count);
+            for (int i = 1; i < ticks.Count; i++)
+                Assert.AreEqual(interval, ticks[i] - ticks[i - 1]);
+        }
+
+        [UnityTest]
+        public IEnumerator StunPausesTheExistingVolleyCountdown()
+        {
+            _arena = PrototypeArena.Build();
+            yield return WithAnEmptyLoadout();
+            var ticks = new List<long>();
+            _arena.Attacker.ShotFired += _ => ticks.Add(_arena.Runner.TickIndex);
+            int interval = _arena.Attacker.IntervalTicks;
+            _arena.Attacker.enabled = true;
+            yield return _arena.Tick(1);
+            Assert.AreEqual(1, ticks.Count);
+            _arena.Player.ApplyStatus(StatusEffectId.Stun, 1f, durationTicksOverride: 100);
+            const int paused = 5;
+            yield return _arena.Tick(paused);
+            Assert.AreEqual(1, ticks.Count);
+            Assert.IsTrue(_arena.Player.Status.Has(StatusEffectId.Stun));
+            _arena.Player.Status.Remove(StatusEffectId.Stun);
+            yield return _arena.Tick(interval);
+            Assert.AreEqual(2, ticks.Count);
+            Assert.AreEqual(interval + paused, ticks[1] - ticks[0]);
+        }
+
+        [UnityTest]
+        public IEnumerator CertainMalfunctionSpendsTheFullAttemptInterval()
+        {
+            _arena = PrototypeArena.Build();
+            yield return WithAnEmptyLoadout();
+            // Keep the rate at the draft cap even during the deliberately certain failure.
+            _arena.Attacker.SetPassiveShotShape(100f, 0f, 0f);
+            _arena.Player.ApplyStatus(StatusEffectId.Malfunction, 5f, durationTicksOverride: 100);
+            Assert.AreEqual(100f, StatusStatContribution.ShotFailureChancePercent(_arena.Player.Status));
+            int interval = _arena.Attacker.IntervalTicks;
+            var ticks = new List<long>();
+            _arena.Attacker.ShotFired += _ => ticks.Add(_arena.Runner.TickIndex);
+            _arena.Attacker.enabled = true;
+            yield return _arena.Tick(1);
+            long failedAt = _arena.Runner.TickIndex;
+            Assert.AreEqual(0, ticks.Count);
+            _arena.Player.Status.Remove(StatusEffectId.Malfunction);
+            yield return _arena.Tick(interval - 1);
+            Assert.AreEqual(0, ticks.Count, "failure must not grant a free retry");
+            yield return _arena.Tick(1);
+            Assert.AreEqual(1, ticks.Count);
+            Assert.AreEqual(interval, ticks[0] - failedAt);
+        }
+
+        [UnityTest]
+        public IEnumerator ConsecutiveBurstShotsUseTheThreeTickDraftGap()
+        {
+            _arena = PrototypeArena.Build();
+            yield return WithAnEmptyLoadout();
+            _arena.Attacker.enabled = true;
+            yield return _arena.Tick(1); // First ordinary volley; next is 30 ticks away.
+            Assert.Greater(_arena.Attacker.IntervalTicks, 10);
+            var ticks = new List<long>();
+            _arena.Attacker.ShotFired += _ => ticks.Add(_arena.Runner.TickIndex);
+            _arena.Attacker.QueueBurst(4, 0.7f);
+            yield return _arena.Tick(10);
+            Assert.AreEqual(4, ticks.Count);
+            Assert.AreEqual(0, _arena.Attacker.PendingBurstShots);
+            for (int i = 1; i < ticks.Count; i++)
+                Assert.AreEqual(3, ticks[i] - ticks[i - 1]);
         }
 
         // --- the burst -------------------------------------------------------------------

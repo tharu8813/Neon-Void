@@ -111,6 +111,14 @@ namespace NeonVoid.Tests
             Assert.AreEqual(1, AttackRateMath.IntervalTicks(DesignConstants.SimulationTicksPerSecond * 4f));
         }
 
+        [TestCase(float.Epsilon)]
+        [TestCase(0.000000001f)]
+        [TestCase(0.01f)]
+        public void TinyPositiveRatesNeverOverflowIntoFastAttacks(float rate)
+        {
+            Assert.AreEqual(AttackRateMath.MaxIntervalTicks, AttackRateMath.IntervalTicks(rate));
+        }
+
         [Test]
         public void ACapOfZeroIsRefusedByTheCaps()
         {

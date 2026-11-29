@@ -61,7 +61,8 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.Greater(report.enemyHealthRemoved,0);
             Assert.AreEqual(report.enemyHealthRemoved,report.reportedHealthRemoved,0.001);
             Assert.AreEqual(report.nominalBasicHit*report.projectileReports,report.projectileReportedDamage,0.01);
-            Assert.Greater(report.minShotEventGap,0);
+            Assert.AreEqual(report.configuredAttackInterval,report.minShotEventGap);
+            Assert.AreEqual(report.configuredAttackInterval,report.maxShotEventGap);
             Assert.AreEqual(0,report.successfulCasts);
         }
 

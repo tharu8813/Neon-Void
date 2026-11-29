@@ -281,11 +281,10 @@ namespace NeonVoid.Combat.Projectiles
 
             FireDueBurstShot();
 
-            if (_ticksUntilNextShot > 0)
-            {
-                _ticksUntilNextShot--;
+            // The firing tick itself is not counted twice: a 30-tick cooldown
+            // becomes ready on the 30th following eligible tick, not the 31st.
+            if (_ticksUntilNextShot > 0 && --_ticksUntilNextShot > 0)
                 return;
-            }
 
             // docs/03 L02 부메랑 프로토콜: 귀환 전 추가 기본공격 불가. Held after the interval
             // has already run down, not before, so the wait does not also cost the player their
@@ -471,11 +470,8 @@ namespace NeonVoid.Combat.Projectiles
                 return;
             }
 
-            if (_ticksUntilNextBurstShot > 0)
-            {
-                _ticksUntilNextBurstShot--;
+            if (_ticksUntilNextBurstShot > 0 && --_ticksUntilNextBurstShot > 0)
                 return;
-            }
 
             Vector3 direction = transform.forward;
             direction.y = 0f;

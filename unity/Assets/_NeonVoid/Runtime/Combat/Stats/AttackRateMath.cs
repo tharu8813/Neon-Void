@@ -55,11 +55,13 @@ namespace NeonVoid.Combat.Stats
             if (float.IsNaN(attacksPerSecond) || attacksPerSecond <= 0f)
                 return MaxIntervalTicks;
 
-            int ticks = (int)Math.Round(DesignConstants.SimulationTicksPerSecond / attacksPerSecond);
-            if (ticks < 1)
-                return 1;
+            // Clamp before converting to int. Very small positive rates otherwise overflow
+            // the integer conversion and can turn a near-stop into a one-tick attack.
+            double ticks = (double)DesignConstants.SimulationTicksPerSecond / attacksPerSecond;
+            if (ticks >= MaxIntervalTicks)
+                return MaxIntervalTicks;
 
-            return ticks > MaxIntervalTicks ? MaxIntervalTicks : ticks;
+            return Math.Max(1, (int)Math.Round(ticks));
         }
 
         /// <summary>Both steps together, which is what a shooter actually asks for.</summary>
