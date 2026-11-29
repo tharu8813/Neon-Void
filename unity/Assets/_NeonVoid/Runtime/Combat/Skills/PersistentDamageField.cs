@@ -96,12 +96,14 @@ namespace NeonVoid.Combat.Skills
         private void Burn()
         {
             _damagedThisEvent.Clear();
-            Collider[] inside = Physics.OverlapSphere(
-                transform.position, _radiusUnits, ~0, QueryTriggerInteraction.Ignore);
+            using var inside = CombatPhysicsQuery.Overlap(
+                transform.position, _radiusUnits);
 
-            for (int i = 0; i < inside.Length; ++i)
+            for (int i = 0; i < inside.Count; ++i)
             {
-                var actor = inside[i].GetComponentInParent<CombatActor>();
+                var hitCollider = inside.ColliderAt(i);
+                if (hitCollider == null) continue;
+                var actor = hitCollider.GetComponentInParent<CombatActor>();
                 if (actor == null || !actor.IsAlive)
                     continue;
                 if (_owner == null || !_owner.IsHostileTo(actor))

@@ -186,12 +186,14 @@ namespace NeonVoid.Combat.Projectiles
         /// </summary>
         private void Harvest()
         {
-            Collider[] inside = Physics.OverlapSphere(
-                transform.position, _areaRadiusUnits, ~0, QueryTriggerInteraction.Ignore);
+            using var inside = CombatPhysicsQuery.Overlap(
+                transform.position, _areaRadiusUnits);
 
-            for (int i = 0; i < inside.Length; ++i)
+            for (int i = 0; i < inside.Count; ++i)
             {
-                var actor = inside[i].GetComponentInParent<CombatActor>();
+                var hitCollider = inside.ColliderAt(i);
+                if (hitCollider == null) continue;
+                var actor = hitCollider.GetComponentInParent<CombatActor>();
                 if (actor == null || !actor.IsAlive)
                     continue;
                 if (_attacker == null || !_attacker.IsHostileTo(actor))

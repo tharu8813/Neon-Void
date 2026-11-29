@@ -971,13 +971,15 @@ namespace NeonVoid.Plugins
                 return;
 
             Vector3 centre = owner.transform.position;
-            Collider[] near = Physics.OverlapSphere(
-                centre, plugin.RadiusUnits, ~0, QueryTriggerInteraction.Ignore);
+            using var near = CombatPhysicsQuery.Overlap(
+                centre, plugin.RadiusUnits);
 
             int shoved = 0;
-            for (int i = 0; i < near.Length; ++i)
+            for (int i = 0; i < near.Count; ++i)
             {
-                var actor = near[i].GetComponentInParent<CombatActor>();
+                var hitCollider = near.ColliderAt(i);
+                if (hitCollider == null) continue;
+                var actor = hitCollider.GetComponentInParent<CombatActor>();
                 if (actor == null || !actor.IsAlive || !owner.IsHostileTo(actor))
                     continue;
 
@@ -1233,12 +1235,14 @@ namespace NeonVoid.Plugins
             if (reach <= 0f)
                 return;
 
-            Collider[] touching = Physics.OverlapSphere(
-                owner.transform.position, reach, ~0, QueryTriggerInteraction.Ignore);
+            using var touching = CombatPhysicsQuery.Overlap(
+                owner.transform.position, reach);
 
-            for (int i = 0; i < touching.Length; ++i)
+            for (int i = 0; i < touching.Count; ++i)
             {
-                var actor = touching[i].GetComponentInParent<CombatActor>();
+                var hitCollider = touching.ColliderAt(i);
+                if (hitCollider == null) continue;
+                var actor = hitCollider.GetComponentInParent<CombatActor>();
                 if (actor == null || !actor.IsAlive || !owner.IsHostileTo(actor))
                     continue;
 
@@ -1319,12 +1323,14 @@ namespace NeonVoid.Plugins
         {
             _damagedByExplosion.Clear();
             Vector3 center = at.transform.position;
-            Collider[] inside = Physics.OverlapSphere(
-                center, plugin.RadiusUnits, ~0, QueryTriggerInteraction.Ignore);
+            using var inside = CombatPhysicsQuery.Overlap(
+                center, plugin.RadiusUnits);
 
-            for (int i = 0; i < inside.Length; ++i)
+            for (int i = 0; i < inside.Count; ++i)
             {
-                var actor = inside[i].GetComponentInParent<CombatActor>();
+                var hitCollider = inside.ColliderAt(i);
+                if (hitCollider == null) continue;
+                var actor = hitCollider.GetComponentInParent<CombatActor>();
                 if (actor == null || !actor.IsAlive || owner == null || !owner.IsHostileTo(actor))
                     continue;
                 if (!_damagedByExplosion.Add(actor.ActorId))
@@ -1390,16 +1396,18 @@ namespace NeonVoid.Plugins
 
         private CombatActor NearestHostileOtherThan(CombatActor from, float radiusUnits, int excludeActorId)
         {
-            Collider[] nearby = Physics.OverlapSphere(
-                from.transform.position, radiusUnits, ~0, QueryTriggerInteraction.Ignore);
+            using var nearby = CombatPhysicsQuery.Overlap(
+                from.transform.position, radiusUnits);
 
             CombatActor best = null;
             float bestDistanceSqr = float.MaxValue;
             int bestId = int.MaxValue;
 
-            for (int i = 0; i < nearby.Length; ++i)
+            for (int i = 0; i < nearby.Count; ++i)
             {
-                var actor = nearby[i].GetComponentInParent<CombatActor>();
+                var hitCollider = nearby.ColliderAt(i);
+                if (hitCollider == null) continue;
+                var actor = hitCollider.GetComponentInParent<CombatActor>();
                 if (actor == null || !actor.IsAlive || actor.ActorId == excludeActorId)
                     continue;
                 if (owner == null || !owner.IsHostileTo(actor))

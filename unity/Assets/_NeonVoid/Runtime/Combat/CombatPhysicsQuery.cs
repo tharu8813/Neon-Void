@@ -1,0 +1,103 @@
+using System;
+using System.Collections.Generic;
+using NeonVoid.Combat.Projectiles;
+using UnityEngine;
+
+namespace NeonVoid.Combat
+{
+    /// <summary>Main-thread scoped scratch storage. Nested queries hold independent leases.
+    /// Saturation always falls back to the full query; returned buffers retain no collider references.</summary>
+    public sealed class CombatPhysicsQuery : IDisposable
+    {
+        public const int Capacity=16;
+        public const int MaxRetained=16;
+        private static readonly Stack<CombatPhysicsQuery> Idle=new Stack<CombatPhysicsQuery>();
+        private static readonly IComparer<RaycastHit> DistanceOrder=new DistanceComparer();
+        private Collider[] _overlapBuffer, _overlaps;
+        private RaycastHit[] _sweepBuffer, _hits;
+        private ProjectileHitLedger _ledger;
+        private bool _rented;
+        public int Count {get;private set;}
+        public bool UsedFullQuery {get;private set;}
+        private sealed class DistanceComparer : IComparer<RaycastHit>
+        {
+            public int Compare(RaycastHit a,RaycastHit b)=>a.distance.CompareTo(b.distance);
+        }
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetPool()=>Idle.Clear();
+        private static CombatPhysicsQuery Rent()
+        {
+            var q=Idle.Count>0?Idle.Pop():new CombatPhysicsQuery();
+            q._rented=true;
+            return q;
+        }
+        public static CombatPhysicsQuery Overlap(Vector3 center,float radius)
+        {
+            var q=Rent();
+            try
+            {
+                if(q._overlapBuffer==null) q._overlapBuffer=new Collider[Capacity];
+                q._overlaps=q._overlapBuffer;
+                q.Count=Physics.OverlapSphereNonAlloc(center,radius,q._overlaps,~0,QueryTriggerInteraction.Ignore);
+                if(q.Count==Capacity)
+                {
+                    q._overlaps=Physics.OverlapSphere(center,radius,~0,QueryTriggerInteraction.Ignore);
+                    q.Count=q._overlaps.Length;
+                    q.UsedFullQuery=true;
+                }
+                return q;
+            }
+            catch {q.Dispose();throw;}
+        }
+        public static CombatPhysicsQuery Sweep(Vector3 origin,float radius,Vector3 direction,float distance)
+        {
+            var q=Rent();
+            try
+            {
+                // Preserve SphereCastAll's initial-overlap behavior, including at the muzzle.
+                if(!Physics.CheckSphere(origin,radius,~0,QueryTriggerInteraction.Ignore))
+                {
+                    if(q._sweepBuffer==null) q._sweepBuffer=new RaycastHit[Capacity];
+                    q._hits=q._sweepBuffer;
+                    q.Count=Physics.SphereCastNonAlloc(origin,radius,direction,q._hits,distance,~0,QueryTriggerInteraction.Ignore);
+                }
+                if(q._hits==null || q.Count==Capacity)
+                {
+                    q._hits=Physics.SphereCastAll(origin,radius,direction,distance,~0,QueryTriggerInteraction.Ignore);
+                    q.Count=q._hits.Length;
+                    q.UsedFullQuery=true;
+                }
+                Array.Sort(q._hits,0,q.Count,DistanceOrder);
+                return q;
+            }
+            catch {q.Dispose();throw;}
+        }
+        public Collider ColliderAt(int i)
+        {
+            if(!_rented || _overlaps==null || i<0 || i>=Count) throw new ArgumentOutOfRangeException(nameof(i));
+            return _overlaps[i];
+        }
+        public RaycastHit HitAt(int i)
+        {
+            if(!_rented || _hits==null || i<0 || i>=Count) throw new ArgumentOutOfRangeException(nameof(i));
+            return _hits[i];
+        }
+        internal ProjectileHitLedger Ledger(int targets)
+        {
+            if(!_rented) throw new InvalidOperationException("Returned query.");
+            if(_ledger==null) _ledger=new ProjectileHitLedger(targets);
+            else _ledger.ResetForReuse(targets);
+            return _ledger;
+        }
+        public void Dispose()
+        {
+            if(!_rented) return;
+            _rented=false;
+            if(_overlapBuffer!=null) Array.Clear(_overlapBuffer,0,_overlapBuffer.Length);
+            if(_sweepBuffer!=null) Array.Clear(_sweepBuffer,0,_sweepBuffer.Length);
+            _overlaps=null; _hits=null; _ledger?.ResetForReuse();
+            Count=0; UsedFullQuery=false;
+            if(Idle.Count<MaxRetained) Idle.Push(this);
+        }
+    }
+}

@@ -40,6 +40,7 @@ namespace NeonVoid.Combat.Projectiles
         private SimulationRunner _runner;
         private int _ticksRemaining;
         private CombatSurfaceVisual _visual;
+        private LaserVisualPool _pool;
 
         int ISimulationTickReceiver.TickOrder => SimulationRunner.Order.Projectiles;
 
@@ -69,30 +70,29 @@ namespace NeonVoid.Combat.Projectiles
 
             CombatStats attackerStats =
                 attacker != null ? attacker.Stats : CombatStats.StartingVaccine();
-            var ledger = new ProjectileHitLedger(Mathf.Max(1, maxTargets));
+            using var hits = CombatPhysicsQuery.Sweep(origin,radius,aim,range);
+            var ledger = hits.Ledger(Mathf.Max(1,maxTargets));
             float reached = range;
             int damaged = 0;
 
             // Sorted by distance, because a wall must stop the beam before the enemies behind
             // it are considered. SphereCastAll's order is not specified.
-            RaycastHit[] hits = Physics.SphereCastAll(
-                origin, radius, aim, range, ~0, QueryTriggerInteraction.Ignore);
-            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
-
-            for (int i = 0; i < hits.Length; ++i)
+            for (int i = 0; i < hits.Count; ++i)
             {
-                var actor = hits[i].collider.GetComponentInParent<CombatActor>();
+                var hit=hits.HitAt(i);
+                if(hit.collider==null) continue;
+                var actor=hit.collider.GetComponentInParent<CombatActor>();
                 if (actor == null)
                 {
                     // A collider already overlapping the muzzle is not something the beam ran
                     // into: SphereCastAll reports an overlap at distance 0, and treating that
                     // as a wall would make the shooter's own body stop its own shot.
-                    if (hits[i].distance <= 0.001f)
+                    if (hit.distance <= 0.001f)
                         continue;
 
                     // Geometry: the beam stops here. A laser does not pass through a wall any
                     // more than a 탄환 does, and CombatProjectile stops on the same test.
-                    reached = hits[i].distance;
+                    reached = hit.distance;
                     break;
                 }
 
@@ -117,7 +117,7 @@ namespace NeonVoid.Combat.Projectiles
                 damaged++;
                 if (ledger.IsSpent)
                 {
-                    reached = hits[i].distance;
+                    reached = hit.distance;
                     break;
                 }
             }
@@ -132,34 +132,23 @@ namespace NeonVoid.Combat.Projectiles
             SimulationRunner runner)
         {
             float drawn = Mathf.Max(0.001f, length);
-            var beam = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            beam.name = "NV Laser";
-            beam.transform.position = origin + aim * (drawn * 0.5f);
-            beam.transform.rotation = Quaternion.LookRotation(aim, Vector3.up);
+            runner=runner!=null?runner:FindFirstObjectByType<SimulationRunner>();
+            if(runner==null) return;
+            var pool=runner.GetComponent<LaserVisualPool>();
+            if(pool==null) pool=runner.gameObject.AddComponent<LaserVisualPool>();
+            pool.Take(runner,origin+aim*(drawn*0.5f),Quaternion.LookRotation(aim,Vector3.up),
+                new Vector3(radius*1.6f,radius*1.6f,drawn),radius,material);
+        }
 
-            // [초안] docs/03 asks for 유효 충돌크기·VFX 크기 분리 by name: the beam is drawn
-            // wider than it sweeps, deliberately, and the width here reaches nothing.
-            beam.transform.localScale = new Vector3(radius * 1.6f, radius * 1.6f, drawn);
-
-            CombatSurfaceVisual.RemovePrimitiveCollider(beam);
-
-            if (material != null)
-            {
-                var renderer = beam.GetComponent<Renderer>();
-                if (renderer != null)
-                    renderer.sharedMaterial = material;
-            }
-
-            var fade = beam.AddComponent<LaserBeam>();
-            fade._ticksRemaining = DraftVisibleTicks;
-            fade._visual = CombatSurfaceVisual.Bind(beam, CombatSurfaceKind.Laser, radius);
-            fade._visual?.SetPhase(1f);
-            fade._runner = runner != null ? runner : FindFirstObjectByType<SimulationRunner>();
-
-            if (fade._runner != null)
-                fade._runner.Register(fade);
-            else
-                Object.Destroy(beam);
+        internal void Arm(LaserVisualPool pool,SimulationRunner runner,float radius)
+        {
+            _pool=pool;
+            _runner=runner;
+            _ticksRemaining=DraftVisibleTicks;
+            if(_visual==null) _visual=CombatSurfaceVisual.Bind(gameObject,CombatSurfaceKind.Laser,radius);
+            else _visual.Reset(CombatSurfaceKind.Laser,radius);
+            _visual?.SetPhase(1f);
+            _runner.Register(this);
         }
 
         void ISimulationTickReceiver.OnSimulationTick(long tickIndex)
@@ -172,7 +161,8 @@ namespace NeonVoid.Combat.Projectiles
 
             if (_runner != null)
                 _runner.Unregister(this);
-            Destroy(gameObject);
+            if(_pool!=null) _pool.Return(this);
+            else Destroy(gameObject);
         }
 
         private void OnDisable()

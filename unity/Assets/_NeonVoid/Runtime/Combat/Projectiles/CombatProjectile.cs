@@ -258,7 +258,8 @@ namespace NeonVoid.Combat.Projectiles
             // enemy on the segment, and the ledger decides which of them it may damage.
             if(_sweepBuffer==null) _sweepBuffer=new RaycastHit[QueryBufferSize];
             RaycastHit[] hits=_sweepBuffer;
-            int count=Physics.SphereCastNonAlloc(origin,_radiusUnits,_direction,hits,step,~0,
+            bool initialOverlap=Physics.CheckSphere(origin,_radiusUnits,~0,QueryTriggerInteraction.Ignore);
+            int count=initialOverlap?hits.Length:Physics.SphereCastNonAlloc(origin,_radiusUnits,_direction,hits,step,~0,
                 QueryTriggerInteraction.Ignore);
             // A full NonAlloc buffer may omit a closer wall or target. Never truncate.
             if(count==hits.Length)

@@ -288,12 +288,14 @@ namespace NeonVoid.Combat.Skills
 
             SkillShape shape = asset.Shape;
             _hitThisCast.Clear();
-            Collider[] candidates = Physics.OverlapSphere(
-                self, shape.RadiusUnits, ~0, QueryTriggerInteraction.Ignore);
+            using var candidates = CombatPhysicsQuery.Overlap(
+                self, shape.RadiusUnits);
 
-            for (int i = 0; i < candidates.Length; ++i)
+            for (int i = 0; i < candidates.Count; ++i)
             {
-                var actor = candidates[i].GetComponentInParent<CombatActor>();
+                var hitCollider = candidates.ColliderAt(i);
+                if (hitCollider == null) continue;
+                var actor = hitCollider.GetComponentInParent<CombatActor>();
                 if (actor == null || !actor.IsAlive || !_actor.IsHostileTo(actor))
                     continue;
                 if (!_hitThisCast.Add(actor.ActorId))
@@ -399,17 +401,19 @@ namespace NeonVoid.Combat.Skills
         private void CastSingleTarget(SkillAsset asset)
         {
             Vector3 self = transform.position;
-            Collider[] candidates = Physics.OverlapSphere(
-                self, asset.Shape.RadiusUnits, ~0, QueryTriggerInteraction.Ignore);
+            using var candidates = CombatPhysicsQuery.Overlap(
+                self, asset.Shape.RadiusUnits);
 
             CombatActor best = null;
             float bestDistanceSqr = float.MaxValue;
             int bestId = int.MaxValue;
             _hitThisCast.Clear();
 
-            for (int i = 0; i < candidates.Length; ++i)
+            for (int i = 0; i < candidates.Count; ++i)
             {
-                var actor = candidates[i].GetComponentInParent<CombatActor>();
+                var hitCollider = candidates.ColliderAt(i);
+                if (hitCollider == null) continue;
+                var actor = hitCollider.GetComponentInParent<CombatActor>();
                 if (actor == null || !actor.IsAlive || !_actor.IsHostileTo(actor))
                     continue;
                 if (!_hitThisCast.Add(actor.ActorId))
@@ -512,11 +516,12 @@ namespace NeonVoid.Combat.Skills
 
         private bool IsBlocked(Vector3 point, float radius)
         {
-            Collider[] overlaps = Physics.OverlapSphere(point, radius, ~0, QueryTriggerInteraction.Ignore);
-            for (int i = 0; i < overlaps.Length; ++i)
+            using var overlaps = CombatPhysicsQuery.Overlap(point, radius);
+            for (int i = 0; i < overlaps.Count; ++i)
             {
                 // The caster's own body is not an obstacle to the caster.
-                if (overlaps[i].transform == transform || overlaps[i].transform.IsChildOf(transform))
+                var hitCollider = overlaps.ColliderAt(i);
+                if (hitCollider == null || hitCollider.transform == transform || hitCollider.transform.IsChildOf(transform))
                     continue;
                 return true;
             }

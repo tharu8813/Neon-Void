@@ -136,7 +136,18 @@ namespace NeonVoid.Tests.PlayModeTests
             renderer.GetPropertyBlock(block);
             Assert.Less(block.GetVector("_CueData").y,1f);
             yield return _arena.Tick(12);
-            Assert.IsTrue(beam==null);
+            Assert.IsTrue(beam!=null && !beam.gameObject.activeSelf);
+            var pool=_arena.Runner.GetComponent<LaserVisualPool>();
+            Assert.AreEqual(1,pool.RetainedCount);
+            LaserBeam.Fire(_arena.Player,new DamageRequest{Flat=1f,Type=DamageType.True},
+                origin+Vector3.up*10f,Vector3.forward,7f,0.3f,1,1f,null,_arena.Runner);
+            Assert.AreSame(beam,Object.FindFirstObjectByType<LaserBeam>());
+            Assert.AreEqual(1,pool.CreatedCount);
+            Assert.AreEqual(1,pool.ReusedCount);
+            Assert.AreEqual(7f,beam.transform.lossyScale.z,0.001f);
+            beam.GetComponent<Renderer>().GetPropertyBlock(block);
+            Assert.AreEqual(1f,block.GetVector("_CueData").y);
+            Assert.AreEqual(0.3f,block.GetVector("_CueData").z,0.001f);
         }
 
         [UnityTest]

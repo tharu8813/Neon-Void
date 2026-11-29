@@ -242,12 +242,14 @@ namespace NeonVoid.Missions
         private void Burn()
         {
             _hitActors.Clear();
-            Collider[] inside = Physics.OverlapSphere(
-                transform.position, _shape.RadiusUnits, ~0, QueryTriggerInteraction.Ignore);
+            using var inside = CombatPhysicsQuery.Overlap(
+                transform.position, _shape.RadiusUnits);
 
-            for (int i = 0; i < inside.Length; ++i)
+            for (int i = 0; i < inside.Count; ++i)
             {
-                var actor = inside[i].GetComponentInParent<CombatActor>();
+                var hitCollider = inside.ColliderAt(i);
+                if (hitCollider == null) continue;
+                var actor = hitCollider.GetComponentInParent<CombatActor>();
                 if (actor == null || !actor.IsAlive || actor.TeamId != PlayerTeamId ||
                     !_hitActors.Add(actor.ActorId))
                     continue;
