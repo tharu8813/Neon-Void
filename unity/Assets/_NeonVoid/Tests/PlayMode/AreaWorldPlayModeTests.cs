@@ -567,6 +567,74 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator RamHazardsMoveWithoutStackingAcrossSeveralCycles()
+        {
+            _arena = PrototypeArena.Build();
+            yield return _arena.Tick(1);
+
+            BuildArea(AreaConditions.Clear(HardwareId.Ram, HardwareDifficulty.Normal));
+            yield return _arena.Tick(1);
+            var hazards = _area.Root.GetComponentsInChildren<AreaHazard>();
+            Assert.Greater(hazards.Length, 0);
+            Assert.AreEqual(AreaHazards.ActiveHazardCount(AreaHazards.For(HardwareId.Ram),
+                _area.Layout.Hazards.Count), hazards.Length);
+
+            // Check the actual movement, not just the initial placement.
+            var original = new Vector3[hazards.Length];
+            for (int i = 0; i < hazards.Length; ++i)
+                original[i] = hazards[i].transform.position;
+
+            bool moved = false;
+            for (int tick = 0; tick < hazards[0].Shape.CycleTicks * 3; ++tick)
+            {
+                yield return _arena.Tick(1);
+                for (int i = 0; i < hazards.Length; ++i)
+                {
+                    moved |= hazards[i].transform.position != original[i];
+                    for (int j = i + 1; j < hazards.Length; ++j)
+                        Assert.Greater(Vector3.Distance(hazards[i].transform.position,
+                            hazards[j].transform.position), hazards[i].Shape.RadiusUnits * 2f,
+                            "RAM moved onto a reserved station");
+                }
+            }
+
+            if (_area.Layout.Hazards.Count > 1)
+                Assert.IsTrue(moved, "RAM never used the spare station");
+        }
+
+        [UnityTest]
+        public IEnumerator AHazardHitsAnActorOnlyOncePerTickWithMultipleColliders()
+        {
+            _arena = PrototypeArena.Build();
+            yield return _arena.Tick(1);
+            _arena.MakePlayerUnkillable();
+
+            // CharacterController plus a second ordinary collider on the same actor.
+            var child = new GameObject("Extra player collider");
+            child.transform.SetParent(_arena.PlayerObject.transform, false);
+            child.AddComponent<SphereCollider>().radius = 0.5f;
+
+            var marker = new GameObject("Isolated hazard");
+            marker.transform.SetParent(_arena.PlayerObject.transform, false);
+            var hazard = marker.AddComponent<AreaHazard>();
+            var shape = new AreaHazardShape(AreaHazardKind.Overheat,
+                AreaHazardShape.MinTelegraphTicks, 3, 0, 3f, 1f, false);
+            hazard.Configure(shape, new[] { _arena.PlayerObject.transform.position }, 0, 1u);
+            Physics.SyncTransforms();
+
+            var receiver = (NeonVoid.Core.ISimulationTickReceiver)hazard;
+            for (int tick = 0; tick <= shape.TelegraphTicks; ++tick)
+                receiver.OnSimulationTick(tick);
+            Assert.AreEqual(AreaHazardPhase.Active, hazard.Phase);
+            Assert.AreEqual(0, hazard.HitsDealt);
+
+            receiver.OnSimulationTick(shape.TelegraphTicks + 1);
+            Assert.AreEqual(1, hazard.HitsDealt, "one actor was damaged once per collider");
+            receiver.OnSimulationTick(shape.TelegraphTicks + 2);
+            Assert.AreEqual(2, hazard.HitsDealt, "the next tick must be allowed to hit again");
+        }
+
+        [UnityTest]
         public IEnumerator AHazardLeavesTheEnemiesAlone()
         {
             // An area that cleared itself while the player watched would be a different game.

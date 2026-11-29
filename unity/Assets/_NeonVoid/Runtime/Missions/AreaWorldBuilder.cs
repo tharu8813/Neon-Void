@@ -346,8 +346,8 @@ namespace NeonVoid.Missions
         /// the generator, which kept them clear of the entrance, the objectives and the spawns.
         /// </para>
         /// <para>
-        /// A hazard that moves is handed every hazard cell as its stations, so RAM's 재배열 has
-        /// somewhere to go. The others ignore all but their own.
+        /// Moving hazards share the station list and reserve distinct positions. One station
+        /// is left vacant whenever possible, so RAM can move without stacking its patches.
         /// </para>
         /// </summary>
         private AreaHazard[] BuildHazards(AreaLayout layout, Transform parent)
@@ -361,8 +361,8 @@ namespace NeonVoid.Missions
             for (int i = 0; i < cells.Count; ++i)
                 stations[i] = PositionOf(layout, cells[i]);
 
-            var built = new AreaHazard[cells.Count];
-            for (int i = 0; i < cells.Count; ++i)
+            var built = new AreaHazard[AreaHazards.ActiveHazardCount(shape, cells.Count)];
+            for (int i = 0; i < built.Length; ++i)
             {
                 var marker = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                 marker.name = $"Hazard {AreaHazards.NameOf(shape.Kind)} {i}";
@@ -380,7 +380,7 @@ namespace NeonVoid.Missions
 
                 // Seeded per hazard from the area's own seed, so the same map plays the same
                 // way twice - including which of them is warning when the player walks in.
-                hazard.Configure(shape, stations, i, layout.EffectiveSeed + (uint)(i * 2654435761u));
+                hazard.Configure(shape, stations, i, layout.EffectiveSeed + (uint)(i * 2654435761u), built);
                 built[i] = hazard;
             }
 

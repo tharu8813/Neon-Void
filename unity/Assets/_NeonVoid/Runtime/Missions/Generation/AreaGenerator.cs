@@ -402,7 +402,7 @@ namespace NeonVoid.Missions.Generation
             // Checked against what has already been placed, not only against what was there
             // before: two patches a cell apart read as one bigger patch, and the first version
             // only filtered the candidate list once, before any hazard existed.
-            for (int i = 0; i < candidates.Count && placed.Count < AreaHazards.DraftHazardsPerArea; ++i)
+            for (int i = 0; i < candidates.Count && placed.Count < AreaHazards.StationBudget(shape); ++i)
             {
                 if (IsWithin(candidates[i], placed, apart))
                     continue;

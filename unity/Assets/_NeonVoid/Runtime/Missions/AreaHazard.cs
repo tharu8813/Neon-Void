@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using NeonVoid.Combat;
 using NeonVoid.Core;
 using UnityEngine;
@@ -46,6 +47,8 @@ namespace NeonVoid.Missions
         private DeterministicRng _rng;
         private Vector3[] _stations = new Vector3[0];
         private int _station;
+        private AreaHazard[] _peers;
+        private readonly HashSet<int> _hitActors = new HashSet<int>();
         private int _ticksInPhase;
         private bool _configured;
 
@@ -86,11 +89,14 @@ namespace NeonVoid.Missions
         /// Configure that put them all at the first one stacked the whole area's hazards into a
         /// single point - which is exactly what it did until this was a parameter.
         /// </param>
-        public void Configure(in AreaHazardShape shape, Vector3[] stations, int station, uint seed)
+        public void Configure(in AreaHazardShape shape, Vector3[] stations, int station, uint seed,
+            AreaHazard[] peers = null)
         {
             shape.Validate();
 
             _shape = shape;
+            _peers = peers;
+            HitsDealt = 0;
             _stations = stations != null && stations.Length > 0
                 ? stations
                 : new[] { transform.position };
@@ -164,14 +170,43 @@ namespace NeonVoid.Missions
             if (_stations.Length < 2)
                 return;
 
-            // A different one, so "moves" always means moved. Rolled from the hazard's own
-            // stream, so the same area plays the same way twice.
-            int next = (int)(_rng.NextUInt() % (uint)(_stations.Length - 1));
-            if (next >= _station)
-                next++;
+            // Every hazard reserves its current station, even while resting. A free
+            // station is selected before the warning starts; no two patches may stack.
+            int free = 0;
+            for (int i = 0; i < _stations.Length; ++i)
+                if (i != _station && !IsReservedByPeer(i))
+                    free++;
 
-            _station = next;
-            transform.position = _stations[_station];
+            if (free == 0)
+                return;
+
+            int choice = (int)(_rng.NextUInt() % (uint)free);
+            for (int i = 0; i < _stations.Length; ++i)
+            {
+                if (i == _station || IsReservedByPeer(i))
+                    continue;
+                if (choice-- != 0)
+                    continue;
+
+                _station = i;
+                transform.position = _stations[_station];
+                return;
+            }
+        }
+
+        private bool IsReservedByPeer(int station)
+        {
+            if (_peers == null)
+                return false;
+
+            for (int i = 0; i < _peers.Length; ++i)
+            {
+                AreaHazard peer = _peers[i];
+                if (peer != null && peer != this && peer._configured && peer._station == station)
+                    return true;
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -184,13 +219,15 @@ namespace NeonVoid.Missions
         /// </summary>
         private void Burn()
         {
+            _hitActors.Clear();
             Collider[] inside = Physics.OverlapSphere(
                 transform.position, _shape.RadiusUnits, ~0, QueryTriggerInteraction.Ignore);
 
             for (int i = 0; i < inside.Length; ++i)
             {
                 var actor = inside[i].GetComponentInParent<CombatActor>();
-                if (actor == null || !actor.IsAlive || actor.TeamId != PlayerTeamId)
+                if (actor == null || !actor.IsAlive || actor.TeamId != PlayerTeamId ||
+                    !_hitActors.Add(actor.ActorId))
                     continue;
 
                 actor.ReceiveDamage(
