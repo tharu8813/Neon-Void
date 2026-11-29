@@ -1,38 +1,10 @@
-# Unity EditMode tests.
-#
-# Built on the first-party Unity CLI (`unity ci init` generated the skeleton),
-# not on a third-party Unity action: CLAUDE.md asks whether the official tooling
-# can do the job before a new dependency is added, and here it can. The only
-# actions used are GitHub's own checkout / cache / upload-artifact.
-#
-# Scope is tests only. `unity ci init` also emits a Build step, which is removed
-# here: this project has no build target configured and no Linux build support
-# installed, so a build step would fail for reasons that have nothing to do with
-# the code under review. Add it back when P2 needs a player.
-#
-# ---------------------------------------------------------------------------
-# ONE-TIME SETUP: the UNITY_LICENSE_FILE_BASE64 secret
-# ---------------------------------------------------------------------------
-# Until that secret exists, the test job is skipped and the run is marked with a
-# warning. This is deliberate: a green check that verified nothing is worse than
-# a visibly missing one.
-#
-# This project runs on Unity Personal, which CANNOT be activated in CI with a
-# serial or a service account - Unity's licensing backend rejects both for
-# activation. The supported unattended path is an offline license file:
-#
-#   1. On a machine with the Editor installed and signed in:
-#        unity license activate --generate-request unity.alf
-#   2. Upload unity.alf at https://license.unity3d.com/manual and download the
-#      resulting .ulf file.
-#   3. Base64-encode it:
-#        base64 -w0 Unity_v6000.x.ulf        (Linux)
-#        [Convert]::ToBase64String([IO.File]::ReadAllBytes('Unity_v6000.x.ulf'))  (PowerShell)
-#   4. Add the string as repository secret UNITY_LICENSE_FILE_BASE64
-#      (Settings -> Secrets and variables -> Actions).
-#
-# A .ulf is tied to a machine and to an account. Treat it as a credential: it
-# belongs in a secret, never in the repository.
+# Unity EditMode + PlayMode tests (official Unity CLI).
+# Hosted runs require an eligible, runner-compatible offline license file in
+# UNITY_LICENSE_FILE_BASE64. Missing or invalid credentials fail the gate.
+# Unity Personal users should activate via Unity Hub and run the local commands
+# in README.md; do not assume manual activation or a copied .ulf is supported.
+# A license file is a credential. Never commit it or include it in artifacts.
+# No pull_request_target or automatic self-hosted execution of public PRs.
 
 name: Unity EditMode tests
 
@@ -49,6 +21,13 @@ permissions:
   contents: read
 
 jobs:
+  evidence-validator:
+    name: Test evidence validator
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tools/ci -p 'test_*.py' -v
+
   # The secrets context is not available in a job-level `if`, so the presence
   # check runs in its own job and is passed on as an output.
   license-check:
@@ -65,15 +44,16 @@ jobs:
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::warning title=Unity EditMode tests skipped::UNITY_LICENSE_FILE_BASE64 is not set, so the Editor cannot be activated and no test ran. See the setup notes at the top of .github/workflows/unity-editmode-tests.yml."
+            echo "::error title=Unity verification blocked::UNITY_LICENSE_FILE_BASE64 is not configured; no Unity test ran. See README.md for local verification."
+            exit 1
           fi
 
   editmode-tests:
-    name: EditMode tests
+    name: EditMode and PlayMode tests
     needs: license-check
     if: needs.license-check.outputs.configured == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     defaults:
       run:
@@ -125,7 +105,7 @@ jobs:
             libsm6 libice6 libxkbcommon0 libpango-1.0-0 \
             libpangocairo-1.0-0 libcairo2 libgdk-pixbuf-2.0-0 libatk1.0-0t64 \
             libatk-bridge2.0-0t64 libcups2t64 libdbus-1-3 libnotify4 \
-            libsecret-1-0
+            libsecret-1-0 xvfb xauth
 
       - name: Install the Unity Editor
         run: unity install "$UNITY_EDITOR_VERSION" --yes --accept-eula
@@ -135,9 +115,9 @@ jobs:
           LICENSE_FILE_BASE64: ${{ secrets.UNITY_LICENSE_FILE_BASE64 }}
         run: |
           umask 077
+          trap 'rm -f "$RUNNER_TEMP/unity.ulf"' EXIT
           printf '%s' "$LICENSE_FILE_BASE64" | base64 -d > "$RUNNER_TEMP/unity.ulf"
           unity license activate --file "$RUNNER_TEMP/unity.ulf"
-          rm -f "$RUNNER_TEMP/unity.ulf"
 
       # `unity cache key` hashes only what actually invalidates Library/: the
       # editor version, the resolved package set and the build target. Editing a
@@ -155,19 +135,40 @@ jobs:
       # Fails in seconds when the machine cannot finish a run at all, rather
       # than tens of minutes in.
       - name: Preflight
+        id: preflight
         run: unity doctor --ci
 
-      # EditMode only: Tests/PlayMode does not exist yet. Add --mode PlayMode as
-      # a second step when it does, so a PlayMode failure is distinguishable.
-      - name: Run EditMode tests
-        run: unity test --mode EditMode --report-format junit --output test-results.xml --timeout 900
+      - name: Run and verify EditMode tests
+        run: |
+          rm -f editmode-results.xml editmode-junit-results.xml
+          unity test --mode EditMode --report-format nunit,junit --output editmode-results.xml --junit-output editmode-junit-results.xml --timeout 1800
+          python3 ../tools/ci/verify_unity_results.py editmode-results.xml
 
-      - name: Upload test results
+      - name: Run and verify PlayMode tests
+        if: ${{ !cancelled() && steps.preflight.outcome == 'success' }}
+        run: |
+          rm -f playmode-results.xml playmode-junit-results.xml
+          xvfb-run -a unity test --mode PlayMode --report-format nunit,junit --output playmode-results.xml --junit-output playmode-junit-results.xml --timeout 1800
+          python3 ../tools/ci/verify_unity_results.py playmode-results.xml
+
+      - name: Upload EditMode results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: editmode-test-results
-          path: unity/test-results.xml
+          path: |
+            unity/editmode-results.xml
+            unity/editmode-junit-results.xml
+          if-no-files-found: warn
+
+      - name: Upload PlayMode results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playmode-test-results
+          path: |
+            unity/playmode-results.xml
+            unity/playmode-junit-results.xml
           if-no-files-found: warn
 
       # The license is machine-bound and seats are limited, so it is returned
@@ -175,3 +176,21 @@ jobs:
       - name: Return the Unity license
         if: always()
         run: unity license return --yes || true
+
+  unity-verification:
+    name: Unity verification gate
+    runs-on: ubuntu-latest
+    needs: [evidence-validator, license-check, editmode-tests]
+    if: ${{ always() }}
+    steps:
+      - name: Require all verification jobs to succeed
+        env:
+          VALIDATOR: ${{ needs.evidence-validator.result }}
+          LICENSE: ${{ needs.license-check.result }}
+          UNITY_TESTS: ${{ needs.editmode-tests.result }}
+        run: |
+          if [ "$VALIDATOR" != success ] || [ "$LICENSE" != success ] || [ "$UNITY_TESTS" != success ]; then
+            echo "::error title=Unity verification not complete::validator=$VALIDATOR license=$LICENSE tests=$UNITY_TESTS"
+            exit 1
+          fi
+          echo "Both Unity suites executed and their native reports passed validation."

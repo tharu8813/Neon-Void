@@ -62,16 +62,28 @@ Python 레거시 다섯 JSON(`save.json`, `settings.json`, `profile.json`, `anti
 
 **검증 상태 (2026-11-30):** 기존 main `87aaea5`의 커밋 메시지는 EditMode 1,351/1,351 및 PlayMode 274/274 실행 통과를 기록합니다. GitHub Actions #75의 결과는 성공으로 표시되었으나 Unity 라이선스 확인만 실행되었고 EditMode 잡은 건너뛰었습니다. 이 CI 결과를 실제 테스트 통과나 Windows 배포 승인으로 간주하지 않습니다. 신규 변경은 별도로 검증해야 합니다.
 
-## CI
+## CI 및 실제 테스트
 
-`.github/workflows/unity-editmode-tests.yml`이 push와 PR마다 EditMode 테스트를 실행합니다.
-GameCI 같은 제3자 액션 대신 **Unity 공식 CLI**를 씁니다 (`unity ci init`이 뼈대를 생성).
+`.github/workflows/unity-editmode-tests.yml`은 push/PR에서 공식 Unity CLI로 EditMode와 PlayMode를 실행합니다. 두 모드의 원본 NUnit3 XML과 JUnit XML을 별도 아티팩트로 저장하고, 원본 보고서가 없거나 실제 통과 테스트가 0개이거나 실패/판정 불가/집계 불일치가 있으면 검증을 거부합니다. `Unity verification gate`는 라이선스 확인·검증기 자체 테스트·Unity 테스트가 모두 성공해야 통과합니다.
 
-**최초 1회 설정이 필요합니다.** `UNITY_LICENSE_FILE_BASE64` 시크릿이 없으면 테스트 잡은
-**건너뛰고 경고만 남깁니다** — 아무것도 검증하지 않은 녹색 체크보다 눈에 보이는 공백이 낫기 때문입니다.
-이 프로젝트가 쓰는 Unity Personal은 시리얼이나 서비스 계정으로 CI 활성화가 **불가능**하며,
-오프라인 `.ulf` 라이선스 파일만 가능합니다. 생성 절차는 워크플로 파일 상단 주석에 있습니다.
+**Hosted CI:** 해당 러너에서 사용할 수 있고 Unity가 지원하는 라이선스 파일이 있는 경우에만 `UNITY_LICENSE_FILE_BASE64`를 Actions 시크릿으로 등록합니다. 미설정 또는 활성화 실패는 명시적인 실패입니다. 라이선스 파일은 자격증명이므로 저장소·로그·아티팩트에 넣지 않습니다.
 
-`.ulf`는 계정·머신에 묶인 **자격증명**입니다. 시크릿에만 두고 저장소에 커밋하지 않습니다.
+**Unity Personal:** Unity 공식 문서에 따라 Unity Hub에서 활성화합니다. Personal의 수동 오프라인 라이선스 발급을 전제하거나 다른 머신의 .ulf를 복사하지 않습니다. 라이선스가 활성화된 개발 PC에서 Editor를 닫고 저장소 루트에서 다음을 실행할 수 있습니다(공식 Unity CLI와 Python 3 필요).
+
+```powershell
+cd unity
+unity test --mode EditMode --report-format nunit,junit --output editmode-results.xml --junit-output editmode-junit-results.xml --timeout 1800
+if ($LASTEXITCODE -ne 0) { throw "EditMode failed" }
+python ../tools/ci/verify_unity_results.py editmode-results.xml
+if ($LASTEXITCODE -ne 0) { throw "EditMode evidence rejected" }
+unity test --mode PlayMode --report-format nunit,junit --output playmode-results.xml --junit-output playmode-junit-results.xml --timeout 1800
+if ($LASTEXITCODE -ne 0) { throw "PlayMode failed" }
+python ../tools/ci/verify_unity_results.py playmode-results.xml
+if ($LASTEXITCODE -ne 0) { throw "PlayMode evidence rejected" }
+```
+
+테스트 전 이전 결과 XML을 제거하고, 검증한 커밋 SHA와 두 XML을 함께 보관합니다. 로컬 성공이 hosted CI 성공으로 자동 인정되지는 않습니다. 공개 저장소의 미검토 PR을 개인 PC의 self-hosted runner에서 자동 실행하지 않습니다.
+
+공식 문서: [Unity 6.3 라이선스 안내](https://docs.unity.com/en-us/engine/6000.3/manual/get-started/install-and-upgrade/licenses-and-activation/manual-license-activation/manual-activation-cmd-win), [Unity CLI 테스트 옵션](https://github.com/Unity-Technologies/skills/blob/main/skills/unity-cli/references/build-run-test.md).
 
 **제3자 패키지나 에셋을 쓰는 것은 적극 허용합니다.** 단 출처·라이선스·버전·배포 권한 확인 없이 소스 저장소에 넣거나 유료 에셋을 무단 복제하지 않습니다. 자세한 기준은 `docs/09_EXTERNAL_ASSETS.md`에 있습니다.

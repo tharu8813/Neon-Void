@@ -58,6 +58,8 @@
 
 ## 저장/QA 차단 정책
 
+- Hosted CI의 `Unity verification gate`는 라이선스 확인, 검증기 자체 테스트, EditMode와 PlayMode의 실제 통과 증거가 모두 있어야 성공한다. 라이선스 미설정/skip, XML 누락, 0개 통과 또는 결과 불일치는 검증 실패다. 로컬 Unity Hub 환경의 검증은 해당 head SHA 및 두 원본 XML을 별도로 기록한다. Windows 독립 실행 빌드와 수동 QA는 별도 게이트다.
+
 - 한 단계에서 PR/CI 체크가 성공했어도 UI 스크린샷과 Windows 플레이가 없다면 `실기기 미검증`.
 - 보상/파기/DB 소실 관련 Open Question이 사용자 승인 전이면 **그 정책을 영구 저장에 연결하지 않는다**.
 - 크래시 발생 뒤 게임 자체가 임의로 회복/포기/복제를 소모하지 않는다. 사용자가 고르는 중단 처리 정책이 승인될 때까지 safe-state 표시.
