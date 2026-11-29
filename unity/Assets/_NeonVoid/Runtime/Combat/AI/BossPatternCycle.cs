@@ -166,6 +166,11 @@ namespace NeonVoid.Combat.AI
         /// <summary>Whether the 기믹 is being announced right now.</summary>
         public bool IsGimmickTelegraphing => _gimmickTelegraphTicksLeft > 0;
 
+        /// <summary>Progress on the independent regional warning clock.</summary>
+        public float GimmickTelegraphProgress => IsGimmickTelegraphing
+            ? 1f - _gimmickTelegraphTicksLeft / (float)_gimmick.TelegraphTicks
+            : 0f;
+
         /// <summary>Ticks until the 기믹 starts announcing itself.</summary>
         public int GimmickTicksUntilTelegraph => _gimmickTicksUntilTelegraph;
 

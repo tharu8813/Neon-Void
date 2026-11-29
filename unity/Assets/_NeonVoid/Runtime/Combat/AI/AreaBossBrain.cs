@@ -47,12 +47,12 @@ namespace NeonVoid.Combat.AI
     /// 피할 수 있는 텔레그래프, and an attack that re-aimed at the player on the tick it resolved
     /// would be unavoidable no matter how long its warning was - the warning would be showing one
     /// place and hitting another. So the origin and the facing are captured at the start of the
-    /// telegraph and held, which also makes the stored <see cref="CurrentTelegraph"/> the exact
+    /// telegraph and held, which also makes the stored <see cref="TryGetTelegraph"/> the exact
     /// volume that will resolve.
     /// </para>
     /// <para>
     /// <b>No VFX, and the judgement does not want any.</b> docs/01 requires that removing a boss's
-    /// effects and sounds leave the combat judgement identical. Here there is nothing to remove:
+    /// effects and sounds leave the combat judgement identical. Presentation is independent:
     /// the shape is <see cref="BossPattern"/>'s numbers and the resolution reads them.
     /// </para>
     /// <para>
@@ -242,7 +242,13 @@ namespace NeonVoid.Combat.AI
                 _hasGimmickTelegraph = true;
                 TelegraphBegan?.Invoke(_gimmickTelegraph);
             }
-            else if (!_cycle.IsGimmickTelegraphing)
+            else if (_cycle.IsGimmickTelegraphing)
+            {
+                _gimmickTelegraph = new BossTelegraph(
+                    _gimmickTelegraph.Pattern, _gimmickTelegraph.OriginXZ, _gimmickTelegraph.FacingXZ,
+                    _cycle.GimmickTelegraphProgress, true);
+            }
+            else
             {
                 _hasGimmickTelegraph = false;
             }

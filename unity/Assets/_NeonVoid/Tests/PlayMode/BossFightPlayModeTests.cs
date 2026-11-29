@@ -1,6 +1,7 @@
 using System.Collections;
 using NeonVoid.Combat;
 using NeonVoid.Combat.AI;
+using NeonVoid.Presentation;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -112,6 +113,79 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         // --- the telegraph ----------------------------------------------------------------
+
+        [UnityTest]
+        public IEnumerator FloorWarningUsesCapturedAttackAndHidesWhenBrainStops()
+        {
+            yield return Arena();
+            var visual = _bossObject.AddComponent<BossTelegraphVisual>();
+            visual.Configure(0f);
+            yield return TickToTelegraph();
+            visual.Refresh();
+            Assert.IsTrue(_brain.TryGetTelegraph(out BossTelegraph warning));
+            var marker = GameObject.Find("Boss attack warning");
+            Assert.IsNotNull(marker);
+            var renderer = marker.GetComponent<MeshRenderer>();
+            Assert.IsTrue(renderer.enabled);
+            Assert.AreEqual("NeonVoid/BossTelegraph", renderer.sharedMaterial.shader.name);
+            Assert.IsEmpty(marker.GetComponentsInChildren<Collider>());
+            var block = new MaterialPropertyBlock();
+            renderer.GetPropertyBlock(block);
+            Assert.AreEqual(new Vector4(warning.OriginXZ.x, warning.OriginXZ.y,
+                warning.FacingXZ.x, warning.FacingXZ.y), block.GetVector("_OriginFacing"));
+            Assert.AreEqual(warning.Pattern.RangeUnits, block.GetVector("_ShapeData").y);
+
+            _bossObject.transform.position += Vector3.right * 2f;
+            TeleportPlayer(_arena.PlayerObject.transform.position + Vector3.left * 3f);
+            yield return _arena.Tick(2);
+            visual.Refresh();
+            Assert.AreEqual(warning.OriginXZ.x, marker.transform.position.x, 0.001f);
+            Assert.AreEqual(warning.OriginXZ.y, marker.transform.position.z, 0.001f);
+            renderer.GetPropertyBlock(block);
+            Assert.Greater(block.GetVector("_WarningData").z, 0f);
+            Assert.AreEqual(warning.FacingXZ.x, block.GetVector("_OriginFacing").z, 0.001f);
+
+            _brain.enabled = false;
+            visual.Refresh();
+            Assert.IsFalse(renderer.enabled);
+            _brain.enabled = true;
+            visual.Refresh();
+            Assert.IsTrue(renderer.enabled);
+            yield return TickToResolve();
+            visual.Refresh();
+            Assert.IsFalse(renderer.enabled);
+        }
+
+        [UnityTest]
+        public IEnumerator RegionalWarningHasItsOwnProgressAndMarker()
+        {
+            yield return Arena();
+            var visual = _bossObject.AddComponent<BossTelegraphVisual>();
+            for (int i = 0; i < BossCatalog.DraftCoreWatcherOverheatIntervalTicks + 200; ++i)
+            {
+                if (_brain.TryGetGimmickTelegraph(out _))
+                    break;
+                yield return _arena.Tick(1);
+            }
+            Assert.IsTrue(_brain.TryGetGimmickTelegraph(out BossTelegraph first));
+            visual.Refresh();
+            var marker = GameObject.Find("Boss regional warning");
+            Assert.IsNotNull(marker);
+            var renderer = marker.GetComponent<MeshRenderer>();
+            Assert.IsTrue(renderer.enabled);
+            yield return _arena.Tick(2);
+            visual.Refresh();
+            Assert.IsTrue(_brain.TryGetGimmickTelegraph(out BossTelegraph next));
+            Assert.Greater(next.Progress, first.Progress);
+            Assert.AreEqual(first.OriginXZ, next.OriginXZ);
+            var block = new MaterialPropertyBlock();
+            renderer.GetPropertyBlock(block);
+            Assert.AreEqual(1f, block.GetVector("_WarningData").w);
+            Assert.AreEqual(next.Progress, block.GetVector("_WarningData").z, 0.001f);
+            PrototypeArena.Kill(_boss);
+            visual.Refresh();
+            Assert.IsFalse(renderer.enabled);
+        }
 
         [UnityTest]
         public IEnumerator NothingLandsBeforeTheWarningIsUp()
