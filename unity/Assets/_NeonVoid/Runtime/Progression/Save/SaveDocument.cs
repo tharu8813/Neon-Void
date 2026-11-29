@@ -453,6 +453,33 @@ namespace NeonVoid.Progression.Save
             return copy;
         }
 
+        /// <summary>For a successor, only a run allocated after its generation began
+        /// may apply new commands. No active-run state is inferred or restored.</summary>
+        public bool RunBelongsToCurrentGeneration(long runId)
+        {
+            if (runId < 1 || runId > runsStarted) return false;
+            // Generation one predates any successor boundary. Keep its existing allocation contract.
+            if (vaccine.generation == 1) return true;
+            int boundary = 0;
+            foreach (var receipt in receipts)
+                if (receipt.command == "StartNextVaccine" &&
+                    SaveResultFields.TryGetInt(receipt.result, "generation", out int generation) &&
+                    generation == vaccine.generation)
+                    boundary = Math.Max(boundary, receipt.revisionApplied);
+            if (boundary <= 0) return false;
+            foreach (var receipt in receipts)
+                if (receipt.command == "AllocateRunId" && receipt.revisionApplied > boundary &&
+                    AllocateRunIdCommand.RunIdIn(receipt.result) == runId)
+                    return true;
+            return false;
+        }
+
+        public bool HasCommittedExtraction(long runId)
+        {
+            var receipt = FindReceipt(ExtractRunCommand.ReceiptIdFor(runId));
+            return receipt != null && receipt.command == "ExtractRun";
+        }
+
         /// <summary>The receipt with this id, or null. The store's idempotency check.</summary>
         public SaveReceiptRecord FindReceipt(string receiptId)
         {

@@ -66,6 +66,7 @@ namespace NeonVoid.Tests
         {
             // [확정] docs/04 section 2, row by row: 3 → 2 → 1 → 0, 허브에서 재시도 each time.
             Vaccine.carriedPluginInstanceIds.Add("carried-1");
+            _files.PersistFixture(_store);
 
             for (int sequence = 1; sequence <= 3; ++sequence)
             {
@@ -107,8 +108,11 @@ namespace NeonVoid.Tests
             Vaccine.permanentXp = 5000L;
             Vaccine.unusedStatPoints = 4;
             Vaccine.permanentLevel = 7;
+            Vaccine.permanentInvestments.Add(new StatInvestmentState { stat = "maxHealth", steps = 2, pointsSpent = 2 });
+            _files.PersistFixture(_store);
 
             Die(1);
+            Assert.AreEqual(1, Vaccine.permanentInvestments.Count, "survivable death lost permanent investment");
             Die(2);
             Die(3);
             SaveCommitResult fourth = Die(4);
@@ -122,6 +126,8 @@ namespace NeonVoid.Tests
             Assert.AreEqual(0, Vaccine.unusedStatPoints);
             Assert.AreEqual(1, Vaccine.permanentLevel);
             StringAssert.Contains("destroyed=true", fourth.Result);
+            Assert.IsEmpty(Vaccine.permanentInvestments);
+            StringAssert.Contains("investmentRowsLost=1", fourth.Result);
         }
 
         [Test]
@@ -146,6 +152,7 @@ namespace NeonVoid.Tests
             Vaccine.carriedPluginInstanceIds.Add("carried-1");
             Vaccine.carriedPluginInstanceIds.Add("carried-2");
             Vaccine.archivePluginInstanceIds.Add("archived-1");
+            _files.PersistFixture(_store);
 
             Die(1);
 
@@ -159,6 +166,7 @@ namespace NeonVoid.Tests
             // [확정] docs/04 section 2: 이미 승인된 영구 XP/포인트는 빼앗지 않는다.
             Vaccine.permanentXp = 1234L;
             Vaccine.unusedStatPoints = 3;
+            _files.PersistFixture(_store);
 
             Die(1);
 
@@ -170,6 +178,7 @@ namespace NeonVoid.Tests
         public void ASettlementIsAddedToPermanentStateOnASurvivableDeath()
         {
             Vaccine.permanentXp = 1000L;
+            _files.PersistFixture(_store);
 
             // 100 XP per level here, so 1300 XP has paid for 13 steps and the vaccine is level
             // 14 - up from the level 1 it was stuck at. The 2 settled points are on top of the
@@ -521,6 +530,7 @@ namespace NeonVoid.Tests
             // D-012 is open and no run tracks 미정산 XP, so zero is the only true figure.
             var service = new SaveDeathCommitService(_store);
             Vaccine.permanentXp = 500L;
+            _files.PersistFixture(_store);
 
             service.RequestDeathCommit(new DeathReport(DeathId.For(1L, 1, 1), 60L));
 
@@ -558,6 +568,7 @@ namespace NeonVoid.Tests
             Vaccine.carriedPluginInstanceIds.Add("plugin.kill_stack#a");
             Vaccine.carriedPluginInstanceIds.Add("plugin.lightweight#b");
             Vaccine.archivePluginInstanceIds.Add("plugin.arc_chain#c");
+            _files.PersistFixture(_store);
 
             Assert.IsTrue(Die(1).Acknowledged);
 
@@ -573,6 +584,7 @@ namespace NeonVoid.Tests
             // snapshot has already been cleared by the time anything reads it.
             Vaccine.carriedPluginInstanceIds.Add("plugin.kill_stack#a");
             Vaccine.carriedPluginInstanceIds.Add("plugin.lightweight#b");
+            _files.PersistFixture(_store);
 
             Assert.IsTrue(Die(1).Acknowledged);
 
@@ -595,12 +607,14 @@ namespace NeonVoid.Tests
             // part of that, and the receipt is what says how much of it there was.
             Vaccine.archivePluginInstanceIds.Add("plugin.arc_chain#c");
             Vaccine.archivePluginInstanceIds.Add("plugin.kill_stack#d");
+            _files.PersistFixture(_store);
 
             for (int i = 1; i <= 4; ++i)
             {
                 // Re-equipped between deaths, the way a player does: each death empties the
                 // 출전 list, so a card added once would be gone long before the fourth.
                 Vaccine.carriedPluginInstanceIds.Add($"plugin.lightweight#e{i}");
+                _files.PersistFixture(_store);
                 Assert.IsTrue(Die(i).Acknowledged, $"death {i}");
             }
 
@@ -620,9 +634,11 @@ namespace NeonVoid.Tests
             // A lost acknowledgement must not cost a second loadout any more than a second
             // clone. The receipt answers the retry.
             Vaccine.carriedPluginInstanceIds.Add("plugin.kill_stack#a");
+            _files.PersistFixture(_store);
             Assert.IsTrue(Die(1).Acknowledged);
 
             Vaccine.carriedPluginInstanceIds.Add("plugin.lightweight#b");
+            _files.PersistFixture(_store);
             Assert.IsTrue(Die(1).Acknowledged, "the retry was refused outright");
 
             Assert.AreEqual(

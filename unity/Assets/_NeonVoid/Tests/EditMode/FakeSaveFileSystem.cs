@@ -121,6 +121,14 @@ namespace NeonVoid.Tests
 
         public string Peek(string path) => _files.TryGetValue(path, out string c) ? c : null;
 
+        // Explicit fixture setup only. Older tests seeded the live document without
+        // persisting it; SaveStore now rejects that disk/memory mismatch.
+        public void PersistFixture(SaveStore store)
+        {
+            store.Snapshot.Validate();
+            Plant(store.Layout.SnapshotPath, SaveSerialization.Stamp(store.Snapshot));
+        }
+
         /// <summary>
         /// Replaces one substring in a stored file. Used to change a value without breaking the
         /// JSON, which is what a save edited by hand - or a single rotted byte inside a number -
