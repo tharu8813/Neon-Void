@@ -340,7 +340,11 @@ namespace NeonVoid.Tests.PlayModeTests
                     AssertFiniteNonnegative(report.enemyHealthRemoved,"damage");
                     AssertFiniteNonnegative(report.reportedHealthRemoved,"hit damage");
                     AssertFiniteNonnegative(report.enemyOutcomeHealingRequested,"requested healing");
-                    Assert.AreEqual(report.enemyHealthRemoved,report.reportedHealthRemoved,0.01);
+                    // Periodic status damage (e.g. Dismantle) has no credited attacker
+                    // and legitimately produces DamageTaken without a player HitLanded.
+                    Assert.LessOrEqual(report.reportedHealthRemoved,report.enemyHealthRemoved+0.01);
+                    if(scenario=="max_chain_shield")
+                        Assert.AreEqual(report.enemyHealthRemoved,report.reportedHealthRemoved,0.01);
                     Assert.AreEqual(report.castAttempts,report.successfulCasts+report.cooldownRefusals+
                         report.manaRefusals+report.otherRefusals);
                 }
