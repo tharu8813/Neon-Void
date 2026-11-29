@@ -66,14 +66,18 @@ namespace NeonVoid.Core
 
         public void Unregister(ISimulationTickReceiver receiver) => _receivers.Unregister(receiver);
 
+        public int CountReceivers<T>() where T : class, ISimulationTickReceiver => _receivers.CountOf<T>();
+
         private void Update()
         {
             int ticks = _clock.Advance(Time.deltaTime);
             if (ticks <= 0)
                 return;
 
+            long started = PerformanceCounters.StartTiming();
             for (int t = 0; t < ticks; ++t)
                 _receivers.Step(_clock.TickIndex - ticks + t + 1);
+            PerformanceCounters.RecordSimulation(started);
         }
     }
 }

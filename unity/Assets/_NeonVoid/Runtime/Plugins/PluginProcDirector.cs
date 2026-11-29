@@ -1172,7 +1172,10 @@ namespace NeonVoid.Plugins
             if (_router.PendingCount == 0)
                 return;
 
+            long started = PerformanceCounters.StartTiming();
             ProcDrainReport report = _router.Drain(Resolve);
+            PerformanceCounters.RecordProc(started, report.Resolved, report.TotalBlocked,
+                !report.CompletedWithinBudget);
             LastDrain = report;
 
             BlockedByInternalCooldown += report.BlockedByInternalCooldown;

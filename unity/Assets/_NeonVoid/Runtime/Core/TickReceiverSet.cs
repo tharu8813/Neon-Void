@@ -12,6 +12,15 @@ namespace NeonVoid.Core
         private readonly List<ISimulationTickReceiver> _pending = new List<ISimulationTickReceiver>();
         private bool _stepping, _hasHoles;
 
+        // Sample only between ticks. Pending registrations and holes are not live receivers.
+        public int CountOf<T>() where T : class, ISimulationTickReceiver
+        {
+            int count = 0;
+            foreach (var receiver in _active)
+                if (receiver is T) count++;
+            return count;
+        }
+
         public void Register(ISimulationTickReceiver receiver)
         {
             if(receiver==null || _active.Contains(receiver) || _pending.Contains(receiver)) return;

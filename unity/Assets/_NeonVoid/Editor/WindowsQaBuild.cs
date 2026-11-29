@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using NeonVoid.Progression.Save;
+using NeonVoid.Core;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
@@ -65,6 +66,8 @@ namespace NeonVoid.EditorTools
             real.boolValue = false;
             sandbox.boolValue = true;
             serialized.ApplyModifiedPropertiesWithoutUndo();
+            var monitor = new GameObject("QA Performance Capture").AddComponent<QaPerformanceCapture>();
+            monitor.Configure(head);
             EditorSceneManager.MarkSceneDirty(scene);
             if (!EditorSceneManager.SaveScene(scene))
                 throw new BuildFailedException("Could not save QA scene.");

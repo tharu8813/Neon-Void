@@ -17,3 +17,7 @@ Output: unity/Builds/WindowsQA/<head>/build-*/. Contains player/, build-report.j
 The validator checks required files, nonempty data, x64 PE headers, expected scene/identity/version, native BuildReport success and zero errors. It is not a substitute for binary malware review, dependency auditing, signing or an actual launch. Run the existing licensed EditMode/PlayMode verifier separately and collect Windows play evidence as listed in RELEASE_GATES.md. The supplied inventory is a review input, not a third-party license grant. Do not distribute until review and approval.
 
 Python CI exercises synthetic binary headers and manifest/hash logic only. The real build requires Unity and the Windows module and has not yet been executed for this change.
+
+## Performance capture
+
+After extracting a successful QA ZIP, run `NeonVoid-QA.exe --nv-performance` to collect a local 60-second capture after warm-up. See [performance capture](WINDOWS_PERFORMANCE_QA.md). No public telemetry or minimum specification claim.

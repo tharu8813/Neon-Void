@@ -1,0 +1,17 @@
+# Windows QA performance capture (P9)
+
+This opt-in monitor is added to the generated internal Windows QA loop scene by WindowsQaBuild. It is not automatically present in ordinary editor scenes. It does not activate in the Editor or a different product identity.
+
+Build the QA package as in WINDOWS_QA_BUILD.md, extract it, then from that folder run:
+
+```powershell
+.\NeonVoid-QA.exe --nv-performance
+```
+
+Ten seconds of warm-up, then 60 seconds of recording. Start at the hub, enter a mission and exercise actual combat; run a separate capture for a repeatable scenario (idle hub, CPU combat, GPU boss, heavy proc load, etc.). Keep resolution, quality, VSync/FPS and test sequence fixed, and record the scenario separately. For unrestricted throughput testing, set VSync off and FPS unlimited before launching. No synthetic combat is injected; no automation of gameplay, uploads, or changes to save policy. The existing QA sandbox is still used.
+
+Reports are under the QA player's Unity persistentDataPath, in performance/<UTC timestamp>-<random id>/. frames.csv contains each measured late-update interval in milliseconds, simulation receiver stepping CPU wall time, plugin drain wall time (a subset of simulation time; do NOT add them), resolved/blocked events, drains and budget failures, and observed mission phase (0 hub, 1 motherboard, 2 area, 3 extracted, 4 failed). It includes frame stalls and probe overhead; this is not GPU timing or exact present-to-present latency. summary.json includes commit, QA version, Unity version, non-unique CPU/GPU model, memory capacity, initial screen/settings, elapsed time, mean FPS computed from total elapsed intervals, nearest-rank p50/p95/p99/max, counts over 16.67/33.33/50ms, simulation and dropped ticks, proc totals, and roughly 1 Hz sampled peak registered actor/standard projectile/boomerang counts and Unity-allocated/managed-used memory. Registered actors include dead actors still registered. Sampled peaks are lower bounds, not exact peaks; allocated memory is not process RSS or GPU usage. No device identifiers, machine names or personal save contents are collected.
+
+Capture is bounded by 30,000 frames. A capacity stop or early exit is marked incomplete; only status=complete represents a full duration. A crash can leave no report. CPU/GPU model and initial settings are local evidence, not minimum specification approval; settings changes during capture invalidate comparisons. Reports are generated after recording, not during the measured interval. Do not use this report as a substitute for Unity Profiler/actual Windows play, verify repeated samples on target hardware, and retain raw reports for the reviewed commit. Actual performance, optimization claims and minimum specifications remain unverified.
+
+Synthetic EditMode tests cover nearest-rank statistics, invalid intervals and gated counter reset. Unity runtime execution and actual measured FPS are not established by repository CI.
