@@ -455,24 +455,9 @@ namespace NeonVoid.Combat.Skills
         {
             SkillShape shape = asset.Shape;
 
-            var field = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            field.name = $"NV Field ({asset.DocumentKey})";
-            field.transform.position = new Vector3(transform.position.x, 0.03f, transform.position.z);
-            // A cylinder primitive is 2 units tall, so 0.02 makes a disc on the floor.
-            field.transform.localScale = new Vector3(shape.RadiusUnits * 2f, 0.02f, shape.RadiusUnits * 2f);
-
-            // The visual must not take part in physics: the field does its own overlap query,
-            // and a collider here would shove the player and stop their shots.
-            CombatSurfaceVisual.RemovePrimitiveCollider(field);
-
-            if (fieldMaterial != null)
-            {
-                var renderer = field.GetComponent<Renderer>();
-                if (renderer != null)
-                    renderer.sharedMaterial = fieldMaterial;
-            }
-
-            field.AddComponent<PersistentDamageField>().Begin(
+            var field = CombatEffectPool.RentField(_runner,$"NV Field ({asset.DocumentKey})",
+                new Vector3(transform.position.x,0.03f,transform.position.z),shape.RadiusUnits,fieldMaterial);
+            field.Begin(
                 _actor, asset.Definition.Damage, asset.AppliedStatus, shape.RadiusUnits, shape.Field);
         }
 

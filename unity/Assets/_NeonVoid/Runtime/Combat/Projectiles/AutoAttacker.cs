@@ -432,21 +432,9 @@ namespace NeonVoid.Combat.Projectiles
                 float degrees = extraShotSpreadDegrees * 2f * Mathf.Floor(i / 2f + 0.5f) * side;
                 Vector3 aim = Quaternion.Euler(0f, i == 0 ? 0f : degrees, 0f) * direction;
 
-                var disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                disc.name = "NV Boomerang";
-                disc.transform.position = transform.position + aim * 1.0f;
-                disc.transform.localScale = new Vector3(0.5f, 0.06f, 0.5f);
-                CombatSurfaceVisual.RemovePrimitiveCollider(disc);
-
-                if (projectileMaterial != null)
-                {
-                    var renderer = disc.GetComponent<Renderer>();
-                    if (renderer != null)
-                        renderer.sharedMaterial = projectileMaterial;
-                }
-
+                var disc = CombatEffectPool.RentBoomerang(_runner,transform.position+aim*1.0f,projectileMaterial);
                 _boomerangsInFlight++;
-                disc.AddComponent<BoomerangProjectile>().Throw(
+                disc.Throw(
                     _actor,
                     BasicAttackRequest(),
                     aim,

@@ -219,44 +219,34 @@ namespace NeonVoid.Combat.AI
 
         private EnemyPerception BuildPerception()
         {
-            bool needsSight = _archetype.Brain.RequiresLineOfSight;
-            int written = 0;
-
-            for (int i = 0; i < _knownActors.Count; ++i)
+            int written=0;
+            // Compact dead Unity object references without allocating a sliced array each tick.
+            for(int i=_knownActors.Count-1;i>=0;i--)
+                if(_knownActors[i]==null) _knownActors.RemoveAt(i);
+            foreach(var actor in _knownActors)
             {
-                CombatActor actor = _knownActors[i];
-                if (actor == null)
-                    continue;
-
-                Vector3 p = actor.transform.position;
-
-                // Only cast when the archetype's decision depends on it. A contact attacker is
-                // already limited by having to reach its target, so the ray would be waste.
-                bool visible = !needsSight || HasLineOfSight(actor);
-
-                _perceptionBuffer[written++] = new PerceivedActor(
-                    actor.ActorId, new Vector2(p.x, p.z), actor.IsAlive, visible);
+                Vector3 p=actor.transform.position;
+                _perceptionBuffer[written++]=new PerceivedActor(actor.ActorId,new Vector2(p.x,p.z),actor.IsAlive);
             }
-
-            // Destroyed actors leave gaps; hand the brain only the part that is filled.
-            PerceivedActor[] candidates = _perceptionBuffer;
-            if (written != _perceptionBuffer.Length)
+            StatusContainer status=_self.Status;
+            Vector3 self=transform.position;
+            var perception=new EnemyPerception(new Vector2(self.x,self.z),_perceptionBuffer,
+                stunned:status.Has(StatusEffectId.Stun),rooted:status.Has(StatusEffectId.Root),
+                speedMultiplier:_self.MoveSpeedMultiplier,candidateCount:written);
+            // Target selection does not depend on LOS. Only the selected living target needs a ray.
+            if(_archetype.Brain.RequiresLineOfSight && !perception.Stunned)
             {
-                candidates = new PerceivedActor[written];
-                System.Array.Copy(_perceptionBuffer, candidates, written);
+                int id=EnemyBrain.ResolveTarget(_state,perception,_archetype.Brain);
+                for(int i=0;i<written;i++)
+                {
+                    var candidate=_perceptionBuffer[i];
+                    if(candidate.ActorId!=id) continue;
+                    _perceptionBuffer[i]=new PerceivedActor(id,candidate.PositionXZ,candidate.IsAlive,
+                        HasLineOfSight(_knownActors[i]));
+                    break;
+                }
             }
-
-            StatusContainer status = _self.Status;
-            Vector3 self = transform.position;
-
-            return new EnemyPerception(
-                new Vector2(self.x, self.z),
-                candidates,
-                stunned: status.Has(StatusEffectId.Stun),
-                rooted: status.Has(StatusEffectId.Root),
-                // The same function the player's movement reads, so 구속 cannot come to mean
-                // one thing for an enemy and another for the player.
-                speedMultiplier: _self.MoveSpeedMultiplier);
+            return perception;
         }
 
         /// <summary>

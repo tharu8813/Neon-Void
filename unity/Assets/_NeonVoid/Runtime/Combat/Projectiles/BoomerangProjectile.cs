@@ -60,6 +60,12 @@ namespace NeonVoid.Combat.Projectiles
         private System.Action _returned;
         private SimulationRunner _runner;
         private CombatSurfaceVisual _visual;
+        private CombatEffectPool _pool;
+
+        internal void BindPool(CombatEffectPool pool,SimulationRunner runner)
+        {
+            _pool=pool; _runner=runner;
+        }
 
         int ISimulationTickReceiver.TickOrder => SimulationRunner.Order.Projectiles;
 
@@ -111,9 +117,10 @@ namespace NeonVoid.Combat.Projectiles
             _returning = false;
             _thrown = true;
             _hitThisLeg.Clear();
-            _visual = CombatSurfaceVisual.Bind(gameObject, CombatSurfaceKind.Boomerang, _areaRadiusUnits);
+            if(_visual==null) _visual=CombatSurfaceVisual.Bind(gameObject,CombatSurfaceKind.Boomerang,_areaRadiusUnits);
+            else _visual.Reset(CombatSurfaceKind.Boomerang,_areaRadiusUnits);
 
-            _runner = FindFirstObjectByType<SimulationRunner>();
+            if(_runner==null) _runner=FindFirstObjectByType<SimulationRunner>();
             if (_runner != null)
             {
                 _runner.Register(this);
@@ -216,13 +223,14 @@ namespace NeonVoid.Combat.Projectiles
 
         private void Despawn()
         {
-            _thrown = false;
+            if(!_thrown) return;
+            _thrown=false;
+            if(_runner!=null) _runner.Unregister(this);
             Release();
-
-            if (_runner != null)
-                _runner.Unregister(this);
-
-            Destroy(gameObject);
+            _attacker=null;
+            _hitThisLeg.Clear();
+            if(_pool!=null) _pool.Return(this);
+            else Destroy(gameObject);
         }
 
         /// <summary>Lifts the hold on the basic attack. Safe to call more than once.</summary>
@@ -242,6 +250,9 @@ namespace NeonVoid.Combat.Projectiles
             if (_runner != null)
                 _runner.Unregister(this);
 
+            _thrown=false;
+            _attacker=null;
+            _hitThisLeg.Clear();
             // Destroyed by something other than its own flight: still release, or the attacker
             // waits for a 귀환 that can no longer happen.
             Release();

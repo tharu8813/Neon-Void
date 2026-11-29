@@ -32,6 +32,11 @@ namespace NeonVoid.Combat.Skills
         private bool _active;
         private SimulationRunner _runner;
         private CombatSurfaceVisual _visual;
+        private NeonVoid.Combat.Projectiles.CombatEffectPool _pool;
+        internal void BindPool(NeonVoid.Combat.Projectiles.CombatEffectPool pool,SimulationRunner runner)
+        {
+            _pool=pool; _runner=runner;
+        }
 
         // Reused so a damage event allocates nothing, and so one actor with several colliders
         // inside the field is still damaged once.
@@ -55,17 +60,25 @@ namespace NeonVoid.Combat.Skills
             _schedule = schedule;
             _elapsedTicks = 0;
             _active = true;
-            _visual = CombatSurfaceVisual.Bind(gameObject, CombatSurfaceKind.Field, _radiusUnits);
+            _damagedThisEvent.Clear();
+            if(_visual==null) _visual=CombatSurfaceVisual.Bind(gameObject,CombatSurfaceKind.Field,_radiusUnits);
+            else _visual.Reset(CombatSurfaceKind.Field,_radiusUnits);
 
-            _runner = FindFirstObjectByType<SimulationRunner>();
+            if(_runner==null) _runner=FindFirstObjectByType<SimulationRunner>();
             if (_runner != null)
                 _runner.Register(this);
             else
+            {
                 Debug.LogError($"{name}: no SimulationRunner; this field will never burn.", this);
+                Despawn();
+            }
         }
 
         private void OnDisable()
         {
+            _active=false;
+            _owner=null;
+            _damagedThisEvent.Clear();
             if (_runner != null)
                 _runner.Unregister(this);
         }
@@ -136,7 +149,10 @@ namespace NeonVoid.Combat.Skills
             _active = false;
             if (_runner != null)
                 _runner.Unregister(this);
-            Destroy(gameObject);
+            _owner=null;
+            _damagedThisEvent.Clear();
+            if(_pool!=null) _pool.Return(this);
+            else Destroy(gameObject);
         }
     }
 }

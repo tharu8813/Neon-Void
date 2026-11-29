@@ -38,6 +38,59 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator BoomerangPoolReleasesEachFlightExactlyOnce()
+        {
+            _arena=PrototypeArena.Build();
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            int released=0;
+            var position=_arena.Player.transform.position;
+            var disc=CombatEffectPool.RentBoomerang(_arena.Runner,position,null);
+            var damage=new DamageRequest {Flat=1f,Type=DamageType.True};
+            disc.Throw(_arena.Player,damage,Vector3.right,1f,1,0.1f,1f,()=>released++);
+            ((NeonVoid.Core.ISimulationTickReceiver)disc).OnSimulationTick(0);
+            Assert.IsFalse(disc.gameObject.activeSelf);
+            Assert.AreEqual(1,released);
+            var next=CombatEffectPool.RentBoomerang(_arena.Runner,position+Vector3.right*5f,null);
+            Assert.AreSame(disc,next);
+            next.Throw(_arena.Player,damage,Vector3.forward,1f,10,0.1f,1f,()=>released++);
+            Assert.IsFalse(next.IsReturning);
+            Assert.AreEqual(0,next.CaughtThisLeg);
+            next.gameObject.SetActive(false);
+            next.gameObject.SetActive(true);
+            next.gameObject.SetActive(false);
+            Assert.AreEqual(2,released);
+        }
+
+        [UnityTest]
+        public IEnumerator FieldPoolResetsScheduleRadiusAndVisualPhase()
+        {
+            _arena=PrototypeArena.Build();
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var p=new Vector3(0f,10f,0f);
+            var damage=new DamageRequest {Flat=1f,Type=DamageType.True};
+            var field=CombatEffectPool.RentField(_arena.Runner,"first",p,1f,null);
+            field.Begin(_arena.Player,damage,SkillStatusEffect.None,1f,FieldSchedule.Of(1,1));
+            var tick=(NeonVoid.Core.ISimulationTickReceiver)field;
+            tick.OnSimulationTick(0); tick.OnSimulationTick(1);
+            Assert.IsFalse(field.gameObject.activeSelf);
+            var second=CombatEffectPool.RentField(_arena.Runner,"second",p,2f,null);
+            Assert.AreSame(field,second);
+            second.Begin(_arena.Player,damage,SkillStatusEffect.None,2f,FieldSchedule.Of(3,2));
+            tick.OnSimulationTick(2);
+            Assert.IsTrue(second.gameObject.activeSelf);
+            var block=new MaterialPropertyBlock();
+            second.GetComponent<Renderer>().GetPropertyBlock(block);
+            Assert.AreEqual(2f,block.GetVector("_CueData").z);
+            Assert.AreEqual(1f,block.GetVector("_CueData").y);
+            tick.OnSimulationTick(3);tick.OnSimulationTick(4);
+            Assert.IsTrue(second.gameObject.activeSelf);
+            tick.OnSimulationTick(5);
+            Assert.IsFalse(second.gameObject.activeSelf);
+        }
+
+        [UnityTest]
         public IEnumerator OrdinaryShotsReuseObjectAndResetLaunchState()
         {
             _arena=PrototypeArena.Build();
