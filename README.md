@@ -87,3 +87,7 @@ python tools/ci/run_unity_local.py
 [빌드 및 패키징 실행 문서](docs/WINDOWS_QA_BUILD.md)에 따라 라이선스가 있는 Windows PC에서 `python tools/ci/build_windows_qa.py --editor <Unity.exe 경로>`를 실행할 수 있습니다. 원본 체크아웃과 실제 저장을 변경하지 않는 QA 전용 빌드이며 정식 출시가 아닙니다. 실제 빌드 및 Windows 플레이는 별도 확인이 필요합니다.
 
 **제3자 패키지나 에셋을 쓰는 것은 적극 허용합니다.** 단 출처·라이선스·버전·배포 권한 확인 없이 소스 저장소에 넣거나 유료 에셋을 무단 복제하지 않습니다. 자세한 기준은 `docs/09_EXTERNAL_ASSETS.md`에 있습니다.
+
+## 통합 내부 QA
+
+[통합 검증 절차](docs/FINAL_QA.md): 라이선스가 있는 Windows 환경에서 `python tools/ci/run_integrated_qa.py --editor <Unity.exe 경로>`를 실행한다. 저장소 검사, Unity 두 시험, 밸런스 및 내부 QA ZIP을 한 커밋 기준으로 검증하며 출시 승인은 별도다.

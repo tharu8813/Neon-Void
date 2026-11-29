@@ -241,14 +241,18 @@ def package(player, archive, report, manifest, gates):
     return sha
 
 
-def run(root, editor, version):
+def run(root, editor, version, evidence_dir=None):
     require(VERSION.fullmatch(version), "use a QA version such as 0.0.0-qa or 0.0.0-qa.1")
     head = git(root, "rev-parse", "HEAD")
     require(HEAD.fullmatch(head), "invalid Git HEAD")
     require(not git(root, "status", "--porcelain", "--untracked-files=all"), "use a clean checkout")
     parent = root / "unity/Builds/WindowsQA" / head
     parent.mkdir(parents=True, exist_ok=True)
-    directory = Path(tempfile.mkdtemp(prefix="build-", dir=parent))
+    if evidence_dir is None:
+        directory = Path(tempfile.mkdtemp(prefix="build-", dir=parent))
+    else:
+        directory = Path(evidence_dir).resolve()
+        directory.mkdir(parents=True, exist_ok=False)
     evidence = {"head": head, "version": version, "status": "failed", "scope": "internal QA only"}
     print(f"Build evidence: {directory}", flush=True)
     try:

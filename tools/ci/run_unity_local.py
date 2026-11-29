@@ -18,14 +18,18 @@ def git(root, *args):
     return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
 
 
-def run_verification(root, cli):
+def run_verification(root, cli, evidence_dir=None):
     sha = git(root, "rev-parse", "HEAD")
     if git(root, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("Commit/stash changes first; evidence must identify a clean checkout.")
 
     parent = root / "unity" / "Logs" / "verification" / sha
     parent.mkdir(parents=True, exist_ok=True)
-    directory = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+    if evidence_dir is None:
+        directory = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+    else:
+        directory = Path(evidence_dir).resolve()
+        directory.mkdir(parents=True, exist_ok=False)
     evidence = {"head": sha, "environment": "local", "status": "failed", "modes": {}}
     print(f"Evidence directory: {directory}", flush=True)
     try:

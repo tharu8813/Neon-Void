@@ -17,7 +17,7 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def run(root, editor):
+def run(root, editor, evidence_dir=None):
     head = git(root, "rev-parse", "HEAD")
     if git(root, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("Use a clean checkout.")
@@ -25,7 +25,11 @@ def run(root, editor):
         encoding="utf-8").splitlines()[0].split(":", 1)[1].strip()
     parent = root / "unity/Logs/balance-verification" / head
     parent.mkdir(parents=True, exist_ok=True)
-    directory = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+    if evidence_dir is None:
+        directory = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+    else:
+        directory = Path(evidence_dir).resolve()
+        directory.mkdir(parents=True, exist_ok=False)
     native = directory / "results.xml"
     log = directory / "unity.log"
     evidence = {"head": head, "unity_version": version, "status": "failed",
