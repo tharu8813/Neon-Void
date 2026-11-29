@@ -249,6 +249,10 @@
 
 - QA Windows 전용 opt-in 성능 기록: 10초 워밍업/60초 캡처, 최대 30,000프레임, FPS/프레임 p50·p95·p99·최대/긴 프레임, 실제 simulation step 및 proc drain 벽시계 비용, 해결/차단/예산 오류, 드롭 틱, 약 1Hz 등록 객체/메모리 표본. 원본 CSV/커밋·하드웨어/초기 설정 JSON. 일반 실행 계측 비활성, 게임 규칙·저장 정책 변경 없음. EditMode 6 케이스 작성, 실제 Windows/GPU/최소 사양 미검증. [측정 절차](WINDOWS_PERFORMANCE_QA.md).
 
+## P9 전투 hot path 최적화 5차
+
+- TickReceiverSet 중복 등록 HashSet 및 동순위 유지 upper-bound 삽입, pending 취소/재등록 순서 유지. ProcChainPath 불변 부모 공유로 Append 배열 복사 제거, ProcDecision의 진단 문자열 지연 생성/캐시, 빈 예산 거부 목록 공유. 큐 FIFO/내부 CD/순환·예산 규칙 변경 없음. EditMode 4개 추가. 실제 프레임/GC/Unity 실행 실측 없음. [성능 비교 절차](WINDOWS_PERFORMANCE_QA.md).
+
 ## 저장/QA 차단 정책
 
 - 자동 `Repository integrity and Python tests (no Unity runtime)`는 라이선스 비의존 구조·데이터·검증기 검사이며, C# 컴파일/Unity 실행 통과의 증거가 아니다. 동일 워크플로를 수동 실행했을 때의 `Unity verification gate`는 라이선스 확인, 검증기 자체 테스트, EditMode와 PlayMode의 실제 통과 증거가 모두 있어야 성공한다. 라이선스 미설정/skip, XML 누락, 0개 통과 또는 결과 불일치는 검증 실패다. 로컬 Unity Hub 환경의 검증은 해당 head SHA 및 두 원본 XML을 별도로 기록한다. Windows 독립 실행 빌드와 수동 QA는 별도 게이트다. 로컬 검증은 `python tools/ci/run_unity_local.py`로 실행하고 생성된 `summary.json`과 원본 XML을 같은 커밋의 증거로 보관한다. 로컬 증거는 hosted 체크를 자동으로 통과시키지 않는다.

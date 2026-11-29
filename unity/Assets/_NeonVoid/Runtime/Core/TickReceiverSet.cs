@@ -10,6 +10,7 @@ namespace NeonVoid.Core
     {
         private readonly List<ISimulationTickReceiver> _active = new List<ISimulationTickReceiver>();
         private readonly List<ISimulationTickReceiver> _pending = new List<ISimulationTickReceiver>();
+        private readonly HashSet<ISimulationTickReceiver> _registered = new HashSet<ISimulationTickReceiver>();
         private bool _stepping, _hasHoles;
 
         // Sample only between ticks. Pending registrations and holes are not live receivers.
@@ -23,22 +24,30 @@ namespace NeonVoid.Core
 
         public void Register(ISimulationTickReceiver receiver)
         {
-            if(receiver==null || _active.Contains(receiver) || _pending.Contains(receiver)) return;
+            if(receiver==null || !_registered.Add(receiver)) return;
             if(_stepping) _pending.Add(receiver);
             else Insert(receiver);
         }
 
         private void Insert(ISimulationTickReceiver receiver)
         {
-            int index=_active.Count;
-            while(index>0 && _active[index-1].TickOrder>receiver.TickOrder) index--;
-            _active.Insert(index,receiver);
+            // Upper bound preserves insertion order among equal priorities. Insert only
+            // outside Step or after its holes have been compacted.
+            int low = 0, high = _active.Count;
+            int order = receiver.TickOrder;
+            while (low < high)
+            {
+                int mid = low + (high - low) / 2;
+                if (_active[mid].TickOrder <= order) low = mid + 1;
+                else high = mid;
+            }
+            _active.Insert(low, receiver);
         }
 
         public void Unregister(ISimulationTickReceiver receiver)
         {
-            if(receiver==null) return;
-            _pending.Remove(receiver);
+            if(receiver==null || !_registered.Remove(receiver)) return;
+            if (_pending.Remove(receiver)) return;
             int index=_active.IndexOf(receiver);
             if(index<0) return;
             if(_stepping) { _active[index]=null; _hasHoles=true; }

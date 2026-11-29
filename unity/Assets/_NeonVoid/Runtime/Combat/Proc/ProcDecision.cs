@@ -38,15 +38,30 @@ namespace NeonVoid.Combat.Proc
         public readonly int TargetActorId;
 
         /// <summary>Ancestry at the moment of the decision, for diagnostics.</summary>
-        public readonly string ChainPath;
+        private readonly string _chainText;
+        private readonly ProcChainPath _path;
+        public string ChainPath => _path == null ? _chainText : _path.ToString();
 
         public ProcDecision(ProcVerdict verdict, int effectId, int targetActorId, string chainPath)
         {
             Verdict = verdict;
             EffectId = effectId;
             TargetActorId = targetActorId;
-            ChainPath = chainPath;
+            _chainText = chainPath;
+            _path = null;
         }
+
+        private ProcDecision(ProcVerdict verdict, int effectId, int targetActorId, ProcChainPath path)
+        {
+            Verdict = verdict;
+            EffectId = effectId;
+            TargetActorId = targetActorId;
+            _chainText = null;
+            _path = path;
+        }
+
+        internal static ProcDecision FromPath(ProcVerdict verdict, int effectId, int targetActorId,
+            ProcChainPath path) => new ProcDecision(verdict, effectId, targetActorId, path);
 
         public bool IsAllowed => Verdict == ProcVerdict.Allowed;
 

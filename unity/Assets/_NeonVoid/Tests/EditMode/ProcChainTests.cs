@@ -228,6 +228,42 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void SharedAncestryRetainsSiblingIsolationAndDiagnosticOrder()
+        {
+            var parent = ProcChainPath.Root.Append(1, 10).Append(2, 11);
+            var left = parent.Append(1, 12);
+            var right = parent.Append(3, 13);
+            Assert.AreEqual(2, parent.Depth);
+            Assert.AreEqual(3, left.Depth);
+            Assert.AreEqual(2, left.CountEffect(1));
+            Assert.AreEqual(1, right.CountEffect(1));
+            Assert.IsFalse(right.ContainsEffectOnTarget(1, 12));
+            Assert.AreEqual(13, right.CausalParent.Value.TargetActorId);
+            Assert.IsNull(ProcChainPath.Root.CausalParent);
+            Assert.AreEqual("1@10 -> 2@11 -> 1@12", left.ToString());
+            Assert.AreEqual("1@10 -> 2@11 -> 3@13", right.ToString());
+            Assert.AreSame(left.ToString(), left.ToString());
+        }
+
+        [Test]
+        public void LazyDecisionDiagnosticsRetainTheOriginalPathAfterLaterDrains()
+        {
+            var guard = new ProcChainGuard(maxChainDepth: 2);
+            var queue = new ProcQueue(guard);
+            var path = ProcChainPath.Root.Append(1, 10).Append(2, 11);
+            var refused = queue.TryEnqueue(3, 1, 12, path, 0);
+            Assert.AreEqual(ProcVerdict.BlockedByDepthBudget, refused.Verdict);
+            var report = queue.Drain((evt, q) => Assert.Fail("unexpected allowed event"));
+            Assert.AreEqual(1, report.BudgetRefusals.Count);
+            var later = queue.Drain((evt, q) => {});
+            Assert.AreEqual(0, later.BudgetRefusals.Count);
+            Assert.AreSame(later.BudgetRefusals, queue.Drain((evt, q) => {}).BudgetRefusals);
+            Assert.AreEqual("1@10 -> 2@11", report.BudgetRefusals[0].ChainPath);
+            Assert.AreEqual("1@10 -> 2@11", refused.ChainPath);
+            Assert.AreEqual("manual", new ProcDecision(ProcVerdict.Allowed, 1, 2, "manual").ChainPath);
+        }
+
+        [Test]
         public void DepthBudgetRefusalIsReportedAsAResourceFailureNotAsARuleOutcome()
         {
             var guard = new ProcChainGuard(maxChainDepth: 2);
