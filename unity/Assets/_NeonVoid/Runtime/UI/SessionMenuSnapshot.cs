@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
 using NeonVoid.Progression.Save;
 
 namespace NeonVoid.UI
@@ -16,7 +19,7 @@ namespace NeonVoid.UI
         }
 
         public static SessionMenuSnapshot From(SaveDocument document, SaveCommitReadiness readiness,
-            SlotBootstrapVerdict verdict, string slot)
+            SlotBootstrapVerdict verdict, string slot, int? unsettledPurifiedRuns = null)
         {
             string label = readiness == SaveCommitReadiness.Sandbox ? "샌드박스 저장 · 실제 백신과 분리" :
                 readiness == SaveCommitReadiness.Committing ? "실제 저장 연결" :
@@ -35,6 +38,13 @@ namespace NeonVoid.UI
                 notice = "최종 파기된 백신입니다. 이 메뉴는 새 백신을 생성하거나 복구하지 않습니다.";
             else if (ready && verdict == SlotBootstrapVerdict.StartedNextVaccine)
                 notice += " 기존 자동 준비 정책으로 다음 세대가 생성되었습니다.";
+            if (ready && vaccine != null && vaccine.alive)
+            {
+                int count = unsettledPurifiedRuns ?? CountUnsettledPurifiedRuns(document);
+                if (count > 0)
+                    notice += $"\n정화 기록은 있으나 철수·사망 정산 기록이 없는 의뢰: {count}개. " +
+                        "이전 의뢰 재개·포기 정책은 미확정입니다. 이어하기는 허브 입장이며 이전 의뢰를 복원하지 않습니다.";
+            }
             string identity = vaccine == null ? "저장된 백신 정보 없음" :
                 vaccine.alive ? $"백신 · 세대 {vaccine.generation}" : $"최종 파기 · 세대 {vaccine.generation}";
             string growth = vaccine == null ? "영구 성장 —" :
@@ -48,6 +58,73 @@ namespace NeonVoid.UI
                 verdict == SlotBootstrapVerdict.CreatedSlot || verdict == SlotBootstrapVerdict.StartedNextVaccine
                     ? "새 백신으로 허브 입장" : "이어하기 · 허브 입장";
             return new SessionMenuSnapshot(label,identity,growth,clones,plugins,notice,action,enter);
+        }
+
+        /// <summary>
+        /// Read-only evidence, NOT a reconstructed run or a crash detector (D-001/D-017).
+        /// A run allocation alone proves no gameplay, since bootstrap also allocates one.
+        /// Only committed purification receipts without committed extraction/death count.
+        /// Historical generations retain receipts for dedupe but are excluded from this notice.
+        /// </summary>
+        public static int CountUnsettledPurifiedRuns(SaveDocument document)
+        {
+            if (document?.vaccine == null || !document.vaccine.alive || document.receipts == null)
+                return 0;
+            int generationStart = 0;
+            foreach (var receipt in document.receipts)
+                if (receipt != null && receipt.command == "StartNextVaccine")
+                    generationStart = Math.Max(generationStart, receipt.revisionApplied);
+
+            var purified = new HashSet<long>();
+            var settled = new HashSet<long>();
+            foreach (var receipt in document.receipts)
+            {
+                if (receipt == null || receipt.revisionApplied <= generationStart ||
+                    string.IsNullOrEmpty(receipt.receiptId)) continue;
+                string id = receipt.receiptId;
+                long run;
+                switch (receipt.command)
+                {
+                    case "CleanseHardware":
+                        if (!id.StartsWith("cleanse:", StringComparison.Ordinal)) break;
+                        int end = id.IndexOf(':', 8);
+                        if (end > 8 && end < id.Length - 1 &&
+                            TryRun(id.Substring(8, end - 8), document.runsStarted, out run))
+                            purified.Add(run);
+                        break;
+                    case "ExtractRun":
+                        if (id.StartsWith("extract:", StringComparison.Ordinal) &&
+                            TryRun(id.Substring(8), document.runsStarted, out run))
+                            settled.Add(run);
+                        break;
+                    case "RegisterDeath":
+                        if (TryDeathRun(id, document.runsStarted, out run))
+                            settled.Add(run);
+                        break;
+                }
+            }
+            purified.ExceptWith(settled);
+            return purified.Count;
+        }
+
+        private static bool TryRun(string text, int maxRun, out long run) =>
+            long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out run) &&
+            run > 0 && run <= maxRun;
+
+        private static bool TryDeathRun(string id, int maxRun, out long run)
+        {
+            run = 0;
+            const string prefix = "death:run";
+            if (!id.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            int actor = id.IndexOf("-actor", prefix.Length, StringComparison.Ordinal);
+            if (actor <= prefix.Length) return false;
+            int death = id.IndexOf("-death", actor + 6, StringComparison.Ordinal);
+            if (death <= actor + 6) return false;
+            return TryRun(id.Substring(prefix.Length, actor - prefix.Length), maxRun, out run) &&
+                int.TryParse(id.Substring(actor + 6, death - actor - 6), NumberStyles.None,
+                    CultureInfo.InvariantCulture, out int actorId) && actorId > 0 &&
+                int.TryParse(id.Substring(death + 6), NumberStyles.None,
+                    CultureInfo.InvariantCulture, out int sequence) && sequence > 0;
         }
     }
 }

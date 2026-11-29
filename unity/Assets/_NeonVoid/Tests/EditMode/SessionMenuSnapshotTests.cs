@@ -6,6 +6,76 @@ namespace NeonVoid.Tests
 {
     public sealed class SessionMenuSnapshotTests
     {
+        private static void Receipt(SaveDocument doc, string command, string id, int revision)
+        {
+            doc.receipts.Add(new SaveReceiptRecord
+            {
+                command=command, receiptId=id, revisionApplied=revision
+            });
+        }
+
+        [Test]
+        public void NoticeCountsPurifiedRunsWithoutSettlementNotAllocatedRuns()
+        {
+            var doc = SaveDocument.NewSlot("slot-1", "fixture");
+            doc.runsStarted = 5;
+            Receipt(doc, "AllocateRunId", "beginrun:unused", 2);
+            Receipt(doc, "CleanseHardware", "cleanse:1:CPU", 3);
+            Receipt(doc, "CleanseHardware", "cleanse:1:GPU", 4);
+            Receipt(doc, "CleanseHardware", "cleanse:2:CPU", 5);
+            Receipt(doc, "ExtractRun", "extract:2", 6);
+            Receipt(doc, "CleanseHardware", "cleanse:3:RAM", 7);
+            Receipt(doc, "RegisterDeath", "death:run3-actor1-death1", 8);
+            Receipt(doc, "CleanseHardware", "cleanse:4:SSD", 9);
+            int copies = doc.vaccine.copiesRemaining;
+            int count = doc.receipts.Count;
+            var menu = SessionMenuSnapshot.From(doc, SaveCommitReadiness.Committing,
+                SlotBootstrapVerdict.Ready, "slot-1");
+            Assert.AreEqual(2, SessionMenuSnapshot.CountUnsettledPurifiedRuns(doc));
+            StringAssert.Contains("의뢰: 2개", menu.Notice);
+            StringAssert.Contains("이전 의뢰를 복원하지 않습니다", menu.Notice);
+            Assert.IsTrue(menu.CanEnter);
+            Assert.AreEqual(copies, doc.vaccine.copiesRemaining);
+            Assert.AreEqual(count, doc.receipts.Count);
+            Receipt(doc, "ExtractRun", "extract:1", 10);
+            Assert.AreEqual(1, SessionMenuSnapshot.CountUnsettledPurifiedRuns(doc));
+        }
+
+        [Test]
+        public void OldGenerationsAndMalformedReceiptsAreNotTreatedAsCurrentRuns()
+        {
+            var doc = SaveDocument.NewSlot("slot-1", "fixture");
+            doc.runsStarted = 4;
+            doc.vaccine.generation = 2;
+            Receipt(doc, "CleanseHardware", "cleanse:1:CPU", 2);
+            Receipt(doc, "StartNextVaccine", "nextvaccine:after-g1", 3);
+            Receipt(doc, "CleanseHardware", "cleanse:2:RAM", 4);
+            Receipt(doc, "CleanseHardware", "cleanse:99:GPU", 5);
+            Receipt(doc, "CleanseHardware", "cleanse:3:", 6);
+            Receipt(doc, "Other", "cleanse:3:SSD", 7);
+            Receipt(doc, "RegisterDeath", "death:run2-actor0-death1", 8);
+            Receipt(doc, "ExtractRun", "extract:2:extra", 9);
+            Assert.AreEqual(1, SessionMenuSnapshot.CountUnsettledPurifiedRuns(doc));
+            Receipt(doc, "RegisterDeath", "death:run2-actor9-death1", 10);
+            Assert.AreEqual(0, SessionMenuSnapshot.CountUnsettledPurifiedRuns(doc));
+        }
+
+        [Test]
+        public void NoticeDoesNotOverrideHaltedOrDestroyedState()
+        {
+            var doc = SaveDocument.NewSlot("slot-1", "fixture");
+            doc.runsStarted = 1;
+            Receipt(doc, "CleanseHardware", "cleanse:1:CPU", 2);
+            var halted = SessionMenuSnapshot.From(doc, SaveCommitReadiness.Halted,
+                SlotBootstrapVerdict.Halted, "slot-1");
+            Assert.IsFalse(halted.CanEnter);
+            StringAssert.DoesNotContain("의뢰: 1개", halted.Notice);
+            doc.vaccine.alive = false;
+            Assert.AreEqual(0, SessionMenuSnapshot.CountUnsettledPurifiedRuns(doc));
+            Assert.IsFalse(SessionMenuSnapshot.From(doc, SaveCommitReadiness.Committing,
+                SlotBootstrapVerdict.AwaitingNextVaccine, "slot-1").CanEnter);
+        }
+
         [Test]
         public void LastCloneIsNotFinalDestruction()
         {

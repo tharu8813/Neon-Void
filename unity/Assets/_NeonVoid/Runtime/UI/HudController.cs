@@ -913,11 +913,24 @@ namespace NeonVoid.UI
             DrawSessionMenu();
         }
 
-        private SessionMenuSnapshot ReadSession() => SessionMenuSnapshot.From(
-            save != null ? save.Store?.Snapshot : null,
-            save != null ? save.Readiness : SaveCommitReadiness.SwitchedOff,
-            save != null ? save.Result.Verdict : SlotBootstrapVerdict.NotConnected,
-            save != null ? save.Store?.Layout.SlotId : null);
+        // SaveStore publishes a new snapshot after commit/recovery. Avoid scanning its
+        // lifetime receipt history at 60 Hz; this diagnostic is read-only.
+        private SaveDocument _sessionReceiptSnapshot;
+        private int _sessionUnsettledPurifiedRuns;
+
+        private SessionMenuSnapshot ReadSession()
+        {
+            var document = save != null ? save.Store?.Snapshot : null;
+            if (!ReferenceEquals(document, _sessionReceiptSnapshot))
+            {
+                _sessionReceiptSnapshot = document;
+                _sessionUnsettledPurifiedRuns = SessionMenuSnapshot.CountUnsettledPurifiedRuns(document);
+            }
+            return SessionMenuSnapshot.From(document,
+                save != null ? save.Readiness : SaveCommitReadiness.SwitchedOff,
+                save != null ? save.Result.Verdict : SlotBootstrapVerdict.NotConnected,
+                save != null ? save.Store?.Layout.SlotId : null, _sessionUnsettledPurifiedRuns);
+        }
 
         private void DrawSessionMenu()
         {
