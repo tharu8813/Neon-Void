@@ -83,3 +83,16 @@ Remove-Item Env:NEON_VOID_BALANCE_OUTPUT
 - 정지 중에는 두 카운트다운 모두 계속 멈춘다. 기능고장으로 실패한 공격은 시도 당시 간격을 소비한다. 부메랑은 귀환과 간격 만료를 모두 만족해야 다음 기본 발리가 가능하며, 이미 얻은 연사는 별도다. 진행 중 쿨다운을 버프 변경 시 재산정하거나 연사 사이 빈 큐의 정책을 바꾸지 않는다.
 - 극소 양수 공격속도에서 정수 변환 전 최대 간격을 제한해 오버플로가 1틱 공격으로 바뀌지 않게 한다. 상한/기본 공격속도/연사 설정값과 저장 규칙은 유지한다.
 - PlayMode 정확 간격 5개 및 기존 기본 밸런스 스모크 강화, EditMode 극소 속도 3개 케이스 추가. 실제 Unity 실행 및 밸런스 재측정은 아직 필요하다.
+
+## P7 실측 증거 수집 및 결과 검증 (6차)
+
+활성화된 Windows Unity Hub 환경에서 에디터의 실제 설치 경로를 지정한다. 프로젝트는 닫고 clean checkout에서 실행한다.
+
+```powershell
+python tools/ci/run_balance_trials.py --editor "C:\Program Files\Unity\Hub\Editor\6000.3.24f1\Editor\Unity.exe"
+```
+
+- 매번 새로운 `unity/Logs/balance-verification/<head>/run-*/`에 native XML, Unity 로그, 8개 JSON, 비교 CSV와 SHA-256 해시를 담은 summary.json을 기록한다. 종료 코드, opt-in 테스트의 실제 Passed, 전체 JSON 검증, 프로젝트 버전, 동일 clean HEAD를 확인해야 성공한다. 라이선스 자동 활성화/저장 경로 변경은 하지 않는다.
+- 이미 확보한 결과는 `python tools/ci/verify_balance_trials.py <directory> --native-report <results.xml> --unity-version 6000.3.24f1 --output <new-comparison.csv>`로 독립 검증할 수 있다. 파일 집합·카드 및 레벨·유한값·카운터·발사 간격·피해 집계·DPS·스킬 시도·스트레스 발동을 검증한다. 1800프레임에 실제 1800±1틱을 요구한다. 현재 schema 2와 현재 초안 레벨 3을 대상으로 한다.
+- 비교 CSV는 관측 DPS, 발사/스킬/마나/처치/차폐/흡혈 요청량을 분리한다. 시험 스탯·표적이 다른 행 사이 우열을 단정하지 않는다. 독립 검증은 파일의 내부 일관성만 확인하며 파일의 진위/동일 커밋을 독립적으로 증명하지 않는다. 로컬 실행 요약도 전체 EditMode/PlayMode 및 Windows 플레이 검증을 대체하지 않는다.
+- 자동 Python CI에서 합성 데이터만으로 검사기의 정상·누락·skip·오류 사례를 검증한다. 실제 Unity 결과나 8~12분 플레이 실측, 밸런스 수치 변경은 아직 없다. P8의 신화 편입·영구 소유권 및 중단 정책은 승인 전 변경하지 않는다.
