@@ -68,21 +68,15 @@ Python 레거시 다섯 JSON(`save.json`, `settings.json`, `profile.json`, `anti
 
 **Hosted CI:** 해당 러너에서 사용할 수 있고 Unity가 지원하는 라이선스 파일이 있는 경우에만 `UNITY_LICENSE_FILE_BASE64`를 Actions 시크릿으로 등록합니다. 미설정 또는 활성화 실패는 명시적인 실패입니다. 라이선스 파일은 자격증명이므로 저장소·로그·아티팩트에 넣지 않습니다.
 
-**Unity Personal:** Unity 공식 문서에 따라 Unity Hub에서 활성화합니다. Personal의 수동 오프라인 라이선스 발급을 전제하거나 다른 머신의 .ulf를 복사하지 않습니다. 라이선스가 활성화된 개발 PC에서 Editor를 닫고 저장소 루트에서 다음을 실행할 수 있습니다(공식 Unity CLI와 Python 3 필요).
+**Unity Personal (권장 로컬 검증):** Unity Hub에서 라이선스를 활성화하고 프로젝트 Editor를 닫습니다. 공식 Unity CLI, Python 3, Git이 설치된 상태에서 검토할 PR의 정확한 커밋을 체크아웃한 뒤 저장소 루트에서 실행합니다.
 
 ```powershell
-cd unity
-unity test --mode EditMode --report-format nunit,junit --output editmode-results.xml --junit-output editmode-junit-results.xml --timeout 1800
-if ($LASTEXITCODE -ne 0) { throw "EditMode failed" }
-python ../tools/ci/verify_unity_results.py editmode-results.xml
-if ($LASTEXITCODE -ne 0) { throw "EditMode evidence rejected" }
-unity test --mode PlayMode --report-format nunit,junit --output playmode-results.xml --junit-output playmode-junit-results.xml --timeout 1800
-if ($LASTEXITCODE -ne 0) { throw "PlayMode failed" }
-python ../tools/ci/verify_unity_results.py playmode-results.xml
-if ($LASTEXITCODE -ne 0) { throw "PlayMode evidence rejected" }
+python tools/ci/run_unity_local.py
 ```
 
-테스트 전 이전 결과 XML을 제거하고, 검증한 커밋 SHA와 두 XML을 함께 보관합니다. 로컬 성공이 hosted CI 성공으로 자동 인정되지는 않습니다. 공개 저장소의 미검토 PR을 개인 PC의 self-hosted runner에서 자동 실행하지 않습니다.
+스크립트는 변경 사항이 없는 체크아웃에서만 실행하며, EditMode와 PlayMode의 원본 XML·JUnit·CLI 로그·커밋 SHA·보고서 SHA256·종료 코드를 `unity/Logs/verification/<head>/<run>/`에 기록합니다. 두 모드가 모두 검증되어야 종료 코드 0을 반환합니다. 결과 파일은 Git 추적 대상이 아닙니다. 개인 라이선스 복사, 발급, 반환이나 저장 파일 마이그레이션은 수행하지 않습니다.
+
+로컬 결과는 hosted CI 성공으로 자동 인정되지 않습니다. 공개 저장소의 미검토 PR을 개인 PC의 self-hosted runner에서 자동 실행하지 않습니다. hosted CI를 정상화하려면 해당 러너에서 Unity가 지원하는 라이선스가 별도로 필요합니다.
 
 공식 문서: [Unity 6.3 라이선스 안내](https://docs.unity.com/en-us/engine/6000.3/manual/get-started/install-and-upgrade/licenses-and-activation/manual-license-activation/manual-activation-cmd-win), [Unity CLI 테스트 옵션](https://github.com/Unity-Technologies/skills/blob/main/skills/unity-cli/references/build-run-test.md).
 

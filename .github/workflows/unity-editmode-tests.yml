@@ -44,7 +44,7 @@ jobs:
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::error title=Unity verification blocked::UNITY_LICENSE_FILE_BASE64 is not configured; no Unity test ran. See README.md for local verification."
+            echo "::error title=Unity verification blocked::UNITY_LICENSE_FILE_BASE64 is not configured; no Unity test ran. Use python tools/ci/run_unity_local.py on a Unity Hub-licensed PC; see README.md."
             exit 1
           fi
 
