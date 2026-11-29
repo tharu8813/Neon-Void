@@ -30,6 +30,28 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void FailedReplacementOrTornWritePreservesCommittedSettingsAndOtherBuses()
+        {
+            var files=new FakeSaveFileSystem();
+            var global=new GlobalSettingsStore(files,GlobalSettingsLayout.Under("C:/nv-graphics-test"));
+            global.Open();
+            Assert.IsTrue(global.Save(out _));
+            string keysAndAudio=files.ReadAllText(global.Layout.Path);
+            var store=global.GraphicsStore();
+            Assert.IsTrue(store.Save(new GraphicsOptions {fps=120},out _));
+            string original=files.ReadAllText(store.Path);
+            files.ReplaceFails=true;
+            Assert.IsFalse(store.Save(new GraphicsOptions {fps=30},out _));
+            files.ReplaceFails=false;
+            files.TearWrites=true;
+            Assert.IsFalse(store.Save(new GraphicsOptions {fps=144},out _));
+            Assert.AreEqual(original,files.ReadAllText(store.Path));
+            Assert.AreEqual(keysAndAudio,files.ReadAllText(global.Layout.Path));
+            Assert.AreEqual(120,store.Current.fps);
+            Assert.IsFalse(files.Exists(store.Path+".tmp"));
+        }
+
+        [Test]
         public void CorruptionIsNotRewrittenOnOpen()
         {
             var files=new FakeSaveFileSystem();

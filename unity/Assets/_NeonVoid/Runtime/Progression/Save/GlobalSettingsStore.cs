@@ -323,6 +323,9 @@ namespace NeonVoid.Progression.Save
 
         public GlobalSettingsLayout Layout { get; }
 
+        // Share the same injected filesystem, including in tests; no real-disk fallback.
+        public GraphicsSettingsStore GraphicsStore() => new GraphicsSettingsStore(_files, Layout.Directory);
+
         /// <summary>The settings in memory. Never null.</summary>
         public GlobalSettingsDocument Document { get; private set; }
 

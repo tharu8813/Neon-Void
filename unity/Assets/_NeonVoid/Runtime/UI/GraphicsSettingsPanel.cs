@@ -28,7 +28,7 @@ namespace NeonVoid.UI
             _initialized=true;
             if(settings!=null)
             {
-                _store=new GraphicsSettingsStore(new DiskSaveFileSystem(),settings.Layout.Directory);
+                _store=settings.GraphicsStore();
                 if(!_store.Open()) _message=_store.Detail;
                 _committed=_store.Current.Copy();
             }

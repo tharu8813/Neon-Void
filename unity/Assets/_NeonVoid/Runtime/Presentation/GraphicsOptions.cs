@@ -80,7 +80,10 @@ namespace NeonVoid.Presentation
             if(!display || options.displayMode==0) return;
             var desktop=Screen.currentResolution;
             var size=GraphicsOptions.Size(options.resolution,desktop.width,desktop.height);
-            Screen.SetResolution(Mathf.Min(size.x,desktop.width),Mathf.Min(size.y,desktop.height),
+            float fit=Mathf.Min(1f,Mathf.Min(desktop.width/(float)Mathf.Max(1,size.x),
+                desktop.height/(float)Mathf.Max(1,size.y)));
+            Screen.SetResolution(Mathf.Max(1,Mathf.RoundToInt(size.x*fit)),
+                Mathf.Max(1,Mathf.RoundToInt(size.y*fit)),
                 options.displayMode==1?FullScreenMode.Windowed:FullScreenMode.FullScreenWindow);
         }
     }
