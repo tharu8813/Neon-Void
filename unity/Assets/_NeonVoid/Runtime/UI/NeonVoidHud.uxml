@@ -188,9 +188,14 @@
 
     <ui:VisualElement name="settingsScreen" class="settings hidden">
       <ui:VisualElement name="settingsCard" class="settings__card">
-        <ui:Label name="settingsTitle" class="settings__title" text="설정 · 키" picking-mode="Ignore" />
+        <ui:Label name="settingsTitle" class="settings__title" text="설정" picking-mode="Ignore" />
         <ui:Label name="settingsMessage" class="settings__message hidden" text="" picking-mode="Ignore" />
         <ui:Label name="settingsConflicts" class="settings__conflicts hidden" text="" picking-mode="Ignore" />
+        <ui:VisualElement class="settings-tabs">
+          <ui:Button name="settingsInputTab" text="키 / 음량" />
+          <ui:Button name="settingsGraphicsTab" text="화면 / 접근성" />
+        </ui:VisualElement>
+        <ui:ScrollView name="settingsGraphics" class="settings-graphics hidden" />
         <ui:VisualElement name="settingsVolumes" class="settings__volumes" />
         <ui:Label name="settingsKeysTitle" class="key-group" text="키" picking-mode="Ignore" />
         <ui:ScrollView name="settingsRows" class="settings__rows" />

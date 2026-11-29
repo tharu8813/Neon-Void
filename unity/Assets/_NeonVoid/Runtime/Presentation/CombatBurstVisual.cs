@@ -157,17 +157,18 @@ namespace NeonVoid.Presentation
             }
 
             // Reuse an inactive slot first; under saturation overwrite a bounded round-robin slot.
-            int index=_next;
-            for(int i=0;i<Capacity;i++)
+            int limit=Mathf.Min(Capacity,PresentationOptions.BurstLimit);
+            int index=_next%limit;
+            for(int i=0;i<limit;i++)
             {
-                int candidate=(_next+i)%Capacity;
+                int candidate=(index+i)%limit;
                 if(_slots[candidate]==null || !_slots[candidate].Line.enabled)
                 {
                     index=candidate;
                     break;
                 }
             }
-            _next=(index+1)%Capacity;
+            _next=(index+1)%limit;
             Slot slot=_slots[index];
             if(slot==null)
             {
@@ -211,9 +212,11 @@ namespace NeonVoid.Presentation
         private void LateUpdate()
         {
             if(!_owner.IsAlive) { Clear(); return; }
-            foreach(Slot slot in _slots)
+            for(int i=0;i<_slots.Length;i++)
             {
+                Slot slot=_slots[i];
                 if(slot==null || !slot.Line.enabled) continue;
+                if(i>=PresentationOptions.BurstLimit) {slot.Line.enabled=false; continue;}
                 float age=(Time.time-slot.Started)/Lifetime;
                 if(age>=1f) { slot.Line.enabled=false; continue; }
                 Color c=slot.Color;

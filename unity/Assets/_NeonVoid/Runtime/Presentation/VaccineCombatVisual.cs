@@ -166,10 +166,10 @@ namespace NeonVoid.Presentation
             if (!EnsureModel()) return;
             ShowModel(true);
             float now=Time.time;
-            float bob=now<_moveUntil && !_driver.IsDashing ? Mathf.Sin(_walkPhase)*0.035f : 0f;
+            float bob=!PresentationOptions.ReducedMotion && now<_moveUntil && !_driver.IsDashing ? Mathf.Sin(_walkPhase)*0.035f : 0f;
             _body.localPosition=Vector3.up*bob;
             float recoil=Mathf.Clamp01((_shotUntil-now)/RecoilSeconds);
-            RecoilOffset=0.11f*recoil*recoil;
+            RecoilOffset=PresentationOptions.ReducedMotion?0f:0.11f*recoil*recoil;
             // Parent follows normal aim. During recoil, show the direction actually fired.
             _weapon.localRotation=Quaternion.identity;
             if (recoil>0f && _shotDirection.sqrMagnitude>0.0001f)
@@ -177,7 +177,7 @@ namespace NeonVoid.Presentation
             _weapon.localPosition=Vector3.up*bob +
                 transform.InverseTransformDirection(-_weapon.forward)*RecoilOffset;
 
-            if (now>=_trailUntil) _pointCount=0;
+            if (now>=_trailUntil || !PresentationOptions.Trails) _pointCount=0;
             _trail.enabled=_pointCount>=2;
             if (!_trail.enabled) return;
             _trail.positionCount=_pointCount;

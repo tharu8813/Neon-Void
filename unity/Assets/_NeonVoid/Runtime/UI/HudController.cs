@@ -91,6 +91,8 @@ namespace NeonVoid.UI
         private Button _sessionEnter, _sessionSettings, _sessionQuit, _sessionReopen;
         private UIDocument _document;
         private readonly CombatDamageOverlay _damageOverlay = new CombatDamageOverlay();
+        private readonly GraphicsSettingsPanel _graphics = new GraphicsSettingsPanel();
+        private bool _graphicsTab;
         private readonly HudCombatDetails _combatDetails = new HudCombatDetails();
         private MissionRunDirector _mission;
         private SimulationRunner _runner;
@@ -340,6 +342,7 @@ namespace NeonVoid.UI
 
         private void OnEnable()
         {
+            _graphics.Initialize(bindings != null ? bindings.Settings : null);
             _damageOverlay.Enable(gameObject.scene);
             if (hub != null)
             {
@@ -362,6 +365,7 @@ namespace NeonVoid.UI
         private void OnDisable()
         {
             if (SessionMenuOpen) { SessionMenuOpen = false; SuspendCombatInput(false); }
+            _graphics.Close();
             _damageOverlay.Disable();
             if (hub != null)
             {
@@ -375,6 +379,7 @@ namespace NeonVoid.UI
 
         private void LateUpdate()
         {
+            _graphics.Tick();
             _damageOverlay.Render(_document != null ? _document.rootVisualElement : null);
         }
 
@@ -776,6 +781,7 @@ namespace NeonVoid.UI
         {
             Sound(AudioCue.UiClick);
             SettingsOpen = true;
+            _graphicsTab = false;
             Capture = KeyCapture.Idle;
             _settingsSignature = string.Empty;
             SuspendCombatInput(true);
@@ -783,6 +789,7 @@ namespace NeonVoid.UI
 
         public void CloseSettings()
         {
+            _graphics.Close();
             // Written here rather than on every slider step: one drag is a hundred steps, and
             // a hundred file transactions for one decision.
             if (gameAudio != null && !gameAudio.PersistMix(out string detail) && detail.Length > 0)
@@ -1710,6 +1717,12 @@ namespace NeonVoid.UI
             if (_settingsScreen == null || !SettingsOpen)
                 return;
 
+            Show(_settingsScreen.Q("settingsGraphics"), _graphicsTab);
+            Show(_settingsVolumes, !_graphicsTab);
+            Show(_settingsRows, !_graphicsTab);
+            Show(_settingsScreen.Q("settingsKeysTitle"), !_graphicsTab);
+            Show(_settingsReset, !_graphicsTab);
+            if (_graphicsTab) _graphics.Open(_settingsScreen.Q("settingsGraphics"));
             DrawVolumes();
 
             Show(_settingsMessage, Capture.HasMessage);
@@ -2215,6 +2228,20 @@ namespace NeonVoid.UI
             BuildVolumeRows();
 
             _settingsScreen = root.Q<VisualElement>("settingsScreen");
+            var graphicsTab = root.Q<Button>("settingsGraphicsTab");
+            var inputTab = root.Q<Button>("settingsInputTab");
+            if (graphicsTab != null) graphicsTab.clicked += () =>
+            {
+                Capture = KeyCapture.Idle;
+                _graphicsTab = true;
+                DrawSettings();
+            };
+            if (inputTab != null) inputTab.clicked += () =>
+            {
+                _graphics.Close();
+                _graphicsTab = false;
+                DrawSettings();
+            };
             _settingsMessage = root.Q<Label>("settingsMessage");
             _settingsConflicts = root.Q<Label>("settingsConflicts");
             _settingsRows = root.Q<ScrollView>("settingsRows");

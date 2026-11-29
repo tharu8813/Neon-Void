@@ -1,4 +1,5 @@
 using NeonVoid.Combat;
+using NeonVoid.Presentation;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
@@ -36,7 +37,7 @@ namespace NeonVoid.UI
 
         private void OnDamage(CombatActor actor, DamageOutcome outcome)
         {
-            if (actor == null || actor.gameObject.scene != _scene) return;
+            if (!PresentationOptions.DamageNumbers || actor == null || actor.gameObject.scene != _scene) return;
             // Capture position before the death reaction squashes the actor. A lethal
             // hit is still real damage and its label does not require a live target.
             _buffer.Add(actor.ActorId, actor.transform.position + Vector3.up * 0.8f,
@@ -56,6 +57,12 @@ namespace NeonVoid.UI
 
         public void Render(VisualElement root)
         {
+            if (!PresentationOptions.DamageNumbers)
+            {
+                _buffer.Clear();
+                ReleaseLabels();
+                return;
+            }
             float now = Time.unscaledTime;
             _buffer.Expire(now);
             var layer = root?.Q<VisualElement>("combatDamageLayer");

@@ -103,7 +103,7 @@ namespace NeonVoid.Presentation
             else
                 Hide(_warning);
 
-            if (Time.time < _hitUntil)
+            if (PresentationOptions.HitRings && Time.time < _hitUntil)
             {
                 if (EnsureLine(ref _hit, "Confirmed health loss ring", RingSegments, true))
                 {

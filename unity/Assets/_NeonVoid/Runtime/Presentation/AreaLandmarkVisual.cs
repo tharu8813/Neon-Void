@@ -11,6 +11,7 @@ namespace NeonVoid.Presentation
         private Mesh _mesh;
         private Material _material;
         private GameObject _host;
+        private MeshRenderer _renderer;
         public int LandmarkCount { get; private set; }
         public Mesh Mesh => _mesh;
         public Material Material => _material;
@@ -34,10 +35,18 @@ namespace NeonVoid.Presentation
             _host.transform.position = origin;
             _host.AddComponent<MeshFilter>().sharedMesh = _mesh;
             var renderer = _host.AddComponent<MeshRenderer>();
+            _renderer=renderer;
+            _renderer.enabled=PresentationOptions.Landmarks;
             renderer.sharedMaterial = _material;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             LandmarkCount = cells.Count;
+        }
+
+        private void LateUpdate()
+        {
+            if(_renderer!=null && _renderer.enabled!=PresentationOptions.Landmarks)
+                _renderer.enabled=PresentationOptions.Landmarks;
         }
 
         private void OnDestroy()

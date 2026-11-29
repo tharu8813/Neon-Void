@@ -1502,3 +1502,12 @@
 .session-foot { font-size:11px; color:rgb(178,193,217); white-space:normal; margin-top:8px; }
 .session-reopen { position:absolute; top:14px; right:14px; height:30px; color:rgb(220,234,250);
     background-color:rgb(28,44,68); }
+
+.settings-tabs { flex-direction:row; margin-bottom:8px; }
+.settings-tabs Button { flex-grow:1; height:32px; color:rgb(226,236,250); background-color:rgb(28,44,68); }
+.settings-graphics { flex-grow:1; min-height:0; }
+.settings-graphics .unity-base-field { margin-top:5px; margin-bottom:5px; }
+.settings-graphics .unity-base-field__label { min-width:190px; white-space:normal; color:rgb(214,226,242); }
+.settings-graphics Label { white-space:normal; color:rgb(214,226,242); }
+.settings-graphics Button { min-height:30px; color:rgb(226,236,250); background-color:rgb(28,44,68); }
+.graphics-notice { margin-top:8px; margin-bottom:8px; color:rgb(255,211,122); }
