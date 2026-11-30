@@ -167,6 +167,55 @@ namespace NeonVoid.Tests
             Assert.AreEqual(PluginCatalog.StatedInternalCooldownTicks, registered.InternalCooldownTicks);
         }
 
+        [Test]
+        public void RewardPickRegistersTheAuthoredCooldownAndUpgradePreservesIt()
+        {
+            var guard = new ProcChainGuard();
+            var router = new ProcTriggerRouter(new PluginLoadout(), guard, new ProcQueue(guard));
+            PluginDefinition card = PluginCatalog.ArcChain();
+            var rewards = new RewardSession(new RewardRoller(new[] { card }, RewardRollTable.Approved()),
+                () => router.Loadout, router.TryGrant);
+            var conditions = new RewardConditions(RewardDifficulty.Normal, 1, 0f);
+            rewards.Open(1L, conditions, 123u);
+            Assert.IsTrue(rewards.Pick(0).Ok);
+            Assert.AreEqual(card.Rule.InternalCooldownTicks, guard.RuleFor(card.EffectId).InternalCooldownTicks);
+            Assert.IsTrue(guard.RuleFor(card.EffectId).CanRetriggerItself);
+            router.OnHitLanded(Hit(EnemyA), 0L);
+            router.OnHitLanded(Hit(EnemyA), 0L);
+            Assert.AreEqual(1, router.PendingCount);
+            Assert.AreEqual(1, router.Drain((_, __) => { }).Resolved);
+
+            rewards.Open(1L, conditions, 123u);
+            Assert.IsTrue(rewards.Pick(0).Ok);
+            Assert.AreEqual(2, router.Loadout.LevelOf(card.ProposalId));
+            router.OnHitLanded(Hit(EnemyA), 1L);
+            Assert.AreEqual(0, router.PendingCount, "upgrading must not reset the target cooldown");
+            router.OnHitLanded(Hit(EnemyA), card.Rule.InternalCooldownTicks);
+            Assert.AreEqual(1, router.PendingCount);
+        }
+
+        [Test]
+        public void RareAcquisitionAlsoRegistersTheDerivedCardRules()
+        {
+            bool foundQueuedRare = false;
+            for (uint seed = 1; seed <= 128; ++seed)
+            {
+                var guard = new ProcChainGuard();
+                var router = new ProcTriggerRouter(new PluginLoadout(), guard, new ProcQueue(guard));
+                Assert.AreEqual(PluginGrantVerdict.Granted,
+                    router.TryGrant(PluginCatalog.RareAcquisition(), new NeonVoid.Core.DeterministicRng(seed), out _));
+                Assert.AreEqual(2, router.Loadout.Count);
+                PluginDefinition bonus = router.Loadout.At(1);
+                Assert.AreEqual(router.Loadout.LastRareBonus, bonus.ProposalId);
+                if (!bonus.ReachesProcQueue) continue;
+                foundQueuedRare = true;
+                ProcEffectRule rule = guard.RuleFor(bonus.EffectId);
+                Assert.AreEqual(bonus.Rule.InternalCooldownTicks, rule.InternalCooldownTicks);
+                Assert.AreEqual(bonus.Rule.CanRetriggerItself, rule.CanRetriggerItself);
+            }
+            Assert.IsTrue(foundQueuedRare, "the test must cover a derived rare that reaches the proc queue");
+        }
+
         // --- what a hit sets off -----------------------------------------------------------
 
         [Test]

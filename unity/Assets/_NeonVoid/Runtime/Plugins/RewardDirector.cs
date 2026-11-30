@@ -1,4 +1,5 @@
 using NeonVoid.Missions;
+using NeonVoid.Core;
 using UnityEngine;
 
 namespace NeonVoid.Plugins
@@ -66,7 +67,19 @@ namespace NeonVoid.Plugins
             // A function, not the loadout: PluginProcDirector builds its router in its own
             // Awake and this component runs first, so reading it here captured null and every
             // pick then granted nothing while the screen closed as if it had worked.
-            Session = RewardSession.Approved(() => procs != null ? procs.Loadout : null);
+            Session = RewardSession.Approved(() => procs != null ? procs.Loadout : null, GrantReward);
+        }
+
+        private PluginGrantVerdict GrantReward(in PluginDefinition definition,
+            DeterministicRng rng, out string reason)
+        {
+            if (procs == null || !procs.isActiveAndEnabled || procs.Loadout == null)
+            {
+                reason = "플러그인 전투 시스템이 연결되지 않았습니다";
+                return PluginGrantVerdict.RejectedInvalid;
+            }
+
+            return procs.Grant(definition, rng, out reason);
         }
 
         private void OnEnable()

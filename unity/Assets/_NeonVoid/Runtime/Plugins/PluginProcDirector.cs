@@ -1141,9 +1141,13 @@ namespace NeonVoid.Plugins
         }
 
         /// <summary>Grants a plugin at runtime and republishes the passives.</summary>
-        public PluginGrantVerdict Grant(in PluginDefinition definition, out string reason)
+        public PluginGrantVerdict Grant(in PluginDefinition definition, out string reason) =>
+            Grant(definition, _rewardRng, out reason);
+
+        /// <summary>Use the caller's deterministic grant stream (reward slot or mission).</summary>
+        public PluginGrantVerdict Grant(in PluginDefinition definition, DeterministicRng rng, out string reason)
         {
-            PluginGrantVerdict verdict = _router.TryGrant(definition, _rewardRng, out reason);
+            PluginGrantVerdict verdict = _router.TryGrant(definition, rng, out reason);
 
             // A level-up pushes too. It changes what the carried card is worth, and a stat that
             // was recomputed and never published is the "applied but has no effect" failure

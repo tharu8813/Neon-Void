@@ -83,9 +83,20 @@ namespace NeonVoid.Plugins
         public PluginGrantVerdict TryGrant(
             in PluginDefinition definition, DeterministicRng rewardRng, out string reason)
         {
+            int before = _loadout.Count;
             PluginGrantVerdict verdict = _loadout.TryGrant(definition, rewardRng, out reason);
-            if (verdict == PluginGrantVerdict.Granted && definition.ReachesProcQueue)
-                _guard.Register(definition.Rule);
+            if (verdict == PluginGrantVerdict.Granted)
+            {
+                // A grant can append its primary card AND G15's derived rare. Register
+                // the actual carried definitions, not merely the card the player clicked.
+                // Upgrades do not change the authored chain rule or reset its cooldown.
+                for (int i = before; i < _loadout.Count; ++i)
+                {
+                    PluginDefinition carried = _loadout.At(i);
+                    if (carried.ReachesProcQueue)
+                        _guard.Register(carried.Rule);
+                }
+            }
 
             return verdict;
         }

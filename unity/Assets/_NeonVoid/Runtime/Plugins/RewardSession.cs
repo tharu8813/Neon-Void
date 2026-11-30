@@ -72,6 +72,12 @@ namespace NeonVoid.Plugins
     /// </summary>
     public sealed class RewardSession
     {
+        // Runtime grants must go through the combat director; pure sessions retain the
+        // loadout-only path for deterministic reward/distribution tests.
+        public delegate PluginGrantVerdict GrantCard(in PluginDefinition definition,
+            DeterministicRng rng, out string reason);
+
+        private readonly GrantCard _grant;
         private readonly RewardRoller _roller;
         private readonly Func<PluginLoadout> _loadout;
         private readonly List<string> _owned = new List<string>();
@@ -93,10 +99,11 @@ namespace NeonVoid.Plugins
         /// the loadout entirely. Asking each time cannot go stale.
         /// </para>
         /// </summary>
-        public RewardSession(RewardRoller roller, Func<PluginLoadout> loadout)
+        public RewardSession(RewardRoller roller, Func<PluginLoadout> loadout, GrantCard grant = null)
         {
             _roller = roller ?? throw new ArgumentNullException(nameof(roller));
             _loadout = loadout;
+            _grant = grant;
             RerollsLeft = DesignConstants.InitialRewardRerolls;
         }
 
@@ -107,8 +114,8 @@ namespace NeonVoid.Plugins
         }
 
         /// <summary>The roller the game uses, over a vaccine's loadout.</summary>
-        public static RewardSession Approved(Func<PluginLoadout> loadout) =>
-            new RewardSession(RewardRoller.Approved(), loadout);
+        public static RewardSession Approved(Func<PluginLoadout> loadout, GrantCard grant = null) =>
+            new RewardSession(RewardRoller.Approved(), loadout, grant);
 
         /// <summary>The screen on show, or null when none is open.</summary>
         public RewardScreen Screen => _screen;
@@ -189,7 +196,10 @@ namespace NeonVoid.Plugins
             // Independent grant stream: reading the preview never rolls stats or consumes RNG.
             var grantRng = RewardRoller.StreamFor(_seed ^ 0xB73D4C91u, _runId, _screenId,
                 slot, _slotRollIndices[slot]);
-            PluginGrantVerdict granted = loadout.TryGrant(card.Definition, grantRng, out string why);
+            string why;
+            PluginGrantVerdict granted = _grant != null
+                ? _grant(card.Definition, grantRng, out why)
+                : loadout.TryGrant(card.Definition, grantRng, out why);
             if (granted != PluginGrantVerdict.Granted && granted != PluginGrantVerdict.LevelledUp)
                 return Refuse(RewardVerdict.LoadoutRefused, why);
 

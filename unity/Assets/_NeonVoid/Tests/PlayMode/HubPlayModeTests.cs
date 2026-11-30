@@ -1536,6 +1536,55 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return _arena.Tick(1);
         }
 
+        private static int FindRewardSlot(NeonVoid.Plugins.RewardSession session, long runId, string proposalId)
+        {
+            // Deterministically exercise the real director-owned session, without depending
+            // on a particular random offer. These extra screens exist only in this fixture.
+            var conditions = new NeonVoid.Plugins.RewardConditions(
+                NeonVoid.Plugins.RewardDifficulty.Normal, 1, 0f);
+            for (uint seed = 1; seed <= 256; ++seed)
+            {
+                var screen = session.Open(runId, conditions, seed);
+                for (int i = 0; i < screen.Cards.Count; ++i)
+                    if (!screen.Cards[i].IsEmpty && screen.Cards[i].Definition.ProposalId == proposalId)
+                        return i;
+            }
+            Assert.Fail("could not offer " + proposalId);
+            return -1;
+        }
+
+        [UnityTest]
+        public IEnumerator RewardAcquisitionAndUpgradePublishMovementImmediately()
+        {
+            yield return Hub();
+            var rewards = Rewards();
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            _arena.Attacker.enabled = false;
+            yield return _arena.Tick(1);
+            yield return EnterArea(HardwareId.Cpu);
+            yield return ClearTheStandingArea();
+            yield return _arena.Tick(1);
+
+            var procs = _arena.Procs;
+            Assert.IsFalse(procs.Loadout.Carries("G02"));
+            float initial = _arena.Player.MoveSpeedMultiplier;
+            int revision = _store.Snapshot.snapshotRevision;
+            long runId = Flow.Run.Identity.RunId;
+            int slot = FindRewardSlot(rewards.Session, runId, "G02");
+            Assert.IsTrue(rewards.Session.Pick(slot).Ok);
+            Assert.AreEqual(1, procs.Loadout.LevelOf("G02"));
+            float acquired = _arena.Player.MoveSpeedMultiplier;
+            Assert.Greater(acquired, initial, "the accepted reward must publish stats before returning");
+            Assert.IsFalse(rewards.Session.IsOpen);
+            Assert.IsFalse(rewards.Session.Pick(slot).Ok, "the same screen must not grant twice");
+
+            slot = FindRewardSlot(rewards.Session, runId, "G02");
+            Assert.IsTrue(rewards.Session.Pick(slot).Ok);
+            Assert.AreEqual(2, procs.Loadout.LevelOf("G02"));
+            Assert.Greater(_arena.Player.MoveSpeedMultiplier, acquired, "upgrade must publish the new level");
+            Assert.AreEqual(revision, _store.Snapshot.snapshotRevision);
+        }
+
         [UnityTest]
         public IEnumerator TheHudDrawsWhateverTheScreenOffers()
         {
