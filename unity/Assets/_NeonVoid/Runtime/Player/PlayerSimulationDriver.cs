@@ -166,6 +166,9 @@ namespace NeonVoid.Player
 
         private void OnDisable()
         {
+            inputRouter?.DiscardLatchedActions();
+            _bankedDash = false;
+            _bankedDashDirection = Vector2.zero;
             if (_runner != null)
                 _runner.Unregister(this);
         }
@@ -192,7 +195,12 @@ namespace NeonVoid.Player
             // The CharacterController is disabled by ActorDeathReaction at this point, so
             // calling Move would warn as well as being wrong.
             if (_actor != null && !_actor.IsAlive)
+            {
+                inputRouter?.DiscardLatchedActions();
+                _bankedDash = false;
+                _bankedDashDirection = Vector2.zero;
                 return;
+            }
 
             // The player obeys 구속 / 속박 / 정지 through the same function the enemies use.
             // Until this was passed, enemies respected a slow and the player did not.

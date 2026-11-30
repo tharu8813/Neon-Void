@@ -42,9 +42,10 @@ namespace NeonVoid.Player
         private bool _dashLatched, _skill1Latched, _skill2Latched, _skill3Latched, _interactLatched;
         private Vector2 _lastAimWorldXZ;
         private bool _hasAim;
+        private int _lastSampledFrame = -1;
 
         /// <summary>True when the action asset resolved and gameplay input is live.</summary>
-        public bool IsReady => _map != null;
+        public bool IsReady => _map != null && _map.enabled && isActiveAndEnabled;
 
         /// <summary>
         /// Set by UI code while a menu owns the keyboard. Movement and buttons are then
@@ -58,16 +59,21 @@ namespace NeonVoid.Player
             get => _combatInputSuspended;
             set
             {
+                bool changed = _combatInputSuspended != value;
                 _combatInputSuspended = value;
-                if (value)
+                if (value || changed)
                     DiscardLatchedActions();
             }
         }
 
-        /// <summary>Discard one-shot presses without altering held movement or modal state.</summary>
+        /// <summary>Invalidate both pending presses and the shared tick command.
+        /// Do not relatch an edge from the same render frame after a modal/world transition.
+        /// Held device movement is sampled afresh on the next eligible tick.</summary>
         public void DiscardLatchedActions()
         {
             _dashLatched = _skill1Latched = _skill2Latched = _skill3Latched = _interactLatched = false;
+            LastConsumedCommand = PlayerInputCommand.Idle(LastConsumedCommand.AimWorldXZ);
+            _lastSampledFrame = Time.frameCount;
         }
 
         private void Awake()
@@ -94,18 +100,27 @@ namespace NeonVoid.Player
             _interact = _map.FindAction("Interact", throwIfNotFound: false);
         }
 
-        private void OnEnable() => _map?.Enable();
+        private void OnEnable()
+        {
+            DiscardLatchedActions();
+            _map?.Enable();
+        }
 
-        private void OnDisable() => _map?.Disable();
+        private void OnDisable()
+        {
+            DiscardLatchedActions();
+            _map?.Disable();
+        }
 
         /// <summary>
         /// Polls devices and latches any press. Call once per render frame, before ticks run.
         /// </summary>
         public void SampleFrame()
         {
-            if (_map == null || CombatInputSuspended)
+            if (!IsReady || CombatInputSuspended || _lastSampledFrame == Time.frameCount)
                 return;
 
+            _lastSampledFrame = Time.frameCount;
             _dashLatched |= _dash != null && _dash.WasPressedThisFrame();
             _skill1Latched |= _skill1 != null && _skill1.WasPressedThisFrame();
             _skill2Latched |= _skill2 != null && _skill2.WasPressedThisFrame();
@@ -132,8 +147,9 @@ namespace NeonVoid.Player
         {
             Vector2 aim = ResolveAimWorldXZ(playerPositionXZ);
 
-            if (_map == null || CombatInputSuspended)
+            if (!IsReady || CombatInputSuspended)
             {
+                DiscardLatchedActions();
                 PlayerInputCommand idle = PlayerInputCommand.Idle(aim);
                 LastConsumedCommand = idle;
                 return idle;

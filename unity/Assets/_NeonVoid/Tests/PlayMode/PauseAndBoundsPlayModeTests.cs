@@ -1,6 +1,8 @@
 using System.Collections;
 using System.Collections.Generic;
 using NeonVoid.Core;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using NeonVoid.Player;
 using NUnit.Framework;
 using UnityEngine;
@@ -95,6 +97,76 @@ namespace NeonVoid.Tests.PlayModeTests
                 runner.SetPaused(_owner, false);
                 runner.Unregister(first);
                 runner.Unregister(last);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ModalTransitionInvalidatesConsumedAndPendingButtonsWithoutRelatchingSameFrame()
+        {
+            _arena = PrototypeArena.Build();
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            var asset = ScriptableObject.CreateInstance<InputActionAsset>();
+            var map = new InputActionMap("Gameplay");
+            map.AddAction("Dash", InputActionType.Button, "<Keyboard>/space");
+            map.AddAction("Skill1", InputActionType.Button, "<Keyboard>/q");
+            map.AddAction("Interact", InputActionType.Button, "<Keyboard>/f");
+            asset.AddActionMap(map);
+            var host = _arena.Track(new GameObject("Input router fixture"));
+            host.SetActive(false);
+            var router = host.AddComponent<PlayerInputRouter>();
+            typeof(PlayerInputRouter).GetField("actions",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .SetValue(router, asset);
+            host.SetActive(true);
+            try
+            {
+                yield return null;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Space, Key.Q, Key.F));
+                InputSystem.Update();
+                router.SampleFrame();
+                var pressed = router.ConsumeCommandForTick(Vector2.zero);
+                Assert.IsTrue(pressed.DashPressed && pressed.Skill1Pressed && pressed.InteractPressed);
+
+                // Polling twice in one frame cannot replay the already consumed edges.
+                router.SampleFrame();
+                Assert.IsFalse(router.ConsumeCommandForTick(Vector2.zero).Skill1Pressed);
+
+                // Fresh input is latched in another frame, then invalidated before later
+                // simulation consumers read the command or the UI releases ownership.
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                InputSystem.Update();
+                yield return null;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Space, Key.Q, Key.F));
+                InputSystem.Update();
+                router.SampleFrame();
+                pressed = router.ConsumeCommandForTick(Vector2.zero);
+                Assert.IsTrue(pressed.InteractPressed);
+                router.CombatInputSuspended = true;
+                Assert.IsFalse(router.LastConsumedCommand.InteractPressed);
+                router.CombatInputSuspended = false;
+                router.SampleFrame();
+                var idle = router.ConsumeCommandForTick(Vector2.zero);
+                Assert.IsFalse(idle.DashPressed || idle.Skill1Pressed || idle.InteractPressed);
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                InputSystem.Update();
+                yield return null;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Q));
+                InputSystem.Update();
+                router.SampleFrame();
+                Assert.IsTrue(router.ConsumeCommandForTick(Vector2.zero).Skill1Pressed);
+                router.enabled = false;
+                Assert.IsFalse(router.IsReady);
+                Assert.IsFalse(router.LastConsumedCommand.Skill1Pressed);
+                router.enabled = true;
+                router.SampleFrame();
+                Assert.IsFalse(router.ConsumeCommandForTick(Vector2.zero).Skill1Pressed);
+            }
+            finally
+            {
+                host.SetActive(false);
+                InputSystem.RemoveDevice(keyboard);
+                Object.Destroy(asset);
             }
         }
 

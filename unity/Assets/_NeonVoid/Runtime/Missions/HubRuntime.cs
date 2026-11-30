@@ -401,7 +401,8 @@ namespace NeonVoid.Missions
             bool requested = _interactRequested;
             _interactRequested = false;
 
-            bool pressed = input != null && input.LastConsumedCommand.InteractPressed;
+            bool pressed = input != null && input.IsReady && !input.CombatInputSuspended &&
+                input.LastConsumedCommand.InteractPressed;
             return requested || pressed;
         }
 
