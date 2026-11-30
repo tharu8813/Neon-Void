@@ -35,7 +35,7 @@ namespace NeonVoid.UI
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(UIDocument))]
-    public sealed class HudController : MonoBehaviour, ISimulationTickReceiver
+    public sealed class HudController : MonoBehaviour, ISimulationTickReceiver, INeonCursorModeSource
     {
         [Header("What it reads")]
         [Tooltip("The vaccine. Found by its PlayerSimulationDriver when left empty.")]
@@ -88,7 +88,7 @@ namespace NeonVoid.UI
         private bool _sessionMenuPending;
         public bool SessionMenuOpen { get; private set; }
         private VisualElement _sessionMenu;
-        private Button _sessionEnter, _sessionSettings, _sessionQuit, _sessionReopen;
+        private Button _sessionEnter, _sessionSettings, _sessionQuit, _sessionReopen, _sessionTitle;
         private UIDocument _document;
         private readonly CombatDamageOverlay _damageOverlay = new CombatDamageOverlay();
         private readonly GraphicsSettingsPanel _graphics = new GraphicsSettingsPanel();
@@ -312,7 +312,9 @@ namespace NeonVoid.UI
         private void Awake()
         {
             _document = GetComponent<UIDocument>();
-            _sessionMenuPending = showSessionMenuOnStart;
+            // Coming from the title screen the slot was already chosen there, and the summary
+            // this menu shows was on the slot card; opening it again would be the same question twice.
+            _sessionMenuPending = showSessionMenuOnStart && !SaveSlotSelection.HasChoice;
             _mission = FindFirstObjectByType<MissionRunDirector>();
 
             if (player == null)
@@ -910,6 +912,33 @@ namespace NeonVoid.UI
 
         // The startup menu is a view of the already prepared slot, never a save command.
         public void EnableStartupSessionMenu() => showSessionMenuOnStart = true;
+
+        /// <summary>
+        /// Aim reticle while playing; the arrow while any screen that takes the pointer is open,
+        /// and in the hub while the player is dead or a menu covers the view.
+        /// </summary>
+        public NeonCursorMode CursorMode =>
+            SessionMenuOpen || SettingsOpen || SkillScreenOpen || DatabaseOpen || RewardOpen ||
+            ExtractOpen || Death.Shown || Growth.Shown || player == null || !player.IsAlive
+                ? NeonCursorMode.Menu
+                : NeonCursorMode.Aim;
+
+        /// <summary>
+        /// 타이틀로: only from the session menu, which only opens in the hub - so no mission is
+        /// in progress and nothing unsettled is left behind by unloading the scene.
+        /// </summary>
+        public void ReturnToTitle()
+        {
+            if (!SessionMenuOpen || !InHub)
+                return;
+            if (!TitleScenes.CanLoad(TitleScenes.Title))
+            {
+                Debug.LogWarning("타이틀 씬이 빌드 목록에 없어 이동할 수 없습니다.", this);
+                return;
+            }
+            SaveSlotSelection.Clear();
+            UnityEngine.SceneManagement.SceneManager.LoadScene(TitleScenes.Title);
+        }
 
         private bool InHub => hub != null && hub.Flow != null && hub.Flow.Phase == MissionFlowPhase.Hub;
 
@@ -2258,6 +2287,8 @@ namespace NeonVoid.UI
             if (_sessionEnter != null) _sessionEnter.clicked += EnterSession;
             if (_sessionSettings != null) _sessionSettings.clicked += OpenSettings;
             if (_sessionQuit != null) _sessionQuit.clicked += Application.Quit;
+            _sessionTitle = root.Q<Button>("sessionTitle");
+            if (_sessionTitle != null) _sessionTitle.clicked += ReturnToTitle;
             if (_sessionReopen != null) _sessionReopen.clicked += OpenSessionMenu;
 
             _skillScreen = root.Q<VisualElement>("skillScreen");

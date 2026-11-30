@@ -50,6 +50,8 @@ namespace NeonVoid.Tests
 
         [TestCase("Prototype_Loop.unity")]
         [TestCase("Prototype_Bootstrap.unity")]
+        // The title lists the slots under the root it is set to; it must be the loop scene's root.
+        [TestCase("Title.unity")]
         public void AShippedSceneHasPermanentWritesOff(string sceneName)
         {
             string path = Path.Combine(ScenesDirectory, sceneName);

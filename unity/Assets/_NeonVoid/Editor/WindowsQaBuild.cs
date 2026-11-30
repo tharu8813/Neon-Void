@@ -50,6 +50,7 @@ namespace NeonVoid.EditorTools
             NeonVoidRenderPipelineBootstrap.Setup();
             if (GraphicsSettings.defaultRenderPipeline == null)
                 throw new BuildFailedException("URP not configured.");
+            NeonVoidTitleSceneBuilder.CreateScene();
             NeonVoidLoopSceneBuilder.CreateSceneForAutomation();
             var scene = EditorSceneManager.GetActiveScene();
             if (!scene.IsValid() || scene.path != ScenePath)
@@ -80,7 +81,8 @@ namespace NeonVoid.EditorTools
 
             var options = new BuildPlayerOptions
             {
-                scenes = new[] { ScenePath },
+                // The title opens the build and hands a chosen slot to the loop scene.
+                scenes = new[] { NeonVoid.UI.TitleScenes.TitlePath, ScenePath },
                 target = target,
                 locationPathName = output,
                 options = BuildOptions.StrictMode

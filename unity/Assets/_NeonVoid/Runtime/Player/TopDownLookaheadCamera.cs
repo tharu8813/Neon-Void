@@ -41,10 +41,17 @@ namespace NeonVoid.Player
         [SerializeField] private Vector2 boundsMaxXZ = new Vector2(16f, 10f);
 
         private Camera _camera;
+        private NeonVoid.Presentation.ScreenShake _shake;
+
+        // Where the follow has settled, without shake. The look-ahead smooths from this rather
+        // than from the transform, so a shake offset never feeds back into the follow.
+        private Vector3 _settled;
+        private bool _hasSettled;
 
         private void Awake()
         {
             _camera = GetComponent<Camera>();
+            _shake = GetComponent<NeonVoid.Presentation.ScreenShake>();
             if (!_camera.orthographic)
             {
                 Debug.LogWarning(
@@ -83,7 +90,18 @@ namespace NeonVoid.Player
             var desired = new Vector3(focus.x, height, focus.y);
             float alpha = LookaheadCameraMath.SmoothingAlpha(smoothingSharpness, Time.deltaTime);
 
-            transform.position = alpha <= 0f ? desired : Vector3.Lerp(transform.position, desired, alpha);
+            if (!_hasSettled)
+            {
+                _settled = transform.position;
+                _hasSettled = true;
+            }
+
+            _settled = alpha <= 0f ? desired : Vector3.Lerp(_settled, desired, alpha);
+
+            Vector3 shake = _shake != null ? _shake.Advance(Time.unscaledDeltaTime) : Vector3.zero;
+            transform.position = _settled + shake;
+            if (_shake != null)
+                _shake.AppliedOffset = shake;
             transform.rotation = Quaternion.Euler(90f, 0f, 0f);
         }
 
