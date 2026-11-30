@@ -47,3 +47,8 @@ User-reported runtime defects take precedence over feature expansion. Existing c
 - Generated CPU chasers: quicker 18-tick windup with 90-degree frontal contact sector. GPU ranged: 3-shot fan, 5 after two purifications, 14-degree intervals, longer warning and cooldown; each shot receives an equal share of the original attack request. RAM support: ally-only regeneration (0.6 HP per periodic event for 120 ticks) plus reduced empower. SSD charger: faster committed dash, 30-tick warning and longer recovery; SSD ranged: faster single projectile. HDD guardian: 160-degree frontal sweep with 20% slow for 60 ticks on nonlethal health damage.
 - Telegraph fan rays and contact arcs share the exact data used by attack resolution. No new permanent effects or summon XP sources. Existing base archetypes and save formats retained.
 - Added hardware profile validation across all roles and mission stages, symmetric fan checks and real projectile/ally status PlayMode regressions. Numerical tuning and actual Unity execution remain pending.
+
+## G4 first UI pass (exploration map)
+- Separate unknown markers from objective/hazard/boss roles, show visited-room remaining enemies and cleared state, highlight current room, preserve exploration while modal overlays cover the HUD. Exploration resets on area rebinding; no save changes.
+- Show explored/total rooms, objective progress, locked/open boss and phase-driven purification/extraction destination at its actual cell. Map still shows dimmed overall floor connectivity; no undiscovered enemy counts or positions. Increased map panel to 260 x 195 map content height.
+- Added PlayMode exploration/survivor/reset and phase/destination regression cases. Unity runtime and final screenshot/layout verification still pending.

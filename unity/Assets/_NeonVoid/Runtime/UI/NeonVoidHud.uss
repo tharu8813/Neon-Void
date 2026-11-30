@@ -1587,7 +1587,7 @@
     position: absolute;
     top: 22px;
     right: 22px;
-    width: 230px;
+    width: 260px;
     padding: 8px 9px 6px;
     background-color: rgba(7, 18, 32, 0.93);
     border-width: 1px;
@@ -1595,11 +1595,12 @@
     border-color: rgb(44, 103, 126);
 }
 .area-minimap__heading { color: rgb(142, 228, 242); -unity-font-style: bold; font-size: 13px; }
-.area-minimap__map { height: 165px; margin-top: 4px; background-color: rgb(9, 18, 30); }
+.area-minimap__map { height: 195px; margin-top: 4px; background-color: rgb(9, 18, 30); overflow: hidden; }
+.area-minimap__progress { color: rgb(184, 204, 220); font-size: 11px; white-space: normal; margin-top: 3px; }
 .area-minimap__legend { color: rgb(184, 204, 220); font-size: 11px; -unity-text-align: middle-center; }
 .area-minimap__marker {
     position: absolute;
-    width: 18px;
+    width: 38px;
     height: 16px;
     margin: 0;
     padding: 0;
@@ -1609,6 +1610,21 @@
     color: rgb(201, 227, 242);
 }
 .area-minimap__marker--special { color: rgb(255, 209, 110); }
+.area-minimap__marker--clear { color: rgb(124, 232, 167); }
+.area-minimap__marker--current { -unity-font-style: bold; }
+.area-minimap__destination {
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    padding: 0;
+    -unity-text-align: middle-center;
+    -unity-font-style: bold;
+    font-size: 11px;
+    color: rgb(7, 18, 32);
+    background-color: rgb(132, 235, 225);
+    border-radius: 3px;
+}
 .area-minimap__player {
     position: absolute;
     width: 8px;

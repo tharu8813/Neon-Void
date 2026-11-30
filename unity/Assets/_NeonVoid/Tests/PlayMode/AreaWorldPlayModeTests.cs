@@ -13,6 +13,7 @@ using NeonVoid.Presentation;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.UIElements;
 
 namespace NeonVoid.Tests.PlayModeTests
 {
@@ -867,6 +868,70 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         // --- 적 배치 -----------------------------------------------------------------------
+
+        [UnityTest]
+        public IEnumerator MinimapTracksExplorationAndActualRoomSurvivors()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            AreaBuildResult area = BuildArea();
+            yield return _arena.Tick(1);
+            var map = new NeonVoid.UI.AreaMinimap();
+            map.Render(area, _arena.PlayerObject.transform, false);
+            StringAssert.Contains("탐험 1/", map.Q<Label>("mapProgress").text);
+            int roomIndex = area.Layout.Enemies[0].RoomIndex;
+            var marker = map.Q<Label>($"mapRoom{roomIndex}");
+            StringAssert.StartsWith("?", marker.text);
+            int objectiveRoom = -1;
+            for (int i = 0; i < area.Layout.Rooms.Count; i++)
+                if (area.Layout.Rooms[i].Contains(area.Layout.Objectives[0])) objectiveRoom = i;
+            StringAssert.StartsWith("?!", map.Q<Label>($"mapRoom{objectiveRoom}").text);
+
+            StandOn(area.Layout.Rooms[roomIndex].Centre);
+            map.Render(area, _arena.PlayerObject.transform, false);
+            var gate = Array.Find(area.RoomGates, g => g.Contains(_arena.PlayerObject.transform.position));
+            Assert.IsNotNull(gate);
+            Assert.IsFalse(marker.text.StartsWith("?"));
+            StringAssert.EndsWith(gate.AliveCount.ToString(), marker.text);
+            Assert.IsTrue(marker.ClassListContains("area-minimap__marker--current"));
+            for (int index = 0; index < gate.HeldCount; index++)
+                _arena.Kill(gate.OccupantAt(index).Actor);
+            map.Render(area, _arena.PlayerObject.transform, false);
+            Assert.IsTrue(marker.ClassListContains("area-minimap__marker--clear"));
+            StringAssert.Contains("✓", marker.text);
+
+            StandOn(area.Layout.Start);
+            map.Render(area, _arena.PlayerObject.transform, true);
+            Assert.IsFalse(marker.ClassListContains("area-minimap__marker--current"));
+            map.Render(area, _arena.PlayerObject.transform, false);
+            Assert.IsTrue(marker.ClassListContains("area-minimap__marker--clear"));
+            map.Render(null, null, false);
+            map.Render(area, _arena.PlayerObject.transform, false);
+            StringAssert.StartsWith("?", map.Q<Label>($"mapRoom{roomIndex}").text);
+        }
+
+        [UnityTest]
+        public IEnumerator MinimapDestinationFollowsBossAndPurificationPhase()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            AreaBuildResult area = BuildArea();
+            yield return _arena.Tick(1);
+            var map = new NeonVoid.UI.AreaMinimap();
+            map.Render(area, _arena.PlayerObject.transform, false);
+            StringAssert.Contains("목표", map.Q<Label>("mapNext").text);
+            for (int i = 0; i < area.Devices.Length; i++)
+                Assert.IsTrue(Flow.TryCompleteObjective());
+            yield return _arena.Tick(1);
+            map.Render(area, _arena.PlayerObject.transform, false);
+            StringAssert.Contains("보스", map.Q<Label>("mapNext").text);
+            Assert.IsTrue(Flow.TryDefeatBoss());
+            map.Render(area, _arena.PlayerObject.transform, false);
+            Assert.AreEqual("P", map.Q<Label>("mapDestination").text);
+            Assert.IsTrue(Flow.TryPurify());
+            map.Render(area, _arena.PlayerObject.transform, false);
+            Assert.AreEqual("E", map.Q<Label>("mapDestination").text);
+        }
 
         [UnityTest]
         public IEnumerator RoomEnemiesArePresentBeforeTheirAiWakes()
