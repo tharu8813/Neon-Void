@@ -521,6 +521,60 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(before,pool.EmittedCount);
         }
 
+        [UnityTest]
+        public IEnumerator ExplosionPulseExpandsInPlaceAndRespectsReducedMotion()
+        {
+            _arena = PrototypeArena.Build();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            try
+            {
+                PresentationOptions.Apply(new GraphicsOptions());
+                Vector3 center = _arena.Player.transform.position;
+                Vector3 groundCenter = center - Vector3.up * 0.35f;
+                const float radius = 2f;
+                CombatBurstVisual.Ring(_arena.Player, CombatBurstKind.Explosion, center, radius);
+                var pool = _arena.Player.GetComponent<CombatBurstVisual>();
+                var line = pool.GetComponentInChildren<LineRenderer>();
+                Assert.AreEqual(1, pool.AllocatedCount);
+                float start = Vector3.Distance(groundCenter, line.GetPosition(0));
+                Assert.AreEqual(radius * 0.62f, start, 0.001f);
+                Assert.Less(Vector3.Distance(groundCenter, line.GetPosition(1)), start);
+                float width = line.widthMultiplier;
+                yield return _arena.Tick(5);
+                float expanded = Vector3.Distance(groundCenter, line.GetPosition(0));
+                Assert.Greater(expanded, start);
+                Assert.LessOrEqual(expanded, radius + 0.001f);
+                Assert.Less(line.widthMultiplier, width);
+                Assert.AreEqual(1, pool.AllocatedCount);
+
+                PresentationOptions.Apply(new GraphicsOptions { reducedMotion = true });
+                yield return _arena.Tick(1);
+                for (int i = 0; i < line.positionCount; i++)
+                    Assert.AreEqual(radius, Vector3.Distance(groundCenter, line.GetPosition(i)), 0.001f);
+                Assert.AreEqual(width, line.widthMultiplier, 0.001f);
+                Assert.AreEqual(1f, line.startColor.a, 0.001f);
+
+                yield return _arena.Tick(30);
+                Assert.IsFalse(line.enabled);
+                // Reuse must discard the animation metadata when the next cue is a link.
+                Vector3 target = center + Vector3.right * 3f;
+                CombatBurstVisual.Link(_arena.Player, CombatBurstKind.Chain, center, target);
+                var chain = pool.GetComponentsInChildren<LineRenderer>();
+                LineRenderer active = null;
+                foreach (var candidate in chain) if (candidate.enabled) active = candidate;
+                Assert.IsNotNull(active);
+                Assert.AreEqual(9, active.positionCount);
+                Assert.AreEqual(center, active.GetPosition(0));
+                Assert.AreEqual(target, active.GetPosition(8));
+                yield return _arena.Tick(1);
+                Assert.AreEqual(center, active.GetPosition(0));
+                Assert.AreEqual(target, active.GetPosition(8));
+            }
+            finally { PresentationOptions.Apply(new GraphicsOptions()); }
+        }
+
         // --- enemy AI ----------------------------------------------------------------------
 
         [UnityTest]

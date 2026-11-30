@@ -17,6 +17,19 @@ namespace NeonVoid.Presentation
         public const int Capacity = 24;
         public const int ArcSegments = 48;
         public const float Lifetime = 0.24f;
+        public const float ExplosionLifetime = 0.36f;
+
+        private static readonly Vector3[] RingDirections = BuildDirections();
+        private static Vector3[] BuildDirections()
+        {
+            var result = new Vector3[ArcSegments];
+            for (int i = 0; i < result.Length; i++)
+            {
+                float angle = 2f * Mathf.PI * i / ArcSegments;
+                result[i] = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+            }
+            return result;
+        }
 
         private sealed class Slot
         {
@@ -24,6 +37,9 @@ namespace NeonVoid.Presentation
             public float Started;
             public float Duration;
             public bool Defeat;
+            public Vector3 ExplosionCenter;
+            public float ExplosionRadius;
+            public float BaseWidth;
             public Color Color;
         }
 
@@ -73,7 +89,12 @@ namespace NeonVoid.Presentation
             for (int i=0; i<=segments; i++)
             {
                 float t=i/(float)segments;
-                float zigzag=i==0 || i==segments ? 0f : (i%2==0 ? -width : width);
+                // Uneven, tapered lightning silhouette, deterministic and independent
+                // of combat RNG. Endpoints always remain the actual resolved link.
+                float taper = Mathf.Sin(Mathf.PI * t);
+                float variation = 0.65f + ((i * 7) % 5) * 0.0875f;
+                float zigzag=i==0 || i==segments ? 0f :
+                    (i%2==0 ? -width : width) * taper * variation;
                 slot.Line.SetPosition(i,Vector3.Lerp(from,to,t)+side*zigzag);
             }
         }
@@ -142,6 +163,13 @@ namespace NeonVoid.Presentation
             Slot slot=Acquire(kind,ArcSegments,true);
             if(slot==null) return;
             center.y-=0.35f;
+            if (kind == CombatBurstKind.Explosion)
+            {
+                slot.ExplosionCenter = center;
+                slot.ExplosionRadius = radius;
+                WriteExplosion(slot, 0f);
+                return;
+            }
             for(int i=0;i<ArcSegments;i++)
             {
                 float a=2f*Mathf.PI*i/ArcSegments;
@@ -152,10 +180,26 @@ namespace NeonVoid.Presentation
                     float sector=2f*Mathf.PI/sides;
                     float local=(a+sector*0.5f)%sector-sector*0.5f;
                     float r=radius*Mathf.Cos(sector*0.5f)/Mathf.Cos(local);
-                    slot.Line.SetPosition(i,center+new Vector3(Mathf.Cos(a)*r,0f,Mathf.Sin(a)*r));
+                    slot.Line.SetPosition(i,center+RingDirections[i]*r);
                 }
                 else
-                    slot.Line.SetPosition(i,center+new Vector3(Mathf.Cos(a)*radius,0f,Mathf.Sin(a)*radius));
+                    slot.Line.SetPosition(i,center+RingDirections[i]*radius);
+            }
+        }
+
+        // A decorative expanding pulse, never an attack radius indicator. Reduced motion
+        // keeps a complete stationary circle. No per-frame allocations or physics queries.
+        private static void WriteExplosion(Slot slot, float age)
+        {
+            bool still = PresentationOptions.ReducedMotion;
+            float spread = still ? 1f : Mathf.Lerp(0.62f, 1f, 1f - Mathf.Pow(1f - Mathf.Clamp01(age), 2f));
+            for (int i = 0; i < ArcSegments; i++)
+            {
+                // Subtle radial teeth make the short pulse read as energy rather than a
+                // targeting ring. Every outer vertex stays inside the supplied radius.
+                float tooth = still || (i % 4 == 0) ? 1f : 0.90f;
+                slot.Line.SetPosition(i, slot.ExplosionCenter +
+                    RingDirections[i] * (slot.ExplosionRadius * spread * tooth));
             }
         }
 
@@ -203,13 +247,17 @@ namespace NeonVoid.Presentation
             slot.Started=Time.time;
             slot.Defeat=kind==CombatBurstKind.EnemyDefeat || kind==CombatBurstKind.BossDefeat;
             slot.Duration=kind==CombatBurstKind.BossDefeat ? 0.65f :
-                kind==CombatBurstKind.EnemyDefeat ? 0.32f : Lifetime;
+                kind==CombatBurstKind.EnemyDefeat ? 0.32f :
+                kind==CombatBurstKind.Explosion ? ExplosionLifetime : Lifetime;
+            slot.ExplosionRadius=0f;
             slot.Color=ColorOf(kind);
-            slot.Line.positionCount=count;
+            if (slot.Line.positionCount != count) slot.Line.positionCount=count;
             slot.Line.loop=loop;
             slot.Line.startColor=slot.Line.endColor=slot.Color;
-            slot.Line.widthMultiplier=kind==CombatBurstKind.BossDefeat ? 0.18f :
-                kind==CombatBurstKind.EnemyDefeat ? 0.12f : kind==CombatBurstKind.Chain ? 0.12f : 0.085f;
+            slot.BaseWidth=kind==CombatBurstKind.BossDefeat ? 0.18f :
+                kind==CombatBurstKind.EnemyDefeat ? 0.12f : kind==CombatBurstKind.Chain ? 0.12f :
+                kind==CombatBurstKind.Explosion ? 0.16f : 0.085f;
+            slot.Line.widthMultiplier=slot.BaseWidth;
             slot.Line.enabled=true;
             LastKind=kind;
             EmittedCount++;
@@ -244,7 +292,12 @@ namespace NeonVoid.Presentation
                 float age=(Time.time-slot.Started)/slot.Duration;
                 if(age>=1f) { slot.Line.enabled=false; continue; }
                 Color c=slot.Color;
-                if (!PresentationOptions.ReducedMotion) c.a*=1f-Mathf.Clamp01(age);
+                bool still = PresentationOptions.ReducedMotion;
+                if (!still) c.a*=1f-Mathf.Clamp01(age);
+                if (slot.ExplosionRadius > 0f)
+                    WriteExplosion(slot, age);
+                slot.Line.widthMultiplier=still ? slot.BaseWidth :
+                    slot.BaseWidth * Mathf.Lerp(1f, 0.55f, Mathf.Clamp01(age));
                 slot.Line.startColor=slot.Line.endColor=c;
             }
         }
