@@ -21,7 +21,16 @@ namespace NeonVoid.Combat
         public bool UsedFullQuery {get;private set;}
         private sealed class DistanceComparer : IComparer<RaycastHit>
         {
-            public int Compare(RaycastHit a,RaycastHit b)=>a.distance.CompareTo(b.distance);
+            public int Compare(RaycastHit a, RaycastHit b)
+            {
+                int distance = a.distance.CompareTo(b.distance);
+                if (distance != 0) return distance;
+                // Initial overlaps can share distance zero. Solid scenery wins a tie,
+                // otherwise a shot may damage an actor through a wall at its muzzle.
+                bool aActor = a.collider != null && a.collider.GetComponentInParent<CombatActor>() != null;
+                bool bActor = b.collider != null && b.collider.GetComponentInParent<CombatActor>() != null;
+                return aActor.CompareTo(bActor);
+            }
         }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetPool()=>Idle.Clear();

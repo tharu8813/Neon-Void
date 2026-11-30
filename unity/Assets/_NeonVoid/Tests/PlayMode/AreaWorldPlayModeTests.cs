@@ -901,6 +901,44 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator GeneratedEnemyTakesBasicShotBeforeAndAfterRoomWake()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            _arena.WithoutPlugins();
+            AreaBuildResult area = BuildArea();
+            yield return _arena.Tick(1);
+            AreaRoomGate gate = Array.Find(area.RoomGates, g => !g.IsOpen && g.HeldCount > 0);
+            Assert.IsNotNull(gate, "the entrance should leave a distant room asleep");
+            AreaRoomOccupant occupant = gate.OccupantAt(0);
+            CombatActor target = occupant.Actor;
+            Assert.IsFalse(occupant.Agent.enabled);
+
+            void Shoot()
+            {
+                Vector3 origin = target.transform.position - Vector3.right * 0.8f;
+                origin.y = AreaOrigin.y + AreaWorldBuilder.PlayerStandingLiftUnits;
+                var shot = NeonVoid.Combat.Projectiles.ProjectilePool.Rent(
+                    _arena.Runner, "Generated enemy basic shot", origin, 0.26f, null);
+                var damage = new DamageRequest { Flat = 2f, Type = DamageType.Physical };
+                float previous = target.Health.Current;
+                Physics.SyncTransforms();
+                shot.Launch(_arena.Player, damage, Vector3.right, 15f, 180, 1);
+                for (int i = 0; i < 8 && shot.gameObject.activeSelf; i++)
+                    ((NeonVoid.Core.ISimulationTickReceiver)shot).OnSimulationTick(i + 1);
+                Assert.Less(target.Health.Current, previous, "a generated enemy ignored a physical projectile");
+            }
+
+            Shoot();
+            Assert.IsTrue(gate.IsOpen, "taking damage should wake an enemy room");
+            Assert.IsTrue(occupant.Agent.enabled);
+            float wounded = target.Health.Current;
+            yield return _arena.Tick(1);
+            Assert.AreEqual(wounded, target.Health.Current, 0.001f, "first AI activation reset existing damage");
+            Shoot();
+        }
+
+        [UnityTest]
         public IEnumerator AKillInAnOpenedRoomPaysItsMissionXp()
         {
             // GDD v1 section 5.4's 일반 적 처치 16 XP, through the gate, the runtime and the flow.

@@ -493,6 +493,28 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator AWallOverlappingTheMuzzleBlocksBothShotAndLaser()
+        {
+            _arena = PrototypeArena.Build(new Vector3(4f, 1f, 0f));
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            CombatActor enemy = _arena.Enemies[0];
+            Vector3 origin = _arena.Player.transform.position;
+            _arena.Wall(origin + Vector3.right * 0.1f, new Vector3(0.3f, 2f, 2f));
+            Physics.SyncTransforms();
+            var request = new DamageRequest { Flat = 2f, Type = DamageType.Physical };
+            float before = enemy.Health.Current;
+            int hits = LaserBeam.Fire(_arena.Player, request, origin, Vector3.right,
+                8f, 0.13f, 1, 1f, null, _arena.Runner);
+            Assert.AreEqual(0, hits);
+            var shot = ProjectilePool.Rent(_arena.Runner, "Blocked muzzle", origin, 0.26f, null);
+            shot.Launch(_arena.Player, request, Vector3.right, 15f, 180, 1);
+            ((NeonVoid.Core.ISimulationTickReceiver)shot).OnSimulationTick(1);
+            Assert.IsFalse(shot.gameObject.activeSelf);
+            Assert.AreEqual(before, enemy.Health.Current, 0.001f);
+        }
+
+        [UnityTest]
         public IEnumerator AShotWithNoPierceStopsAtTheFirstEnemy()
         {
             // Two enemies in a line, the second directly behind the first.

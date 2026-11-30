@@ -543,6 +543,30 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void EnemyNavigationChecksBodyRadiusAndLongSteps()
+        {
+            var grid = new AreaGrid(6, 6);
+            grid.CarveRoom(new AreaRoom(1, 1, 1, 3));
+            grid.CarveRoom(new AreaRoom(3, 1, 1, 3));
+            var start = new AreaCell(1, 1);
+            var goal = new AreaCell(3, 1);
+            var layout = new AreaLayout(Spec(1), 1u, 1, 2f, grid, new List<AreaRoom>(), start,
+                new List<AreaCell>(), goal, goal, goal);
+            var origin = new Vector3(91f, 4f, 50f);
+            var navigation = new AreaNavigation(layout, origin);
+            Vector3 from = origin + layout.WorldPositionOf(start);
+            Vector3 to = origin + layout.WorldPositionOf(goal);
+            Assert.IsTrue(navigation.CanOccupy(from, 0.5f));
+            Assert.IsTrue(navigation.IsWalkable(from + Vector3.right * 0.8f));
+            Assert.IsFalse(navigation.CanOccupy(from + Vector3.right * 0.8f, 0.5f));
+            Assert.IsTrue(navigation.CanOccupy(to, 0.5f));
+            Assert.IsFalse(navigation.CanTraverse(from, to - from, 0.5f));
+            Assert.IsTrue(navigation.CanTraverse(from, Vector3.forward * 2f, 0.5f));
+            Assert.Less(Vector2.Distance(Vector2.right * 0.4f,
+                navigation.Approach(from, from + Vector3.right * 0.4f, 0.5f)), 0.0001f);
+        }
+
+        [Test]
         public void TheWalkIsNeverDiagonal()
         {
             // A diagonal step between two blocked cells cuts the corner between them, which a

@@ -234,19 +234,44 @@ namespace NeonVoid.Combat.AI
                 var destination = new Vector3(target.PositionXZ.x, from.y, target.PositionXZ.y);
                 float clearance = Mathf.Max(_character.radius * 0.9f, 0.08f);
                 Vector3 probe = direction.x * Vector3.right + direction.y * Vector3.forward;
-                if (!target.HasLineOfSight ||
-                    !CombatPhysicsQuery.HasClearPath(from, from + probe * (_character.radius + 0.45f), clearance))
+                bool approaching = Vector2.Dot(direction, intent.FaceXZ) > 0f;
+                if (approaching && (!target.HasLineOfSight ||
+                    !_navigation.CanTraverse(from, probe * (_character.radius + 0.45f), clearance)))
                 {
-                    direction = _navigation.Approach(from, destination, _character.radius);
+                    direction = _navigation.Approach(from, destination, clearance);
                 }
+                // A blocked retreat is not permission to path towards the player. The
+                // movement guard below will stop it or slide it along the open axis.
             }
 
             Vector2 step = direction.normalized *
                 (_archetype.MoveSpeedUnitsPerSecond * intent.SpeedMultiplier * (float)SimulationClock.TickDeltaSeconds);
             if (step.sqrMagnitude <= 1e-8f) return;
             Vector3 movement = new Vector3(step.x, 0f, step.y);
-            if (_navigation == null || _navigation.IsWalkable(from + movement))
+            if (_navigation == null)
+            {
                 _character.Move(movement);
+                return;
+            }
+
+            // Leave a small skin tolerance for the CharacterController, which performs the
+            // final physical collision. This grid check also applies to committed charges.
+            float bodyRadius = Mathf.Max(0.08f, _character.radius * 0.9f);
+            if (_navigation.CanTraverse(from, movement, bodyRadius))
+            {
+                _character.Move(movement);
+                return;
+            }
+
+            if (intent.IsCharging) return; // never redirect a telegraphed charge around a wall
+            Vector3 x = new Vector3(movement.x, 0f, 0f);
+            Vector3 z = new Vector3(0f, 0f, movement.z);
+            Vector3 first = Mathf.Abs(x.x) >= Mathf.Abs(z.z) ? x : z;
+            Vector3 second = first == x ? z : x;
+            if (first.sqrMagnitude > 1e-8f && _navigation.CanTraverse(from, first, bodyRadius))
+                _character.Move(first);
+            else if (second.sqrMagnitude > 1e-8f && _navigation.CanTraverse(from, second, bodyRadius))
+                _character.Move(second);
         }
 
         private void SupportAllies()

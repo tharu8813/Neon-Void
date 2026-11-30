@@ -2,6 +2,7 @@ using NeonVoid.Presentation;
 using System.Collections.Generic;
 using NeonVoid.Combat.Stats;
 using NeonVoid.Core;
+using NeonVoid.Player;
 using UnityEngine;
 
 namespace NeonVoid.Combat.Projectiles
@@ -51,6 +52,7 @@ namespace NeonVoid.Combat.Projectiles
         [SerializeField, Min(1)] private int burstShotGapTicks = 3;
 
         private CombatActor _actor;
+        private PlayerSimulationDriver _motion;
         private SimulationRunner _runner;
         private int _ticksUntilNextShot;
 
@@ -249,7 +251,17 @@ namespace NeonVoid.Combat.Projectiles
         /// <summary>Whether the basic attack is being held for a 귀환.</summary>
         public bool WaitingForBoomerang => _boomerangsInFlight > 0;
 
-        private void Awake() => _actor = GetComponent<CombatActor>();
+        private void Awake()
+        {
+            _actor = GetComponent<CombatActor>();
+            _motion = GetComponent<PlayerSimulationDriver>();
+        }
+
+        private Vector3 CurrentAim()
+        {
+            // Prototype and non-player attackers without routed input retain their authored facing.
+            return _motion != null && _motion.TryGetCombatAim(out Vector3 aim) ? aim : transform.forward;
+        }
 
         private void OnEnable()
         {
@@ -295,7 +307,7 @@ namespace NeonVoid.Combat.Projectiles
             if (_boomerangsInFlight > 0)
                 return;
 
-            Vector3 direction = transform.forward;
+            Vector3 direction = CurrentAim();
             direction.y = 0f;
             if (direction.sqrMagnitude < 1e-4f)
                 return;
@@ -473,7 +485,7 @@ namespace NeonVoid.Combat.Projectiles
             if (_ticksUntilNextBurstShot > 0 && --_ticksUntilNextBurstShot > 0)
                 return;
 
-            Vector3 direction = transform.forward;
+            Vector3 direction = CurrentAim();
             direction.y = 0f;
             if (direction.sqrMagnitude < 1e-4f)
                 return;

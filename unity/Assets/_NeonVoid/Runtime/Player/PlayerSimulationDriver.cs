@@ -57,6 +57,15 @@ namespace NeonVoid.Player
 
         /// <summary>Authoritative movement state as of the last completed tick.</summary>
         public PlayerMotionState State => _state;
+
+        /// <summary>Combat uses the current logic tick's aim, never the previous render frame.</summary>
+        public bool TryGetCombatAim(out Vector3 direction)
+        {
+            Vector2 facing = _state.FacingXZ;
+            direction = new Vector3(facing.x, 0f, facing.y);
+            return inputRouter != null && inputRouter.IsReady &&
+                direction.sqrMagnitude > PlayerMotionSimulation.MovementDeadZoneSqr;
+        }
         public int DashCooldownTotalTicks => motionConfig.DashCooldownTicks;
         public float EffectiveWalkBaseSpeed => motionConfig.MoveSpeedUnitsPerSecond +
             (_actor != null ? _actor.BaseStats.MoveSpeedBonus : 0f);
@@ -199,6 +208,8 @@ namespace NeonVoid.Player
             // simulation too instead of letting the rules walk through it on their own ledger.
             Vector3 resolved = transform.position;
             _state.PositionXZ = new Vector2(resolved.x, resolved.z);
+            _state.FacingXZ = PlayerMotionSimulation.ResolveFacing(
+                _state.PositionXZ, command.AimWorldXZ, _state.FacingXZ);
 
             // Last, so the state a listener reads is the reconciled one.
             if (dashBegan)

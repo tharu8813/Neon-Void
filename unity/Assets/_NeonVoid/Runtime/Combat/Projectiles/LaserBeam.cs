@@ -84,14 +84,9 @@ namespace NeonVoid.Combat.Projectiles
                 var actor=hit.collider.GetComponentInParent<CombatActor>();
                 if (actor == null)
                 {
-                    // A collider already overlapping the muzzle is not something the beam ran
-                    // into: SphereCastAll reports an overlap at distance 0, and treating that
-                    // as a wall would make the shooter's own body stop its own shot.
-                    if (hit.distance <= 0.001f)
-                        continue;
-
-                    // Geometry: the beam stops here. A laser does not pass through a wall any
-                    // more than a 탄환 does, and CombatProjectile stops on the same test.
+                    // Geometry blocks even at distance zero. The shooter's own collider
+                    // is an actor and is filtered below; it is never classified as a wall.
+                    // Keep the same obstruction policy as an ordinary projectile.
                     reached = hit.distance;
                     break;
                 }

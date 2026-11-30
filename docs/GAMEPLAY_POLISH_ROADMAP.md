@@ -25,3 +25,9 @@ User-reported runtime defects take precedence over feature expansion. Existing c
 - Verify each live/backup/temp deletion before continuing and preserve the recoverable copy until the final operation. Quarantined forensic files remain intentionally untouched; this is not a secure disk erase.
 - Added six EditMode cases for temporary-only, unreadable and interrupted deletion/retry; expanded the existing committed death PlayMode regression with immediate dismissal and live collision checks.
 - Native verification remains outstanding; do not claim G1 complete on repository-only checks.
+
+## G2 first combat pass
+- Read player projectile/laser/boomerang aim from the current routed simulation tick instead of previous render-frame facing (manual/test actors retain authored transform aim). Recalculate facing from the achieved movement position.
+- Enemy navigation tests planar body radius and subdivides long steps; normal movement can slide along an open axis, while a committed charge never reroutes. Blocked retreat no longer becomes pursuit. Same-cell pursuit no longer returns an unconditional zero vector.
+- Solid scenery wins equal-distance sweep ties and laser initial wall overlap stops just as an ordinary shot does.
+- Added body clearance/long-step regression, muzzle wall parity and generated room enemy hit-before/after-wake regressions. Native tests and direct gameplay still require execution; this is not closure of G2.
