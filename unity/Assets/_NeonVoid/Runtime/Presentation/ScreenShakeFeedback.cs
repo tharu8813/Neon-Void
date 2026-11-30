@@ -37,6 +37,12 @@ namespace NeonVoid.Presentation
         [SerializeField] private CombatActor player;
 
         private PlayerSimulationDriver _driver;
+        private Hitstop _hitstop;
+        private NeonVoid.UI.ScreenEffectsOverlay _overlay;
+
+        // Found on first use: the HUD that owns it may wake after this does.
+        private NeonVoid.UI.ScreenEffectsOverlay Overlay =>
+            _overlay != null ? _overlay : (_overlay = FindFirstObjectByType<NeonVoid.UI.ScreenEffectsOverlay>());
         private PluginProcDirector _procs;
         private readonly HashSet<AreaBossBrain> _bosses = new HashSet<AreaBossBrain>();
 
@@ -65,6 +71,7 @@ namespace NeonVoid.Presentation
             }
             if (_procs != null) _procs.ProcSound += OnProc;
             CombatActor.AnyDamageTaken += OnAnyDamage;
+            _hitstop = GetComponent<Hitstop>();
         }
 
         private void OnDisable()
@@ -103,7 +110,10 @@ namespace NeonVoid.Presentation
         private void OnPlayerHurt(CombatActor actor, DamageOutcome outcome)
         {
             if (outcome.HealthRemoved > 0f && !outcome.Killed)
+            {
                 Kick(ShakeStrength.PlayerHurt);
+                if (_hitstop != null) _hitstop.Request(Hitstop.PlayerHurt);
+            }
         }
 
         private void OnPlayerDied(CombatActor actor) => Kick(ShakeStrength.PlayerDied);
@@ -123,10 +133,26 @@ namespace NeonVoid.Presentation
             if (boss != null && _bosses.Add(boss))
                 boss.PhaseChanged += OnBossPhase;
 
-            if (outcome.Killed)
-                Kick(boss != null ? ShakeStrength.BossKilled : ShakeStrength.EnemyKilled);
+            if (!outcome.Killed)
+                return;
+
+            Kick(boss != null ? ShakeStrength.BossKilled : ShakeStrength.EnemyKilled);
+            if (_hitstop != null) _hitstop.Request(boss != null ? Hitstop.BossKilled : Hitstop.EnemyKilled);
+            if (boss != null && Overlay != null)                                   // game.py: "BOSS DOWN"
+            {
+                Overlay.Pop(actor.transform.position, "BOSS DOWN", NeonVoid.UI.ScreenEffectsOverlay.Gold, 1.4f);
+                Overlay.Flash(NeonVoid.UI.ScreenEffectsOverlay.Gold, 0.25f);
+            }
         }
 
-        private void OnBossPhase(BossPhase phase) => Kick(ShakeStrength.BossPhase);
+        private void OnBossPhase(BossPhase phase)
+        {
+            Kick(ShakeStrength.BossPhase);
+            if (phase != BossPhase.Overclocked || _overlay == null)
+                return;
+            foreach (AreaBossBrain boss in _bosses)                                // game.py: "PHASE n"
+                if (boss != null && boss.isActiveAndEnabled)
+                    Overlay.Pop(boss.transform.position, "OVERCLOCK", NeonVoid.UI.ScreenEffectsOverlay.Boss, 1.2f);
+        }
     }
 }

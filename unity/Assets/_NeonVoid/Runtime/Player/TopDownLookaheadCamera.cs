@@ -36,6 +36,9 @@ namespace NeonVoid.Player
         [Tooltip("[초안] higher settles faster; frame-rate independent.")]
         [SerializeField, Min(0f)] private float smoothingSharpness = 12f;
 
+        [Tooltip("[초안] a focus jump longer than this is a cut, not a pan (teleports between places).")]
+        [SerializeField, Min(1f)] private float snapDistanceUnits = 30f;
+
         [Header("Bounds")]
         [SerializeField] private Vector2 boundsMinXZ = new Vector2(-16f, -10f);
         [SerializeField] private Vector2 boundsMaxXZ = new Vector2(16f, 10f);
@@ -95,6 +98,11 @@ namespace NeonVoid.Player
                 _settled = transform.position;
                 _hasSettled = true;
             }
+
+            // A jump between places (hub, motherboard, an area) is hundreds of units: cut to it
+            // instead of panning across the empty space between them.
+            if ((desired - _settled).sqrMagnitude > snapDistanceUnits * snapDistanceUnits)
+                _settled = desired;
 
             _settled = alpha <= 0f ? desired : Vector3.Lerp(_settled, desired, alpha);
 
