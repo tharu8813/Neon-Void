@@ -83,3 +83,6 @@ Compared PR #162 head `7a3af61361f0fecef25ed61b6002b15a81ef63d2` with PR #167 he
 - HUD old hub-only fixture was superseded by an explicit running-mission visibility assertion in the current candidate. Historical QA entries remain in INTEGRATION_QA.md, RELEASE_GATES.md and 07_ROADMAP_QA.md, scoped to their original SHA.
 
 Do not cherry-pick or merge the divergent older branch as a whole. Keep both PRs open until exact-current-head native verification and explicit merge approval. This reconciliation did not execute Unity, verify old raw artifacts, or establish release readiness.
+
+### H7 source cross-check checkpoint
+At `0cf497f0ae8cb3303148e2fee1ffeb55f05495be` reviewed recent regression call sites for mission-level notifications, combat observer dispatch, proc queues, enemy material lifecycle, fixed tick reservations, input and HUD subtree ownership against their declared source APIs and fixture construction. This is a targeted static review, not a complete C# compiler or Unity run. The following banked-dash boundary correction and its new regression must be included in exact-head native verification. All acceptance checklist items above remain pending. Repository/Python CI does not establish that any new EditMode or PlayMode test compiled or ran.

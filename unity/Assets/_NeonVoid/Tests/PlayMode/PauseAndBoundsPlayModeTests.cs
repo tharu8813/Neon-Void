@@ -111,6 +111,7 @@ namespace NeonVoid.Tests.PlayModeTests
             map.AddAction("Skill1", InputActionType.Button, "<Keyboard>/q");
             map.AddAction("Interact", InputActionType.Button, "<Keyboard>/f");
             asset.AddActionMap(map);
+            map.devices = new UnityEngine.InputSystem.InputDevice[] { keyboard };
             var host = _arena.Track(new GameObject("Input router fixture"));
             host.SetActive(false);
             var router = host.AddComponent<PlayerInputRouter>();
@@ -166,6 +167,62 @@ namespace NeonVoid.Tests.PlayModeTests
             {
                 host.SetActive(false);
                 InputSystem.RemoveDevice(keyboard);
+                Object.Destroy(asset);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator BankedDashCannotCrossModalOrInputLifecycleBoundary()
+        {
+            _arena = PrototypeArena.Build();
+            _arena.WithoutPlugins();
+            var asset = ScriptableObject.CreateInstance<InputActionAsset>();
+            var map = asset.AddActionMap("Gameplay");
+            map.AddAction("Dash", InputActionType.Button, "<Keyboard>/space");
+            var host = _arena.Track(new GameObject("Banked dash input fixture"));
+            host.SetActive(false);
+            var router = host.AddComponent<PlayerInputRouter>();
+            const System.Reflection.BindingFlags fields =
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            typeof(PlayerInputRouter).GetField("actions", fields).SetValue(router, asset);
+            typeof(PlayerSimulationDriver).GetField("inputRouter", fields).SetValue(_arena.Driver, router);
+            host.SetActive(true);
+            try
+            {
+                yield return _arena.Tick(1);
+                var driver = _arena.Driver;
+                Assert.IsTrue(router.IsReady);
+                int starts = 0;
+                driver.DashStarted += state => starts++;
+
+                // Opening and closing without an intervening simulation tick.
+                driver.RequestDash(Vector2.right);
+                router.CombatInputSuspended = true;
+                router.CombatInputSuspended = false;
+                yield return _arena.Tick(2);
+                Assert.AreEqual(0, starts);
+
+                router.CombatInputSuspended = true;
+                driver.RequestDash(Vector2.right);
+                router.CombatInputSuspended = false;
+                yield return _arena.Tick(2);
+                Assert.AreEqual(0, starts);
+
+                driver.RequestDash(Vector2.right);
+                router.enabled = false;
+                router.enabled = true;
+                yield return _arena.Tick(2);
+                Assert.AreEqual(0, starts);
+                Assert.AreEqual(0, driver.State.DashCooldownTicksRemaining);
+
+                driver.RequestDash(Vector2.right);
+                yield return _arena.Tick(2);
+                Assert.AreEqual(1, starts, "fresh requests still use the ordinary dash rules");
+                Assert.IsTrue(driver.IsDashing);
+            }
+            finally
+            {
+                host.SetActive(false);
                 Object.Destroy(asset);
             }
         }

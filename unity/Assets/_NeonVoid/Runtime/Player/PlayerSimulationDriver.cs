@@ -49,6 +49,8 @@ namespace NeonVoid.Player
         private PlayerMotionState _state;
         private bool _bankedDash;
         private Vector2 _bankedDashDirection;
+        private ulong _bankedDashRevision;
+        private PlayerInputRouter _bankedDashRouter;
         private SimulationRunner _runner;
 
         // Optional: movement does not require combat. A driver with no actor beside it is
@@ -113,6 +115,7 @@ namespace NeonVoid.Player
         {
             _bankedDash = false;
             _bankedDashDirection = Vector2.zero;
+            _bankedDashRouter = null;
             _state.DashTicksRemaining = 0;
             _state.DashCooldownTicksRemaining = 0;
             _state.DashDirectionXZ = Vector2.zero;
@@ -121,6 +124,14 @@ namespace NeonVoid.Player
 
         public void RequestDash(Vector2 directionXZ)
         {
+            // This API banks a player dash as if a key had been pressed; it
+            // must not bypass the modal input boundary or queue a dead actor's input.
+            if (!isActiveAndEnabled || (_actor != null && !_actor.IsAlive) ||
+                (inputRouter != null && (!inputRouter.IsReady || inputRouter.CombatInputSuspended)))
+                return;
+
+            _bankedDashRouter = inputRouter;
+            _bankedDashRevision = inputRouter != null ? inputRouter.InputBoundaryRevision : 0;
             // The direction comes with it because [확정] docs/08 C05 makes a dash follow the
             // movement vector and never the cursor - a banked press with no direction would
             // either do nothing or have to invent one.
@@ -169,6 +180,7 @@ namespace NeonVoid.Player
             inputRouter?.DiscardLatchedActions();
             _bankedDash = false;
             _bankedDashDirection = Vector2.zero;
+            _bankedDashRouter = null;
             if (_runner != null)
                 _runner.Unregister(this);
         }
@@ -199,6 +211,7 @@ namespace NeonVoid.Player
                 inputRouter?.DiscardLatchedActions();
                 _bankedDash = false;
                 _bankedDashDirection = Vector2.zero;
+                _bankedDashRouter = null;
                 return;
             }
 
@@ -208,8 +221,16 @@ namespace NeonVoid.Player
 
             if (_bankedDash)
             {
-                command = command.WithDash(_bankedDashDirection);
+                // A modal can open AND close between two ticks. Checking only
+                // whether it is open now would replay the pre-modal request.
+                bool sameBoundary = ReferenceEquals(_bankedDashRouter, inputRouter) &&
+                    (inputRouter == null || (inputRouter.IsReady && !inputRouter.CombatInputSuspended &&
+                        _bankedDashRevision == inputRouter.InputBoundaryRevision));
+                if (sameBoundary)
+                    command = command.WithDash(_bankedDashDirection);
                 _bankedDash = false;
+                _bankedDashDirection = Vector2.zero;
+                _bankedDashRouter = null;
             }
 
             bool wasDashing = _state.IsDashing;

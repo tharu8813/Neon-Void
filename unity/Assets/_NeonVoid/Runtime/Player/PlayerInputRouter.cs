@@ -44,6 +44,9 @@ namespace NeonVoid.Player
         private bool _hasAim;
         private int _lastSampledFrame = -1;
 
+        /// <summary>Changes whenever pending player input is invalidated.</summary>
+        public ulong InputBoundaryRevision { get; private set; }
+
         /// <summary>True when the action asset resolved and gameplay input is live.</summary>
         public bool IsReady => _map != null && _map.enabled && isActiveAndEnabled;
 
@@ -71,6 +74,7 @@ namespace NeonVoid.Player
         /// Held device movement is sampled afresh on the next eligible tick.</summary>
         public void DiscardLatchedActions()
         {
+            unchecked { InputBoundaryRevision++; }
             _dashLatched = _skill1Latched = _skill2Latched = _skill3Latched = _interactLatched = false;
             LastConsumedCommand = PlayerInputCommand.Idle(LastConsumedCommand.AimWorldXZ);
             _lastSampledFrame = Time.frameCount;
