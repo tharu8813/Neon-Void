@@ -314,6 +314,12 @@ namespace NeonVoid.UI
 
         /// <summary>Whether the 설정 screen is up. docs/05 section 2's 설정/오류 복구.</summary>
         public bool SettingsOpen { get; private set; }
+        private int _settingsClosedFrame = -1;
+
+        // Read the ledger, not the last drawn snapshot: panel binding can fail
+        // or lag behind a synchronous death/save/revive within a tick.
+        private bool DeathOwnsInput => deaths != null && deaths.Ledger.HasRegisteredDeath &&
+            !deaths.ResultDismissed;
 
         /// <summary>What the 설정 screen is waiting for, and what it last said.</summary>
         public KeyCapture Capture { get; private set; } = KeyCapture.Idle;
@@ -415,12 +421,15 @@ namespace NeonVoid.UI
             }
 
             _runner.Register(this);
+            _runner.SetPaused(this, SettingsOpen);
             SuspendCombatInput(false);
         }
 
         private void OnDisable()
         {
             SessionMenuOpen = false;
+            SettingsOpen = false;
+            Capture = KeyCapture.Idle;
             if (_router != null) _router.CombatInputSuspended = false;
             // A disabled HUD must not leave the world frozen behind it.
             if (_runner != null) _runner.SetPaused(this, false);
@@ -455,7 +464,8 @@ namespace NeonVoid.UI
             // Keyboard fallback for the result screen, even when the mouse cannot
             // reach the button. Never dismiss an uncommitted or final death.
             var keyboard = UnityEngine.InputSystem.Keyboard.current;
-            if (Death.Phase == DeathScreenPhase.Settled && keyboard != null &&
+            if (!SettingsOpen && _settingsClosedFrame != Time.frameCount &&
+                Death.Phase == DeathScreenPhase.Settled && keyboard != null &&
                 (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame))
                 ContinueAfterDeath();
 
@@ -484,6 +494,8 @@ namespace NeonVoid.UI
         /// <summary>Gathers the world into a snapshot and writes it to the panel.</summary>
         public void Redraw()
         {
+            // Modal ownership is independent of successful visual binding.
+            SuspendCombatInput(false);
             if (!Bind())
                 return;
 
@@ -946,8 +958,10 @@ namespace NeonVoid.UI
 
         public void OpenSettings()
         {
+            if (SettingsOpen) return;
             Sound(AudioCue.UiClick);
             SettingsOpen = true;
+            if (isActiveAndEnabled && _runner != null) _runner.SetPaused(this, true);
             _graphicsTab = false;
             Capture = KeyCapture.Idle;
             _settingsSignature = string.Empty;
@@ -956,6 +970,7 @@ namespace NeonVoid.UI
 
         public void CloseSettings()
         {
+            if (!SettingsOpen) return;
             _graphics.Close();
             // Written here rather than on every slider step: one drag is a hundred steps, and
             // a hundred file transactions for one decision.
@@ -964,6 +979,8 @@ namespace NeonVoid.UI
 
             Sound(AudioCue.UiClick);
             SettingsOpen = false;
+            _settingsClosedFrame = Time.frameCount;
+            if (_runner != null) _runner.SetPaused(this, false);
             Capture = KeyCapture.Idle;
             _settingsSignature = string.Empty;
             SuspendCombatInput(false);
@@ -1198,7 +1215,7 @@ namespace NeonVoid.UI
 
             if (_router != null)
                 _router.CombatInputSuspended = suspended || SessionMenuOpen || SettingsOpen ||
-                    SkillScreenOpen || DatabaseOpen || _growthOpen || Death.Shown ||
+                    SkillScreenOpen || DatabaseOpen || _growthOpen || DeathOwnsInput ||
                     RewardOpen || ExtractOpen;
         }
 
@@ -2523,7 +2540,7 @@ namespace NeonVoid.UI
 
         public void ContinueAfterDeath()
         {
-            if (deaths == null || !deaths.DismissSettledResult())
+            if (SettingsOpen || deaths == null || !deaths.DismissSettledResult())
                 return;
 
             // Do not depend on another simulation tick or a successful panel rebind to

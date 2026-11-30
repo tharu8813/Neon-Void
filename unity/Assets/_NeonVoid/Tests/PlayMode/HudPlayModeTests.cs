@@ -83,6 +83,40 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator SettingsOwnsPauseImmediatelyAndReleasesOnlyItsOwnToken()
+        {
+            yield return ArenaWithTheHud();
+            var runner = _arena.Runner;
+            var other = new object();
+            try
+            {
+                _hud.OpenSettings();
+                Assert.IsTrue(_hud.SettingsOpen);
+                Assert.IsTrue(runner.IsPaused, "opening settings must not wait for LateUpdate");
+                long before = runner.TickIndex;
+                yield return null;
+                Assert.AreEqual(before, runner.TickIndex);
+                runner.SetPaused(other, true);
+                _hud.CloseSettings();
+                Assert.IsFalse(_hud.SettingsOpen);
+                Assert.IsTrue(runner.IsPaused, "closing settings released another owner");
+                runner.SetPaused(other, false);
+                Assert.IsFalse(runner.IsPaused, "closing settings must release its token immediately");
+                _hud.OpenSettings();
+                _hud.enabled = false;
+                Assert.IsFalse(_hud.SettingsOpen);
+                Assert.IsFalse(runner.IsPaused);
+                _hud.enabled = true;
+                Assert.IsFalse(runner.IsPaused, "disabled settings unexpectedly reopened");
+            }
+            finally
+            {
+                runner.SetPaused(other, false);
+                _hud.CloseSettings();
+            }
+        }
+
+        [UnityTest]
         public IEnumerator AccessibilityClassesFollowPresentationWithoutReplacingHud()
         {
             yield return ArenaWithTheHud();

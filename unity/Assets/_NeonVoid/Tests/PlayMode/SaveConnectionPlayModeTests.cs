@@ -547,6 +547,14 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsFalse(death.LastChance, "the first of four deaths read as the last chance");
             Assert.IsNotEmpty(death.Unsettled, "D-012 and D-006/D-007 went unmentioned");
 
+            // Settings owns the modal action while it is open, even if a stale
+            // death button or keyboard shortcut asks to continue.
+            hud.OpenSettings();
+            hud.ContinueAfterDeath();
+            Assert.IsFalse(_arena.DeathDirector.ResultDismissed);
+            Assert.IsTrue(hud.GatherDeath().Shown);
+            hud.CloseSettings();
+            Assert.IsTrue(hud.GatherDeath().Shown);
             hud.ContinueAfterDeath();
             Assert.IsFalse(hud.Death.Shown, "the result should be dismissed immediately, without a simulation tick");
             Assert.IsTrue(_arena.Player.IsAlive);
