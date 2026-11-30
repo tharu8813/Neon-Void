@@ -1404,6 +1404,29 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator ExplicitArchetypeDoesNotEraseDamageWhenAgentStarts()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+
+            var enemy = _arena.Enemies[0];
+            var agent = PrototypeArena.MakeRanged(enemy);
+            var profile = EnemyArchetypeCatalog.ForHardware(HardwareId.Gpu, EnemyArchetypeId.Ranged, 0);
+            agent.ApplyArchetype(profile);
+            Assert.AreEqual(profile.MaxHealth, enemy.Health.Max, 0.001f);
+            var result = enemy.ReceiveDamage(new DamageRequest { Flat = 5f, Type = DamageType.True },
+                _arena.Player.Stats);
+            Assert.AreEqual(5f, result.HealthRemoved, 0.001f);
+            float wounded = enemy.Health.Current;
+            yield return _arena.Tick(2);
+            Assert.AreEqual(profile.MaxHealth, enemy.Health.Max, 0.001f);
+            Assert.AreEqual(wounded, enemy.Health.Current, 0.001f,
+                "the first Start reapplied explicit archetype stats and restored lost HP");
+        }
+
+        [UnityTest]
         public IEnumerator SolidCoverInterruptsARealChargerWarning()
         {
             _arena = PrototypeArena.Build(new Vector3(6f, 0.7f, 0f));

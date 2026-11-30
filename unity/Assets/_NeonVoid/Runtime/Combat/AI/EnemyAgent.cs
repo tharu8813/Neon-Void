@@ -48,6 +48,7 @@ namespace NeonVoid.Combat.AI
         private SimulationRunner _runner;
         private EnemyBrainState _state;
         private EnemyArchetype _archetype;
+        private bool _statsApplied;
         private AreaNavigation _navigation;
         private int _windupRemaining;
         private int _windupTarget;
@@ -95,8 +96,14 @@ namespace NeonVoid.Combat.AI
         /// <summary>Stats are applied here, where every Awake in the scene has already run.</summary>
         private void Start()
         {
-            if (applyArchetypeStats && _self != null)
+            // A spawner may explicitly configure the agent and land a hit before Unity
+            // invokes Start. Configure fills HP; applying it a second time erases that hit
+            // (and can even make a dead actor appear alive without reviving its collider).
+            if (applyArchetypeStats && !_statsApplied && _self != null)
+            {
                 _self.Configure(_self.TeamId, _archetype.Stats());
+                _statsApplied = true;
+            }
         }
 
         /// <summary>
@@ -110,7 +117,10 @@ namespace NeonVoid.Combat.AI
             ResetAttackState();
 
             if (_self != null)
+            {
                 _self.Configure(_self.TeamId, _archetype.Stats());
+                _statsApplied = true;
+            }
         }
 
         public void UseAreaNavigation(AreaNavigation navigation)
