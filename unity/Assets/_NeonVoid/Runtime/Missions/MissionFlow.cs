@@ -245,6 +245,8 @@ namespace NeonVoid.Missions
                 return Refuse($"there is no objective to complete from {Phase}");
             if (AreaPhase != AreaProgressPhase.Objectives)
                 return Refuse($"{_area}'s objectives are already done ({AreaPhase})");
+            if (!_run.IsRunning)
+                return Refuse("the mission is not running");
 
             _objectivesInArea++;
             ObjectivesCompletedInMission++;
@@ -253,10 +255,12 @@ namespace NeonVoid.Missions
             // on purification: the document gives the area a table of 지급 원인 that adds up to
             // its budget, so an area half-cleared is worth less than one cleared out, which is
             // the point of having a table.
-            _run.TryAwardMissionXp(MissionXpBudget.XpForObjective(_purified.Count));
-
+            // XP may synchronously raise MissionLevelAdvanced. Publish the completed
+            // objective/phase first, so listeners cannot repeat the last objective or
+            // observe an unopened boss after the final objective's level-up.
             if (_objectivesInArea >= _objectivesRequired)
                 AreaPhase = AreaProgressPhase.Boss;
+            _run.TryAwardMissionXp(MissionXpBudget.XpForObjective(_purified.Count));
 
             return Accept();
         }
@@ -284,13 +288,15 @@ namespace NeonVoid.Missions
                 ? MissionXpBudget.XpForEliteKill(areaIndex)
                 : MissionXpBudget.XpForNormalKill(areaIndex);
 
-            if (!_run.TryAwardMissionXp(xp))
+            if (!_run.IsRunning)
                 return Refuse("the mission is not running, so the kill paid nothing");
 
+            // The level-up observer must see the kill count that earned its XP.
             if (elite)
                 ElitesKilledInMission++;
             else
                 EnemiesKilledInMission++;
+            _run.TryAwardMissionXp(xp);
 
             return Accept();
         }
@@ -313,10 +319,14 @@ namespace NeonVoid.Missions
             if (AreaPhase != AreaProgressPhase.Boss)
                 return Refuse($"{_area}'s boss is already down ({AreaPhase})");
 
-            // 보스 처치 120 XP (GDD v1 section 5.4).
-            _run.TryAwardMissionXp(MissionXpBudget.XpForBoss(_purified.Count));
+            if (!_run.IsRunning)
+                return Refuse("the mission is not running");
 
+            // 보스 처치 120 XP (GDD v1 section 5.4). Advance before publishing XP:
+            // a synchronous level-up listener must not defeat the same boss twice
+            // or have a subsequent mission failure overwritten by this transition.
             AreaPhase = AreaProgressPhase.Purification;
+            _run.TryAwardMissionXp(MissionXpBudget.XpForBoss(_purified.Count));
             return Accept();
         }
 

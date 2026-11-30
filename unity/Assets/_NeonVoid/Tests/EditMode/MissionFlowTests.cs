@@ -212,6 +212,83 @@ namespace NeonVoid.Tests
             Assert.AreEqual(AreaProgressPhase.Purification, _flow.AreaPhase);
         }
 
+        private void UseFrequentLevelUps()
+        {
+            _run = new MissionRunState(new LevelCurve(1L, 0L));
+            _flow = new MissionFlow(_run, _gate);
+            Assert.IsTrue(Begin());
+            Assert.IsTrue(_flow.TryEnterArea(HardwareId.Cpu, 1));
+        }
+
+        [Test]
+        public void FinalObjectivePublishesBossPhaseBeforeLevelUpAndRejectsReentry()
+        {
+            UseFrequentLevelUps();
+            int notifications = 0;
+            _run.MissionLevelAdvanced += (previous, reached) =>
+            {
+                notifications++;
+                Assert.AreEqual(AreaProgressPhase.Boss, _flow.AreaPhase);
+                Assert.AreEqual(1, _flow.ObjectivesCompletedInArea);
+                if (notifications == 1)
+                    Assert.IsFalse(_flow.TryCompleteObjective(), "a level-up repeated the objective");
+            };
+            Assert.IsTrue(_flow.TryCompleteObjective());
+            Assert.AreEqual(1, notifications);
+            Assert.AreEqual(1, _flow.ObjectivesCompletedInMission);
+            Assert.AreEqual(MissionXpBudget.XpForObjective(0), _run.MissionXp);
+        }
+
+        [Test]
+        public void BossPublishesPurificationPhaseBeforeLevelUpAndRejectsReentry()
+        {
+            UseFrequentLevelUps();
+            Assert.IsTrue(_flow.TryCompleteObjective());
+            long before = _run.MissionXp;
+            int notifications = 0;
+            _run.MissionLevelAdvanced += (previous, reached) =>
+            {
+                notifications++;
+                Assert.AreEqual(AreaProgressPhase.Purification, _flow.AreaPhase);
+                if (notifications == 1)
+                    Assert.IsFalse(_flow.TryDefeatBoss(), "a level-up repeated the boss reward");
+            };
+            Assert.IsTrue(_flow.TryDefeatBoss());
+            Assert.AreEqual(1, notifications);
+            Assert.AreEqual(before + MissionXpBudget.XpForBoss(0), _run.MissionXp);
+        }
+
+        [Test]
+        public void BossLevelUpListenerCannotLeaveFailedMissionWithPurificationPhase()
+        {
+            UseFrequentLevelUps();
+            Assert.IsTrue(_flow.TryCompleteObjective());
+            _run.MissionLevelAdvanced += (previous, reached) => Assert.IsTrue(_flow.TryFail());
+            Assert.IsTrue(_flow.TryDefeatBoss());
+            Assert.AreEqual(MissionFlowPhase.Failed, _flow.Phase);
+            Assert.AreEqual(AreaProgressPhase.None, _flow.AreaPhase);
+            Assert.AreEqual(MissionPhase.Failed, _run.Phase);
+            Assert.IsFalse(_flow.CanExtract);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void KillCountsAreVisibleWhenLevelUpIsPublished(bool elite)
+        {
+            UseFrequentLevelUps();
+            int notifications = 0;
+            _run.MissionLevelAdvanced += (previous, reached) =>
+            {
+                notifications++;
+                Assert.AreEqual(elite ? 1 : 0, _flow.ElitesKilledInMission);
+                Assert.AreEqual(elite ? 0 : 1, _flow.EnemiesKilledInMission);
+            };
+            Assert.IsTrue(_flow.NotifyEnemyKilled(elite));
+            Assert.AreEqual(1, notifications);
+            Assert.AreEqual(elite ? MissionXpBudget.XpForEliteKill(0) :
+                MissionXpBudget.XpForNormalKill(0), _run.MissionXp);
+        }
+
         [Test]
         public void AnExtraObjectiveAfterTheyAreAllDoneIsRefused()
         {
