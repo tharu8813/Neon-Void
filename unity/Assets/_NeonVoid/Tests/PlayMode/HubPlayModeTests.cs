@@ -1325,7 +1325,13 @@ namespace NeonVoid.Tests.PlayModeTests
             NeonVoid.Plugins.RewardDirector rewards = Rewards();
             yield return _arena.Tick(1);
 
+            // A stale presentation session must reset synchronously when the run is accepted.
+            rewards.Session.Open(999L, new NeonVoid.Plugins.RewardConditions(
+                NeonVoid.Plugins.RewardDifficulty.Normal, 1, 0f), 123u);
+            Assert.IsTrue(rewards.Session.IsOpen);
             Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission), "the mission did not begin");
+            Assert.IsFalse(rewards.Session.IsOpen, "mission start must clear the old screen before the next frame");
+            Assert.AreEqual(0, rewards.Session.ScreensThisMission);
             yield return _arena.Tick(1);
 
             Assert.IsFalse(rewards.Session.IsOpen, "a screen was open before anything was purified");

@@ -47,6 +47,11 @@ namespace NeonVoid.Plugins
         [SerializeField] private MissionRunDirector missionDirector;
 
         private MissionFlow _flow;
+        private MissionRunDirector _subscribedMission;
+        private long _missionVersion;
+        private bool MissionEffectsAllowed => isActiveAndEnabled && (_flow == null ||
+            _flow.Phase == MissionFlowPhase.Motherboard || _flow.Phase == MissionFlowPhase.InArea);
+        public int PendingEffectCount => _queue?.PendingCount ?? 0;
 
         [Tooltip("Fallback reward seed, used only when no MissionRunDirector is in the scene.")]
         [SerializeField] private uint fallbackRewardSeed = 20261120u;
@@ -169,7 +174,32 @@ namespace NeonVoid.Plugins
         /// rather than searched for, because the search runs in Awake and a caller that wants
         /// a different mission is already too late by then.
         /// </summary>
-        public void UseMissionDirector(MissionRunDirector director) => missionDirector = director;
+        public void UseMissionDirector(MissionRunDirector director)
+        {
+            if (ReferenceEquals(missionDirector, director)) return;
+            UnbindMission();
+            missionDirector = director;
+            _missionVersion++;
+            _queue?.Clear();
+            if (isActiveAndEnabled) BindMission();
+        }
+
+        private void BindMission()
+        {
+            UnbindMission();
+            _subscribedMission = missionDirector;
+            _flow = _subscribedMission != null ? _subscribedMission.Flow : null;
+            if (_flow != null) _flow.MissionEnded += EndMission;
+            if (_subscribedMission != null) _subscribedMission.MissionBegun += BeginMission;
+        }
+
+        private void UnbindMission()
+        {
+            if (_flow != null) _flow.MissionEnded -= EndMission;
+            if (_subscribedMission != null) _subscribedMission.MissionBegun -= BeginMission;
+            _flow = null;
+            _subscribedMission = null;
+        }
 
         public void SetDashState(IDashState dashState)
         {
@@ -322,12 +352,7 @@ namespace NeonVoid.Plugins
             // [확정] D-019: the kill stacks belong to one 의뢰. Subscribed here rather than
             // polled, because the mission ends on a tick and the flow is the only thing that
             // knows which one.
-            _flow = missionDirector != null ? missionDirector.Flow : null;
-            if (_flow != null)
-                _flow.MissionEnded += EndMission;
-
-            if (missionDirector != null)
-                missionDirector.MissionBegun += BeginMission;
+            BindMission();
 
             _runner = _runner != null ? _runner : FindFirstObjectByType<SimulationRunner>();
             if (_runner == null)
@@ -348,11 +373,9 @@ namespace NeonVoid.Plugins
 
             if (_caster != null)
                 _caster.SkillCast -= OnOwnerSkillCast;
-            if (_flow != null)
-                _flow.MissionEnded -= EndMission;
-
-            if (missionDirector != null)
-                missionDirector.MissionBegun -= BeginMission;
+            UnbindMission();
+            _missionVersion++;
+            _queue?.Clear();
             if (_runner != null)
                 _runner.Unregister(this);
         }
@@ -700,6 +723,7 @@ namespace NeonVoid.Plugins
 
         private void OnOwnerDamaged(CombatActor actor, DamageOutcome outcome)
         {
+            if (!MissionEffectsAllowed) return;
             OfferLowHealthCards();
 
             // Any damage at all, including a hit that was fully absorbed: docs/03 says
@@ -843,17 +867,7 @@ namespace NeonVoid.Plugins
             if (_router == null)
                 return;
 
-            _queue.Clear();
-            _guard.ResetCooldowns();
-            _growthStacks.Clear();
-            _charge.Clear();
-            _feverTicks.Clear();
-            _timers.Clear();
-            _hitEffectsTowardsBurst.Clear();
-            _touchedByThisDash.Clear();
-            _wasDashing = false;
-            _ticksSinceDamage = int.MaxValue;
-            _conditionsWereMet = true;
+            ResetMissionEffects();
             _rewardRng = missionDirector != null
                 ? missionDirector.CreateRng(RandomStream.Reward)
                 : new DeterministicRng(fallbackRewardSeed);
@@ -867,6 +881,22 @@ namespace NeonVoid.Plugins
             }
 
             PushPassivesToOwner();
+        }
+
+        private void ResetMissionEffects()
+        {
+            _missionVersion++;
+            _queue.Clear();
+            _guard.ResetCooldowns();
+            _growthStacks.Clear();
+            _charge.Clear();
+            _feverTicks.Clear();
+            _timers.Clear();
+            _hitEffectsTowardsBurst.Clear();
+            _touchedByThisDash.Clear();
+            _wasDashing = false;
+            _ticksSinceDamage = int.MaxValue;
+            _conditionsWereMet = true;
         }
 
         /// <summary>
@@ -921,11 +951,10 @@ namespace NeonVoid.Plugins
 
         public void EndMission()
         {
-            if (_growthStacks.Count == 0)
-                return;
-
-            _growthStacks.Clear();
-            PushPassivesToOwner();
+            if (_router == null) return;
+            bool statsChanged = _growthStacks.Count > 0 || _feverTicks.Count > 0 || !_conditionsWereMet;
+            ResetMissionEffects();
+            if (statsChanged) PushPassivesToOwner();
         }
 
         public int GrowthStacks(string proposalId) =>
@@ -1135,7 +1164,7 @@ namespace NeonVoid.Plugins
         /// </summary>
         private void OnOwnerSkillCast(SkillDefinition definition)
         {
-            if (owner == null)
+            if (!MissionEffectsAllowed || owner == null)
                 return;
 
             long tick = _runner != null ? _runner.TickIndex : 0L;
@@ -1152,6 +1181,7 @@ namespace NeonVoid.Plugins
 
         private void OnOwnerHitLanded(HitReport report)
         {
+            if (!MissionEffectsAllowed) return;
             long tick = _runner != null ? _runner.TickIndex : 0L;
             _router.OnHitLanded(report, tick);
 
@@ -1166,6 +1196,8 @@ namespace NeonVoid.Plugins
 
         void ISimulationTickReceiver.OnSimulationTick(long tickIndex)
         {
+            if (!MissionEffectsAllowed) return;
+            long version = _missionVersion;
             // Before the drain, so a contact found this tick resolves this tick. This runs at
             // Effects + 1, after the player has already moved at Player order, so the position
             // swept is where the dash actually is.
@@ -1173,7 +1205,9 @@ namespace NeonVoid.Plugins
             TickFeverWindows();
             TickCardTimers(tickIndex);
 
+            if (!MissionEffectsAllowed || version != _missionVersion) return;
             SweepDashPath(tickIndex);
+            if (!MissionEffectsAllowed || version != _missionVersion) return;
 
             if (!_router.HasPendingReport)
             {
@@ -1183,6 +1217,7 @@ namespace NeonVoid.Plugins
 
             long started = PerformanceCounters.StartTiming();
             ProcDrainReport report = _router.DrainChecked(Resolve);
+            if (!MissionEffectsAllowed || version != _missionVersion) return;
             PerformanceCounters.RecordProc(started, report.Resolved, report.TotalBlocked,
                 !report.CompletedWithinBudget);
             LastDrain = report;
@@ -1205,7 +1240,7 @@ namespace NeonVoid.Plugins
         // clear the guard. Prune only after all work for this tick has been drained.
         private void PruneCooldownsAtTickEnd(long tickIndex)
         {
-            if (tickIndex % 60 == 0 && _router.PendingCount == 0)
+            if (tickIndex % DesignConstants.SimulationTicksPerSecond == 0 && _router.PendingCount == 0)
                 _guard.PruneExpiredCooldowns(tickIndex);
         }
 
@@ -1277,7 +1312,7 @@ namespace NeonVoid.Plugins
 
         private bool Resolve(ProcEvent evt, PluginDefinition plugin)
         {
-            if (!CombatActor.TryFindActive(evt.TargetActorId, out CombatActor target) || owner == null)
+            if (!MissionEffectsAllowed || !CombatActor.TryFindActive(evt.TargetActorId, out CombatActor target) || owner == null)
                 return false;
 
             // A dead but still registered actor remains a valid explosion/chain anchor
@@ -1296,7 +1331,9 @@ namespace NeonVoid.Plugins
             //
             // R04 is NOT offered from here. The router does that itself once this returns, so
             // the rule that a reactor never reacts to itself cannot be lost by a caller.
+            long version = _missionVersion;
             CountHitEffectTowardsBursts();
+            if (!MissionEffectsAllowed || version != _missionVersion) return false;
 
             switch (plugin.Effect)
             {
@@ -1325,7 +1362,7 @@ namespace NeonVoid.Plugins
                     HealTheOwner(plugin);
                     break;
             }
-            return true;
+            return MissionEffectsAllowed && version == _missionVersion;
         }
 
         /// <summary>
@@ -1341,7 +1378,9 @@ namespace NeonVoid.Plugins
 
             Vector3 start = from.transform.position;
             Vector3 end = next.transform.position;
+            long version = _missionVersion;
             Strike(next, plugin, HitOrigin.Skill);
+            if (!MissionEffectsAllowed || version != _missionVersion) return;
             CombatBurstVisual.Link(owner, CombatBurstKind.Chain, start, end);
             ProcSound?.Invoke(AudioCue.Chain);
         }
@@ -1349,6 +1388,7 @@ namespace NeonVoid.Plugins
         /// <summary>G17: everything hostile around the target, the target included.</summary>
         private void Explode(in PluginDefinition plugin, CombatActor at)
         {
+            long version = _missionVersion;
             _damagedByExplosion.Clear();
             Vector3 center = at.transform.position;
             using var inside = CombatPhysicsQuery.Overlap(
@@ -1365,6 +1405,7 @@ namespace NeonVoid.Plugins
                     continue;
 
                 Strike(actor, plugin, HitOrigin.Skill);
+                if (!MissionEffectsAllowed || version != _missionVersion) return;
             }
             CombatBurstVisual.Ring(owner, CombatBurstKind.Explosion, center, plugin.RadiusUnits);
             if (_damagedByExplosion.Count > 0) ProcSound?.Invoke(AudioCue.Explosion);
@@ -1409,11 +1450,14 @@ namespace NeonVoid.Plugins
             // without each one remembering to apply it.
             DamageRequest request = plugin.Damage.Scaled(_router.ActiveOnHitEffectScale);
 
+            long version = _missionVersion;
             DamageOutcome outcome = target.ReceiveDamage(
                 request, owner.Stats, owner.RollCrit(request), isOnHitEvent: false);
+            if (!MissionEffectsAllowed || version != _missionVersion || owner == null) return;
 
             if (outcome.Lifesteal.Total > 0f)
                 owner.Heal(outcome.Lifesteal.Total);
+            if (!MissionEffectsAllowed || version != _missionVersion || owner == null) return;
 
             // Reported like any other hit, which is what lets a plugin effect trigger another
             // plugin - and what makes the ancestry carried by the router load-bearing rather

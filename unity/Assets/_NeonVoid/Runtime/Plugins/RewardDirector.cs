@@ -37,6 +37,7 @@ namespace NeonVoid.Plugins
             (procs != null && procs.Owner != null ? procs.Owner.BaseStats.LuckPercentPoints : 0f);
 
         private MissionFlow _flow;
+        private MissionRunDirector _subscribedMission;
         private int _missionsSeen = -1;
 
         /// <summary>The screens this mission has shown and what they offered.</summary>
@@ -79,24 +80,31 @@ namespace NeonVoid.Plugins
 
             _flow.AreaPurified += OnAreaPurified;
             _flow.MissionEnded += OnMissionEnded;
+            _subscribedMission = missionDirector;
+            _subscribedMission.MissionBegun += SynchronizeMission;
+            SynchronizeMission();
         }
 
         private void OnDisable()
         {
-            if (_flow == null)
-                return;
-
-            _flow.AreaPurified -= OnAreaPurified;
-            _flow.MissionEnded -= OnMissionEnded;
+            if (_flow != null)
+            {
+                _flow.AreaPurified -= OnAreaPurified;
+                _flow.MissionEnded -= OnMissionEnded;
+            }
+            if (_subscribedMission != null)
+                _subscribedMission.MissionBegun -= SynchronizeMission;
+            _subscribedMission = null;
+            _flow = null;
+            Session?.Dismiss();
         }
 
-        private void Update()
+        private void SynchronizeMission()
         {
             if (missionDirector == null || Session == null)
                 return;
 
-            // The rerolls refill per 의뢰. Watched rather than pushed because the flow has no
-            // "a mission began" event and the director counts them already.
+            // Refill synchronously at the accepted run boundary, not on the next frame.
             if (_missionsSeen == missionDirector.MissionsBegun)
                 return;
 
