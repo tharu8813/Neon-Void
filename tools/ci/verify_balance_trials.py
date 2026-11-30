@@ -81,6 +81,22 @@ def read_report(path, name):
     require(data["landedReports"] == sum(data[k] for k in
             ("projectileReports", "skillOriginReports", "otherReports")), "hit counts disagree")
     require(data["criticalReports"] <= data["landedReports"], "critical count exceeds hits")
+    require(data["enemyDamageEvents"] >= data["landedReports"] > 0,
+            "landed hits exceed damage events or are absent")
+    require(data["reportedHealthRemoved"] > 0, "no credited damage")
+    require(data["kills"] <= data["enemyDamageEvents"], "kills exceed damage events")
+    require(data["primaryInitialHealth"] == (120 if name == "finite_target" else 100000),
+            "wrong primary target fixture health")
+    require(data["initialHealth"] > 0 and data["initialMana"] > 0,
+            "missing starting player resources")
+    # Every stationary target has finite health and no regeneration in this fixture.
+    # Keep a small tolerance for float arithmetic, not an arbitrary DPS threshold.
+    total_target_health = data["primaryInitialHealth"] + 200000
+    require(data["enemyHealthRemoved"] <= total_target_health or
+            near(data["enemyHealthRemoved"], total_target_health), "damage exceeds fixture target health")
+    gaps = data["shotEvents"] - 1
+    require(gaps * data["minShotEventGap"] <= data["actualTicks"],
+            "shot count impossible for elapsed ticks and minimum gap")
     require(data["reportedHealthRemoved"] <= data["enemyHealthRemoved"] or
             near(data["reportedHealthRemoved"], data["enemyHealthRemoved"]), "hit damage exceeds outcome damage")
     partial = data["projectileReportedDamage"] + data["skillOriginReportedDamage"]
@@ -125,6 +141,12 @@ def read_report(path, name):
         require(data["minShotEventGap"] == interval == data["maxShotEventGap"], "baseline cadence mismatch")
         require(data["projectileReports"] > 0 and
                 near(data["enemyHealthRemoved"], data["reportedHealthRemoved"]), "baseline damage mismatch")
+        require(data["landedReports"] == data["projectileReports"] and
+                data["projectileReports"] <= data["shotEvents"] and
+                near(data["projectileReportedDamage"], data["reportedHealthRemoved"]),
+                "baseline hit origin or count mismatch")
+        require(near(data["nominalBasicHit"] * data["projectileReports"],
+                     data["projectileReportedDamage"]), "baseline nominal hit mismatch")
     if name == "max_chain_shield":
         require(data["minShotEventGap"] >= data["minimumObservedInterval"], "capped cadence mismatch")
         require(data["blockedByCooldown"] > 0 and data["peakShieldLayers"] > 0
