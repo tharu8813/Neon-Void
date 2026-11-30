@@ -1237,6 +1237,42 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator ProcAudioObserverFaultDoesNotInterruptResolvedChain()
+        {
+            _arena = PrototypeArena.Build(new Vector3(5f, 0.7f, 0f), new Vector3(6.5f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            yield return _arena.Tick(1);
+            _arena.Procs.Loadout.Clear();
+            var chain = PluginCatalog.ArcChain();
+            var dismantle = PluginCatalog.DismantleProtocol();
+            Assert.AreEqual(PluginGrantVerdict.Granted, _arena.Procs.Grant(chain, out string why), why);
+            Assert.AreEqual(PluginGrantVerdict.Granted, _arena.Procs.Grant(dismantle, out why), why);
+            int cues = 0;
+            _arena.Procs.ProcSound += cue =>
+            {
+                if (cue == AudioCue.Chain)
+                    throw new System.InvalidOperationException("proc audio observer fixture");
+            };
+            _arena.Procs.ProcSound += cue => { if (cue == AudioCue.Chain) cues++; };
+            var anchor = _arena.Enemies[0];
+            var nearby = _arena.Enemies[1];
+            float before = nearby.Health.Current;
+            var request = new DamageRequest { Flat = 1f, Type = DamageType.True };
+            int chainCount = _arena.Procs.ResolvedCountOf(chain.EffectId);
+            int markCount = _arena.Procs.ResolvedCountOf(dismantle.EffectId);
+            var hit = anchor.ReceiveDamage(request, _arena.Player.Stats);
+            _arena.Player.NotifyHitLanded(anchor, request, hit, HitOrigin.Projectile);
+            LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("proc audio observer fixture"));
+            yield return _arena.Tick(2);
+            Assert.Less(nearby.Health.Current, before);
+            Assert.AreEqual(1, cues);
+            Assert.AreEqual(chainCount + 1, _arena.Procs.ResolvedCountOf(chain.EffectId));
+            Assert.Greater(_arena.Procs.ResolvedCountOf(dismantle.EffectId), markCount);
+            Assert.AreEqual(0, _arena.Procs.PendingEffectCount);
+            Assert.IsTrue(_arena.Procs.LastDrain.CompletedWithinBudget);
+        }
+
+        [UnityTest]
         public IEnumerator ChainLightningReachesAnEnemyNobodyShot()
         {
             _arena = PrototypeArena.Build(new Vector3(5f, 0.7f, 0f), new Vector3(6.5f, 0.7f, 1.5f));

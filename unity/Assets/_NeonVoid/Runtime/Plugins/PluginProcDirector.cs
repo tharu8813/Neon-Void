@@ -38,7 +38,33 @@ namespace NeonVoid.Plugins
         [Tooltip("The actor whose hits trigger these plugins.")]
         [SerializeField] private CombatActor owner;
         public CombatActor Owner => owner;
-        public event System.Action<AudioCue> ProcSound;
+        private System.Action<AudioCue> _procSound;
+        private System.Delegate[] _procSoundListeners = System.Array.Empty<System.Delegate>();
+
+        public event System.Action<AudioCue> ProcSound
+        {
+            add
+            {
+                _procSound += value;
+                _procSoundListeners = _procSound?.GetInvocationList() ?? System.Array.Empty<System.Delegate>();
+            }
+            remove
+            {
+                _procSound -= value;
+                _procSoundListeners = _procSound?.GetInvocationList() ?? System.Array.Empty<System.Delegate>();
+            }
+        }
+
+        // These notifications are presentation only. Damage has already been
+        // applied; a broken audio observer must not interrupt the resolver.
+        private void PublishProcSound(AudioCue cue)
+        {
+            foreach (var listener in _procSoundListeners)
+            {
+                try { ((System.Action<AudioCue>)listener)(cue); }
+                catch (System.Exception error) { Debug.LogException(error, this); }
+            }
+        }
 
         [Tooltip("Prototype: grant the draft plugins when the mission starts.")]
         [SerializeField] private bool grantPrototypePluginsOnStart = true;
@@ -1398,7 +1424,7 @@ namespace NeonVoid.Plugins
             Strike(next, plugin, HitOrigin.Skill);
             if (!MissionEffectsAllowed || version != _missionVersion) return;
             CombatBurstVisual.Link(owner, CombatBurstKind.Chain, start, end);
-            ProcSound?.Invoke(AudioCue.Chain);
+            PublishProcSound(AudioCue.Chain);
         }
 
         /// <summary>G17: everything hostile around the target, the target included.</summary>
@@ -1424,7 +1450,7 @@ namespace NeonVoid.Plugins
                 if (!MissionEffectsAllowed || version != _missionVersion) return;
             }
             CombatBurstVisual.Ring(owner, CombatBurstKind.Explosion, center, plugin.RadiusUnits);
-            if (_damagedByExplosion.Count > 0) ProcSound?.Invoke(AudioCue.Explosion);
+            if (_damagedByExplosion.Count > 0) PublishProcSound(AudioCue.Explosion);
         }
 
         /// <summary>

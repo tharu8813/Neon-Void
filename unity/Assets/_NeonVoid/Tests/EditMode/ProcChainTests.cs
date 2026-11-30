@@ -35,6 +35,47 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void NestedDrainCannotConsumeOuterBudgetOrReorderPendingWork()
+        {
+            var queue = new ProcQueue(Guard(), maxEventsPerDrain: 2);
+            queue.TryEnqueue(Explosion, 1, EnemyA, ProcChainPath.Root, 0);
+            queue.TryEnqueue(Explosion, 1, EnemyB, ProcChainPath.Root, 0);
+            queue.TryEnqueue(Explosion, 1, EnemyC, ProcChainPath.Root, 0);
+            var visited = new List<int>();
+            var report = queue.Drain((evt, q) =>
+            {
+                visited.Add(evt.TargetActorId);
+                Assert.Throws<System.InvalidOperationException>(() =>
+                    q.DrainChecked((nested, sameQueue) =>
+                    {
+                        Assert.Fail("nested resolver executed");
+                        return true;
+                    }));
+            });
+            CollectionAssert.AreEqual(new[] { EnemyA, EnemyB }, visited);
+            Assert.AreEqual(2, report.Resolved);
+            Assert.IsTrue(report.BudgetExhausted);
+            Assert.AreEqual(1, report.Abandoned.Count);
+            Assert.AreEqual(EnemyC, report.Abandoned[0].TargetActorId);
+        }
+
+        [Test]
+        public void ResolverExceptionReleasesDrainGuardWithoutReplayingDequeuedEffect()
+        {
+            var queue = new ProcQueue(Guard());
+            queue.TryEnqueue(Explosion, 1, EnemyA, ProcChainPath.Root, 0);
+            queue.TryEnqueue(Explosion, 1, EnemyB, ProcChainPath.Root, 0);
+            Assert.Throws<System.InvalidOperationException>(() =>
+                queue.Drain((evt, q) => throw new System.InvalidOperationException("resolver fixture")));
+            Assert.AreEqual(1, queue.PendingCount);
+            var visited = new List<int>();
+            var report = queue.Drain((evt, q) => visited.Add(evt.TargetActorId));
+            CollectionAssert.AreEqual(new[] { EnemyB }, visited);
+            Assert.AreEqual(1, report.Resolved);
+            Assert.IsFalse(queue.HasPendingReport);
+        }
+
+        [Test]
         public void SkippedEventsStillConsumeBudgetAndRetainFifoOrder()
         {
             var queue = new ProcQueue(Guard(), maxEventsPerDrain: 2);

@@ -69,6 +69,7 @@ namespace NeonVoid.Combat.Proc
         private readonly ProcChainGuard _guard;
         private readonly int _maxEventsPerDrain;
         private long _nextEventId = 1;
+        private bool _draining;
 
         // Refusals are tallied by the queue itself rather than by callers. Asking handlers to
         // report their own refusals would make under-reporting the default failure mode, and a
@@ -144,6 +145,17 @@ namespace NeonVoid.Combat.Proc
             if (handler == null)
                 throw new ArgumentNullException(nameof(handler));
 
+            // A resolver may enqueue, but must not start another drain with its
+            // own budget or consume the outer drain's refusal tallies.
+            if (_draining)
+                throw new InvalidOperationException("Nested proc queue drain.");
+            _draining = true;
+            try { return DrainCore(handler); }
+            finally { _draining = false; }
+        }
+
+        private ProcDrainReport DrainCore(Func<ProcEvent, ProcQueue, bool> handler)
+        {
             int resolved = 0;
             int skipped = 0;
             bool budgetExhausted = false;
