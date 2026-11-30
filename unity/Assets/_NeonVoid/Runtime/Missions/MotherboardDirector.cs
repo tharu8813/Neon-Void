@@ -296,7 +296,14 @@ namespace NeonVoid.Missions
             _area = null;
 
             if (root != null)
+            {
+                // Destroy is deferred until the frame ends, but the runner may execute
+                // several simulation ticks before then. Retire colliders, roster entries,
+                // subscriptions and tick receivers now, before moving the player or
+                // notifying listeners that the area has left.
+                root.SetActive(false);
                 Destroy(root);
+            }
 
             if (player != null)
                 MovePlayer(_motherboardStanding);

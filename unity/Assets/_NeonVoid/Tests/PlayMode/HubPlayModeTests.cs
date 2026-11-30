@@ -807,10 +807,27 @@ namespace NeonVoid.Tests.PlayModeTests
             long firstRun = Flow.Run.Identity.RunId;
             yield return EnterArea(HardwareId.Cpu);
             GameObject areaRoot = _motherboard.CurrentArea.Root;
+            var retiredActors = areaRoot.GetComponentsInChildren<CombatActor>(true);
+            Assert.IsNotEmpty(retiredActors);
+            bool left = false;
+            _motherboard.AreaLeft += hardware =>
+            {
+                Assert.AreEqual(HardwareId.Cpu, hardware);
+                Assert.IsFalse(areaRoot.activeSelf, "area remained active until deferred destruction");
+                Assert.IsNull(_motherboard.CurrentArea);
+                foreach (var actor in retiredActors)
+                {
+                    Assert.IsFalse(actor.isActiveAndEnabled, "retired actor can still receive ticks");
+                    Assert.IsFalse(CombatActor.TryFindActive(actor.ActorId, out _),
+                        "retired actor remains in the shared combat roster");
+                }
+                left = true;
+            };
 
             PrototypeArena.Kill(_arena.Player);
             yield return _arena.Tick(4);
 
+            Assert.IsTrue(left, "the area retirement event was not emitted");
             Assert.AreEqual(MissionFlowPhase.Hub, Flow.Phase);
             Assert.AreEqual(MissionPhase.Failed, Flow.Run.Phase);
             Assert.IsTrue(areaRoot == null, "the failed mission's area is still in the scene");
