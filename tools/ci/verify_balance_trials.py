@@ -1,6 +1,7 @@
 """Validate controlled combat exports and write a comparison CSV (not gameplay QA)."""
 import argparse
 import csv
+import io
 import json
 import math
 from pathlib import Path
@@ -176,17 +177,31 @@ def validate(directory, native_report, expected_version):
     return reports
 
 
-def write_comparison(reports, output):
+def comparison_rows(reports, stream):
     fields = ["scenario", "extremeFixture", "ownedCards", "actualTicks", "shotEvents",
               "configuredAttackInterval", "minShotEventGap", "maxShotEventGap",
               "nominalBasicDps", "observedDamagePerSecond", "enemyHealthRemoved", "kills",
               "primaryKillTick", "successfulCasts", "manaSpent", "minimumMana",
               "enemyOutcomeHealingRequested", "peakShield", "peakShieldLayers",
               "blockedByCooldown", "blockedByCycleOrLimit"]
+    writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(reports)
+
+
+def write_comparison(reports, output):
     with output.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(reports)
+        comparison_rows(reports, stream)
+
+
+def verify_comparison(reports, path):
+    """Recreate the comparison from validated JSON, rather than trust its hash alone."""
+    expected = io.StringIO(newline="")
+    comparison_rows(reports, expected)
+    expected.seek(0)
+    with path.open("r", encoding="utf-8", newline="") as stream:
+        require(list(csv.reader(stream, strict=True)) == list(csv.reader(expected)),
+                "comparison CSV disagrees with validated trial JSON")
 
 
 def main():

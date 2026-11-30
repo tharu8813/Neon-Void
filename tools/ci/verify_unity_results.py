@@ -33,6 +33,12 @@ def verify(path):
     if len(cases) != counts["total"] or any(actual[key.capitalize()] != counts[key] for key in
                                                 ("passed", "failed", "skipped", "inconclusive")):
         raise ValueError("test-case results disagree with report totals")
+    # The root can claim Passed even when a suite setup/teardown failure is
+    # present. Case totals alone cannot certify that report.
+    if (root.find(".//failure") is not None or
+            any(suite.get("result") in ("Failed", "Inconclusive")
+                for suite in root.iter("test-suite"))):
+        raise ValueError("native NUnit3 report contains a failure or inconclusive suite")
     if outcome == "Skipped:Ignored":
         # Unity 6.3 can propagate an opt-in Assert.Ignore to the root.
         skipped = [case for case in cases if case.get("result") == "Skipped"]

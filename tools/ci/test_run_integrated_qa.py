@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 import run_integrated_qa as qa
 from test_verify_unity_results import report
+from test_verify_balance_trials import fixture
+from verify_balance_trials import EXPORT_TEST, SCENARIOS, write_comparison
 
 
 class IntegratedQaTests(unittest.TestCase):
@@ -161,6 +163,52 @@ class IntegratedQaTests(unittest.TestCase):
         (self.root / "playmode-results.xml").write_bytes(report(["Failed"]))
         with self.assertRaisesRegex(ValueError, "digest mismatch"):
             qa.verify_stage("unity", self.root, self.head, "0.0.0-qa", "6000.3.24f1")
+
+    def test_balance_comparison_must_match_validated_json_even_with_matching_digest(self):
+        native = self.root / "results.xml"
+        native.write_text(
+            f'<test-run result="Passed" total="1" passed="1" failed="0" skipped="0" inconclusive="0">'
+            f'<test-case fullname="{EXPORT_TEST}" result="Passed"/></test-run>', encoding="utf-8")
+        reports = [fixture(name) for name in SCENARIOS]
+        for data in reports:
+            (self.root / f'trial-{data["scenario"]}.json').write_text(json.dumps(data))
+        (self.root / "unity.log").write_text("synthetic log")
+        output = self.root / "comparison.csv"
+        write_comparison(reports, output)
+
+        def summarize():
+            names = ["results.xml", "unity.log", "comparison.csv"] + [
+                f"trial-{name}.json" for name in SCENARIOS]
+            (self.root / "summary.json").write_text(json.dumps(
+                dict(head=self.head, status="passed", unity_version="6000.3.24f1",
+                     exit_code=0, scenarios=len(reports), hashes={
+                         name: qa.windows.digest(self.root / name) for name in names})))
+
+        summarize()
+        self.assertEqual(len(reports), qa.verify_stage("balance", self.root, self.head,
+                         "0.0.0-qa", "6000.3.24f1")["scenarios"])
+        original = output.read_text()
+        for change in (original.replace("baseline,", "wrong,", 1),
+                       original.splitlines()[0] + "\n", original + "extra,row\n"):
+            with self.subTest(change=change[:70]):
+                output.write_text(change)
+                summarize()  # deliberately recompute the hash of inconsistent content
+                with self.assertRaisesRegex(ValueError, "comparison CSV disagrees"):
+                    qa.verify_stage("balance", self.root, self.head, "0.0.0-qa", "6000.3.24f1")
+
+    def test_windows_summary_cannot_bypass_archive_digest(self):
+        native = self.root / "build-report.json"
+        native.write_text("{}")
+        for value in (None, "", "x" * 64, 123):
+            (self.root / "summary.json").write_text(json.dumps(
+                dict(head=self.head, status="passed", version="0.0.0-qa", exit_code=0,
+                     archive=f"NeonVoid-0.0.0-qa-win-x64-{self.head[:12]}.zip",
+                     report_sha256=qa.windows.digest(native), archive_sha256=value)))
+            with self.subTest(value=value), patch.object(qa.windows, "validate_report"), patch.object(
+                    qa.windows, "verify_archive") as archive:
+                with self.assertRaisesRegex(ValueError, "archive digest"):
+                    qa.verify_stage("windows", self.root, self.head, "0.0.0-qa", "6000.3.24f1")
+                archive.assert_not_called()
 
     def test_editor_native_evidence_requires_log_and_matching_counts(self):
         modes = {}

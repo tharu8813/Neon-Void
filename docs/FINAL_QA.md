@@ -58,3 +58,6 @@ python tools/ci/run_integrated_qa.py --verify-evidence "<run directory>" --expec
 ```
 
 Use identity from the reviewed checkout, not merely the supplied summary. The offline check rejects incomplete or mismatched stage records, changed digests, inconsistent native counts, balance report or Windows archive mismatches, and claims of manual/release approval. It checks internal consistency, not authenticity or proof of which executable ran; the expected editor version is checked against recorded identity, not independently attested by this change. Retain original evidence and review actual gameplay. Repository-only CI is not a substitute for exact-head native tests.
+
+### Integrated evidence cross-checks
+The native NUnit verifier rejects embedded failure records and failed/inconclusive suites even if the root claims Passed. Integrated balance verification reconstructs the comparison CSV rows from the eight validated JSON reports, so a matching file hash alone is insufficient. Integrated Windows verification requires a non-null, valid SHA-256 before inspecting the archive. These are internal consistency checks, not proof of origin or execution. Existing skipped-test review and release gates remain mandatory.

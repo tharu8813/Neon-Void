@@ -13,7 +13,7 @@ import build_windows_qa as windows
 import run_balance_trials as balance
 import run_unity_local as unity
 from verify_unity_results import verify
-from verify_balance_trials import SCENARIOS, validate
+from verify_balance_trials import SCENARIOS, validate, verify_comparison
 
 STAGES = ("repository", "unity", "balance", "windows")
 MANUAL_GATES = ("Windows actual gameplay and save fault testing",
@@ -77,6 +77,7 @@ def verify_stage(stage, directory, head, version, editor_version):
         for name in sorted(expected):
             match_hash(directory / name, record["hashes"][name])
         reports = validate(directory, directory / "results.xml", editor_version)
+        verify_comparison(reports, directory / "comparison.csv")
         if len(reports) != len(SCENARIOS) or record["scenarios"] != len(reports):
             raise ValueError("Balance scenario count mismatch")
         return {"scenarios": len(reports)}
@@ -88,8 +89,11 @@ def verify_stage(stage, directory, head, version, editor_version):
         match_hash(native, record["report_sha256"])
         native_report = json.loads(native.read_text(encoding="utf-8-sig"))
         windows.validate_report(native_report, head, version, editor_version)
+        expected_sha = record.get("archive_sha256")
+        if not isinstance(expected_sha, str) or not windows.SHA256.fullmatch(expected_sha):
+            raise ValueError("Missing or invalid Windows archive digest")
         sha = windows.verify_archive(directory / name, head, version, editor_version,
-                                     record["archive_sha256"])
+                                     expected_sha)
         import zipfile
         with zipfile.ZipFile(directory / name) as archive:
             if json.loads(archive.read("BUILD_REPORT.json")) != native_report:

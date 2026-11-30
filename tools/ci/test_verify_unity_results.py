@@ -50,6 +50,17 @@ class VerifyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check(ET.tostring(root))
 
+    def test_passed_root_cannot_hide_suite_or_setup_failure(self):
+        for result in ("Failed", "Inconclusive"):
+            root = ET.fromstring(report(["Passed"]))
+            root.find("test-suite").set("result", result)
+            with self.subTest(result=result), self.assertRaisesRegex(ValueError, "suite"):
+                self.check(ET.tostring(root))
+        root = ET.fromstring(report(["Passed"]))
+        ET.SubElement(root.find("test-suite"), "failure")
+        with self.assertRaisesRegex(ValueError, "failure"):
+            self.check(ET.tostring(root))
+
     def test_missing(self):
         with self.assertRaises(OSError):
             verify(self.path)
