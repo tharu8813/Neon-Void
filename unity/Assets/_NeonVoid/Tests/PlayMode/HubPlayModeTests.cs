@@ -1048,9 +1048,11 @@ namespace NeonVoid.Tests.PlayModeTests
 
             StandOn(_hub.Terminal(HubTerminalKind.Growth).position);
             yield return _arena.Tick(1);
+            Assert.IsFalse(hud.GatherGrowth().Shown, "approaching should only show the interaction prompt");
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Growth));
 
             NeonVoid.UI.GrowthSheet sheet = hud.GatherGrowth();
-            Assert.IsTrue(sheet.Shown, "standing at the terminal showed nothing");
+            Assert.IsTrue(sheet.Shown, "using the terminal showed nothing");
             Assert.AreEqual(StatInvestments.All.Length, sheet.Rows.Count);
             Assert.IsTrue(sheet.CanInvest, "the save is connected in this fixture");
 
@@ -1059,7 +1061,11 @@ namespace NeonVoid.Tests.PlayModeTests
             for (int i = 0; i < sheet.Rows.Count; ++i)
                 Assert.IsFalse(sheet.Rows[i].Affordable, $"{sheet.Rows[i].Name} offered a free point");
 
-            // And it closes again when the player walks away.
+            hud.CloseGrowthScreen();
+            Assert.IsFalse(hud.GatherGrowth().Shown, "closing left the growth screen active");
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Growth));
+
+            // An external move away also invalidates the terminal session.
             StandOn(HubAt);
             yield return _arena.Tick(1);
             Assert.IsFalse(hud.GatherGrowth().Shown);
@@ -1078,6 +1084,8 @@ namespace NeonVoid.Tests.PlayModeTests
 
             StandOn(_hub.Terminal(HubTerminalKind.Growth).position);
             yield return _arena.Tick(1);
+            Assert.IsFalse(hud.GatherGrowth().Shown, "approaching should only show the interaction prompt");
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Growth));
 
             NeonVoid.UI.GrowthSheet before = hud.GatherGrowth();
             NeonVoid.UI.GrowthSheetRow row = default;
@@ -1130,6 +1138,8 @@ namespace NeonVoid.Tests.PlayModeTests
 
             StandOn(_hub.Terminal(HubTerminalKind.Growth).position);
             yield return _arena.Tick(1);
+            Assert.IsFalse(hud.GatherGrowth().Shown, "approaching should only show the interaction prompt");
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Growth));
 
             NeonVoid.UI.GrowthSheet sheet = hud.GatherGrowth();
             Assert.IsTrue(sheet.Shown, "the terminal showed nothing at all");

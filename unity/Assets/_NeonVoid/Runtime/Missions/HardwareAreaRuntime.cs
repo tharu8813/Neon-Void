@@ -376,7 +376,7 @@ namespace NeonVoid.Missions
             if (flow == null || !_entered)
                 return;
 
-            OpenTheRoomThePlayerIsIn();
+            WakeNearbyRooms();
             TickObjectives(flow);
             SyncBossGate(flow);
             TickPurificationConsole(flow);
@@ -577,7 +577,7 @@ namespace NeonVoid.Missions
         /// at, which is deterministic.
         /// </para>
         /// </summary>
-        private void OpenTheRoomThePlayerIsIn()
+        private void WakeNearbyRooms()
         {
             if (player == null)
                 return;
@@ -589,7 +589,7 @@ namespace NeonVoid.Missions
                 if (gate == null || gate.IsOpen)
                     continue;
 
-                if (gate.Contains(position))
+                if (gate.Contains(position) || gate.CanWakeFrom(position, 14f))
                     gate.Open();
             }
         }

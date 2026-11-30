@@ -74,13 +74,14 @@ namespace NeonVoid.Presentation
             Vector3 center = new Vector3(transform.position.x, _floorY, transform.position.z);
 
             EnemyIntent intent = _agent.LastIntent;
-            if (_agent.isActiveAndEnabled && intent.ChargePhase == EnemyChargePhase.Telegraph)
+            bool charging = intent.ChargePhase == EnemyChargePhase.Telegraph;
+            if (_agent.isActiveAndEnabled && (charging || _agent.AttackWarning))
             {
                 if (EnsureLine(ref _warning, "Charge direction cue", 3, false))
                 {
                     // Follow the current emitted facing, which is tracked until the final
                     // wind-up tick. This arrow shows direction, NOT a guaranteed hit volume.
-                    Vector2 f = intent.FaceXZ;
+                    Vector2 f = charging ? intent.FaceXZ : _agent.AttackWarningFacing;
                     Vector3 forward = f.sqrMagnitude > 1e-6f
                         ? new Vector3(f.x, 0f, f.y).normalized : transform.forward;
                     forward.y = 0f;
@@ -88,8 +89,10 @@ namespace NeonVoid.Presentation
                     if (forward.sqrMagnitude < 1e-6f) forward = Vector3.forward;
                     Vector3 side = Vector3.Cross(Vector3.up, forward);
                     Vector3 at = center + Vector3.up * 0.085f;
-                    float progress = _agent.ChargeWarningProgress;
-                    Vector3 tip = at + forward * (radius + 1.35f);
+                    float progress = charging ? _agent.ChargeWarningProgress : _agent.AttackWarningProgress;
+                    float length = charging ? radius + 1.35f :
+                        Mathf.Min(_agent.Archetype.Brain.AttackRange, 4.5f);
+                    Vector3 tip = at + forward * length;
                     Vector3 basePoint = at + forward * (radius + 0.42f);
                     _warning.SetPosition(0, basePoint - side * 0.65f);
                     _warning.SetPosition(1, tip);

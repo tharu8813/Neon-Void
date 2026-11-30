@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace NeonVoid.UI
 {
-    /// <summary>Bounded presentation-only groups of actual HP loss. No combat side effects.</summary>
+    /// <summary>Bounded presentation groups of HP loss and absorbed hits. No combat side effects.</summary>
     public sealed class DamageNumberBuffer
     {
         public const int Capacity = 48;
@@ -18,6 +18,7 @@ namespace NeonVoid.UI
             public int ActorId;
             public DamageType Type;
             public bool Critical;
+            public bool ShieldOnly;
             public Vector3 Position;
             public double Total;
             public int Hits;
@@ -50,7 +51,8 @@ namespace NeonVoid.UI
 
         public bool Add(int actorId, Vector3 position, in DamageOutcome damage, float now)
         {
-            float removed = damage.HealthRemoved;
+            bool shieldOnly = damage.HealthRemoved == 0f && damage.ShieldAbsorbed > 0f;
+            float removed = shieldOnly ? damage.ShieldAbsorbed : damage.HealthRemoved;
             if (damage.Nullified || removed <= 0f || float.IsNaN(removed) || float.IsInfinity(removed))
                 return false;
 
@@ -65,7 +67,7 @@ namespace NeonVoid.UI
                     continue;
                 }
                 if (entry.ActorId == actorId && entry.Type == damage.Resolution.Type &&
-                    entry.Critical == damage.Resolution.IsCritical &&
+                    entry.ShieldOnly == shieldOnly && entry.Critical == damage.Resolution.IsCritical &&
                     now >= entry.StartedAt && now - entry.StartedAt <= MergeSeconds)
                 {
                     entry.Total += removed;
@@ -81,7 +83,7 @@ namespace NeonVoid.UI
             _entries[index] = new Entry
             {
                 Active = true, ActorId = actorId, Position = position,
-                Type = damage.Resolution.Type, Critical = damage.Resolution.IsCritical,
+                Type = damage.Resolution.Type, Critical = damage.Resolution.IsCritical, ShieldOnly = shieldOnly,
                 Total = removed, Hits = 1, StartedAt = now,
             };
             return true;
@@ -93,7 +95,7 @@ namespace NeonVoid.UI
                 ? entry.Total.ToString("0", CultureInfo.InvariantCulture)
                 : entry.Total.ToString("0.##", CultureInfo.InvariantCulture);
             if (entry.Total > 0d && entry.Total < 0.01d) amount = "<0.01";
-            string type = entry.Type == DamageType.Magic ? "AP" :
+            string type = entry.ShieldOnly ? "보호막" : entry.Type == DamageType.Magic ? "AP" :
                 entry.Type == DamageType.True ? "TRUE" : "AD";
             return (entry.Critical ? "CRIT " : "") + amount + " " + type +
                 (entry.Hits > 1 ? " x" + entry.Hits.ToString(CultureInfo.InvariantCulture) : "");

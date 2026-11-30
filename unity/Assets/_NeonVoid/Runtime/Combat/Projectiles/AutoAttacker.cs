@@ -431,7 +431,7 @@ namespace NeonVoid.Combat.Projectiles
                 float degrees = extraShotSpreadDegrees * 2f * Mathf.Floor(i / 2f + 0.5f) * side;
                 Vector3 aim = Quaternion.Euler(0f, i == 0 ? 0f : degrees, 0f) * direction;
 
-                var disc = CombatEffectPool.RentBoomerang(_runner,transform.position+aim*1.0f,projectileMaterial);
+                var disc = CombatEffectPool.RentBoomerang(_runner,transform.position,projectileMaterial);
                 _boomerangsInFlight++;
                 disc.Throw(
                     _actor,
@@ -500,7 +500,7 @@ namespace NeonVoid.Combat.Projectiles
         private void Fire(Vector3 direction, float onHitEffectScale, float homingTurnDegreesPerTick)
         {
             float radius=EffectiveProjectileRadius;
-            var shot=ProjectilePool.Rent(_runner,"NV Shot",transform.position+direction*1.0f,
+            var shot=ProjectilePool.Rent(_runner,"NV Shot",transform.position,
                 2f*radius,projectileMaterial);
             shot.Launch(
                 _actor, BasicAttackRequest(), direction,

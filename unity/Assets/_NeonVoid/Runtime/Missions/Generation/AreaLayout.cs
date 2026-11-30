@@ -107,7 +107,7 @@ namespace NeonVoid.Missions.Generation
         /// </summary>
         public AreaCell Extraction { get; }
 
-        /// <summary>The enemies, each tagged with the room whose gate holds it.</summary>
+        /// <summary>The enemies, each tagged with the room that wakes its AI.</summary>
         public IReadOnlyList<AreaEnemySpawn> Enemies => _enemies;
 
         /// <summary>

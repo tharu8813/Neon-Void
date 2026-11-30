@@ -35,6 +35,10 @@ namespace NeonVoid.UI
         private Label _status;
         private Button _startButton;
         private bool _loading;
+        private string _deleteSlot;
+        private VisualElement _deleteDialog;
+        private Label _deleteMessage;
+        private Button _cancelDelete;
 
         /// <summary>Which screen is showing. Read by tests.</summary>
         public bool SlotsOpen => _slots != null && _slots.style.display == DisplayStyle.Flex;
@@ -95,6 +99,21 @@ namespace NeonVoid.UI
             _slots.Add(_status);
             _slots.Add(MenuButton("titleBack", "뒤로", ShowMain, primary: false));
             root.Add(_slots);
+
+            _deleteDialog = new VisualElement { name = "titleDeleteDialog" };
+            _deleteDialog.AddToClassList("title-confirm");
+            var panel = new VisualElement();
+            panel.AddToClassList("title-confirm__panel");
+            _deleteMessage = new Label();
+            _deleteMessage.AddToClassList("title-confirm__message");
+            panel.Add(_deleteMessage);
+            _cancelDelete = MenuButton("titleCancelDelete", "취소", CancelDelete, primary: true);
+            panel.Add(_cancelDelete);
+            var confirm = MenuButton("titleConfirmDelete", "영구 삭제", ConfirmDelete, primary: false);
+            confirm.AddToClassList("title-delete");
+            panel.Add(confirm);
+            _deleteDialog.Add(panel);
+            root.Add(_deleteDialog);
         }
 
         private static Button MenuButton(string name, string text, Action onClick, bool primary)
@@ -107,6 +126,7 @@ namespace NeonVoid.UI
         public void ShowMain()
         {
             if (_main == null) return;
+            CancelDelete();
             _main.style.display = DisplayStyle.Flex;
             _slots.style.display = DisplayStyle.None;
             _startButton?.Focus();
@@ -140,11 +160,11 @@ namespace NeonVoid.UI
             {
                 string slot = SaveSlotCatalog.SlotIds[i];
                 SaveSlotPeek peek = SaveSlotCatalog.Peek(files, root, slot);
-                _cardRow.Add(CardFor(SaveSlotCard.From(peek), slot, i));
+                _cardRow.Add(CardFor(SaveSlotCard.From(peek), slot, i, peek.State != SaveSlotPeekState.Empty));
             }
         }
 
-        private VisualElement CardFor(SaveSlotCard card, string slot, int index)
+        private VisualElement CardFor(SaveSlotCard card, string slot, int index, bool canDelete)
         {
             var button = new Button(() => Choose(slot, card.CanStart)) { name = "titleSlot" + (index + 1) };
             button.AddToClassList("title-card");
@@ -168,13 +188,60 @@ namespace NeonVoid.UI
             spacer.style.flexGrow = 1;
             button.Add(spacer);
             Line(card.Action, "title-card__action");
-            return button;
+            var column = new VisualElement();
+            column.AddToClassList("title-card-column");
+            column.Add(button);
+            if (canDelete)
+            {
+                var delete = MenuButton("titleDelete" + (index + 1), "파일 삭제", () => AskDelete(slot), primary: false);
+                delete.AddToClassList("title-delete");
+                column.Add(delete);
+            }
+            return column;
+        }
+
+        private void AskDelete(string slot)
+        {
+            _deleteSlot = slot;
+            _deleteMessage.text = $"FILE {SaveSlotCatalog.NumberOf(slot)}을(를) 삭제할까요?\n백신의 성장, 스킬, 플러그인과 복구용 백업이 삭제됩니다.";
+            _slots.SetEnabled(false);
+            _deleteDialog.style.display = DisplayStyle.Flex;
+            _cancelDelete.Focus();
+        }
+
+        private void CancelDelete()
+        {
+            string slot = _deleteSlot;
+            _deleteSlot = null;
+            if (_deleteDialog != null) _deleteDialog.style.display = DisplayStyle.None;
+            _slots?.SetEnabled(true);
+            if (slot != null)
+                _cardRow.Q<Button>("titleDelete" + SaveSlotCatalog.NumberOf(slot))?.Focus();
+        }
+
+        private void ConfirmDelete()
+        {
+            string slot = _deleteSlot;
+            if (_loading || !SaveSlotCatalog.IsOffered(slot)) return;
+
+            CancelDelete();
+            try
+            {
+                SaveSlotCatalog.Delete(new DiskSaveFileSystem(), VaccineSaveDirector.RootFor(writeToRealSaveDirectory), slot);
+                _status.text = $"FILE {SaveSlotCatalog.NumberOf(slot)}을(를) 삭제했습니다.";
+            }
+            catch (Exception error)
+            {
+                _status.text = "삭제 실패 · " + error.Message;
+            }
+            RefreshCards();
+            _cardRow.Q<Button>("titleSlot" + SaveSlotCatalog.NumberOf(slot))?.Focus();
         }
 
         /// <summary>Picks a slot and loads the loop scene. Public so a test can drive it without a pointer.</summary>
         public bool Choose(string slot, bool canStart)
         {
-            if (_loading || !canStart)
+            if (_loading || _deleteSlot != null || !canStart)
                 return false;
             if (!TitleScenes.CanLoad(loopScene))
             {
@@ -197,6 +264,12 @@ namespace NeonVoid.UI
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null || _loading)
                 return;
+
+            if (_deleteSlot != null)
+            {
+                if (keyboard.escapeKey.wasPressedThisFrame) CancelDelete();
+                return;
+            }
 
             if (SlotsOpen)
             {

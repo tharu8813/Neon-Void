@@ -21,9 +21,11 @@ namespace NeonVoid.Missions
             AreaRoomGate[] roomGates,
             int floorSlabs,
             int wallSlabs,
-            int mutatedEnemies)
+            int mutatedEnemies,
+            Vector3 origin)
         {
             Root = root;
+            Origin = origin;
             Layout = layout;
             Runtime = runtime;
             Devices = devices;
@@ -40,6 +42,7 @@ namespace NeonVoid.Missions
         public GameObject Root { get; }
 
         public AreaLayout Layout { get; }
+        public Vector3 Origin { get; }
 
         public HardwareAreaRuntime Runtime { get; }
 
@@ -51,7 +54,7 @@ namespace NeonVoid.Missions
 
         public Transform ExtractionPad { get; }
 
-        /// <summary>One per room holding enemies, each held shut until the player walks in.</summary>
+        /// <summary>One per room holding enemies, each controlling when its AI wakes.</summary>
         public AreaRoomGate[] RoomGates { get; }
 
         /// <summary>Boxes the floor was built from, after merging. For the performance report.</summary>
@@ -304,13 +307,19 @@ namespace NeonVoid.Missions
             Transform console = Marker("정화 콘솔", layout, layout.Purification, root.transform);
             Transform pad = Marker("철수 패드", layout, layout.Extraction, root.transform);
 
-            AreaRoomGate[] roomGates = BuildEnemies(layout, root.transform);
+            var navigation = new AreaNavigation(layout, worldOrigin);
+            var enemyVisuals = root.AddComponent<NeonVoid.Presentation.EnemyHardwareVisual>();
+            enemyVisuals.Configure(hardware);
+            AreaRoomGate[] roomGates = BuildEnemies(layout, root.transform, navigation, enemyVisuals,
+                mission != null ? (mission.Flow?.PurifiedCount ?? 0) : 0);
             AreaHazard[] hazards = BuildHazards(layout, root.transform);
             int mutated = _mutatedThisBuild;
             _mutationLevel = AreaMutation.NoMutation;
 
             if (player != null)
                 PlaceAtEntrance(player, PositionOf(layout, layout.Start));
+
+            Physics.SyncTransforms();
 
             // Copied out of the `in` parameter: a lambda cannot capture one, and the runtime
             // needs its 환경 before it wakes.
@@ -338,7 +347,7 @@ namespace NeonVoid.Missions
 
             return new AreaBuildResult(
                 root, layout, runtime, devices, bossGate, console, pad, roomGates, floorSlabs, wallSlabs,
-                mutated);
+                mutated, worldOrigin);
         }
 
         /// <summary>
@@ -465,7 +474,8 @@ namespace NeonVoid.Missions
         /// Places the layout's enemies and puts each room's share behind its own
         /// <see cref="AreaRoomGate"/>.
         /// </summary>
-        private AreaRoomGate[] BuildEnemies(AreaLayout layout, Transform parent)
+        private AreaRoomGate[] BuildEnemies(AreaLayout layout, Transform parent, AreaNavigation navigation,
+            NeonVoid.Presentation.EnemyHardwareVisual visuals, int purified)
         {
             var perRoom = new Dictionary<int, List<AreaRoomOccupant>>();
 
@@ -486,7 +496,7 @@ namespace NeonVoid.Missions
             for (int i = 0; i < layout.Enemies.Count; ++i)
             {
                 AreaEnemySpawn spawn = layout.Enemies[i];
-                CombatActor actor = SpawnEnemy(spawn, layout, parent, i);
+                CombatActor actor = SpawnEnemy(spawn, layout, parent, i, navigation, visuals, purified);
 
                 if (!perRoom.TryGetValue(spawn.RoomIndex, out List<AreaRoomOccupant> occupants))
                 {
@@ -530,13 +540,18 @@ namespace NeonVoid.Missions
         /// actor would be silently undone on the frame the room opens.
         /// </para>
         /// </summary>
-        private CombatActor SpawnEnemy(in AreaEnemySpawn spawn, AreaLayout layout, Transform parent, int index)
+        private CombatActor SpawnEnemy(in AreaEnemySpawn spawn, AreaLayout layout, Transform parent, int index,
+            AreaNavigation navigation, NeonVoid.Presentation.EnemyHardwareVisual visuals, int purified)
         {
             EnemyArchetype archetype = EnemyArchetypeCatalog.Of(spawn.Archetype);
+            float introduction = Mathf.Lerp(0.70f, 1f, purified / 3f);
+            archetype.MaxHealth *= introduction;
+            archetype.AttackDamage *= Mathf.Lerp(0.8f, 1f, purified / 3f);
+            archetype.Brain.RequiresLineOfSight = true;
             if (spawn.IsElite)
             {
                 archetype.DocumentId = $"enemy.elite({archetype.DocumentId})";
-                archetype.MaxHealth *= draftEliteHealthMultiplier;
+                archetype.MaxHealth *= Mathf.Lerp(1.65f, draftEliteHealthMultiplier, purified / 3f);
                 archetype.AttackDamage *= draftEliteDamageMultiplier;
             }
 
@@ -565,19 +580,16 @@ namespace NeonVoid.Missions
             }
             else
             {
-                body = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                body.name = $"{name} (Prototype)";
+                body = new GameObject(name);
                 body.transform.SetParent(parent, worldPositionStays: false);
-                body.transform.position = position + (Vector3.up * 0.7f);
-                body.transform.localScale = Vector3.one * 1.4f;
-
-                // The CharacterController replaces the primitive's collider, as the enemy has to
-                // move: it is a collider too, so a shot's SphereCastAll still finds it.
-                UnityEngine.Object.Destroy(body.GetComponent<SphereCollider>());
+                body.transform.position = position + (Vector3.up * 0.72f);
                 CharacterController controller = body.AddComponent<CharacterController>();
                 controller.center = Vector3.zero;
-                controller.height = 1f;
-                controller.radius = 0.5f;
+                controller.height = 1.32f;
+                controller.radius = spawn.Archetype == EnemyArchetypeId.Guardian ? 0.62f : 0.52f;
+                controller.stepOffset = 0f;
+                controller.minMoveDistance = 0f;
+                visuals.Build(body.transform, spawn.Archetype, spawn.IsElite);
             }
 
             var actor = body.GetComponentInChildren<CombatActor>();
@@ -592,11 +604,12 @@ namespace NeonVoid.Missions
             // an enemy of nobody.
             actor.Configure(hostileTeamId, archetype.Stats());
 
-            var agent = body.GetComponentInChildren<EnemyAgent>();
+            var agent = actor.GetComponent<EnemyAgent>();
             if (agent == null)
-                agent = body.AddComponent<EnemyAgent>();
+                agent = actor.gameObject.AddComponent<EnemyAgent>();
 
             agent.ApplyArchetype(archetype);
+            agent.UseAreaNavigation(navigation);
             var feedback = agent.GetComponent<NeonVoid.Presentation.EnemyCombatFeedback>();
             if (feedback == null)
                 feedback = agent.gameObject.AddComponent<NeonVoid.Presentation.EnemyCombatFeedback>();

@@ -28,7 +28,16 @@ namespace NeonVoid.Presentation
                 return;
             }
 
-            _mesh = AreaLandmarkMesh.Build(layout, wallHeight, cells);
+            Mesh walls = AreaLandmarkMesh.Build(layout, wallHeight, cells);
+            Mesh inlays = AreaLandmarkMesh.BuildRoomDetails(layout);
+            _mesh = new Mesh { name = "Hardware wall landmarks and room inlays (runtime)" };
+            _mesh.CombineMeshes(new[]
+            {
+                new CombineInstance { mesh = walls },
+                new CombineInstance { mesh = inlays },
+            }, mergeSubMeshes: true, useMatrices: false);
+            Destroy(walls);
+            Destroy(inlays);
             _material = new Material(shader) { name = "Hardware landmark material (runtime)" };
             _host = new GameObject("Hardware wall landmarks");
             _host.transform.SetParent(transform, false);
@@ -41,18 +50,40 @@ namespace NeonVoid.Presentation
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             LandmarkCount = cells.Count;
+
+
+        }
+
+        public void ConfigureDeck(bool motherboard, float radius, float halfSpan)
+        {
+            if (_host != null) return;
+            Shader shader = Resources.Load<Shader>("NeonVoidLandmarks");
+            if (shader == null) return;
+
+            _mesh = AreaLandmarkMesh.BuildDeck(motherboard, radius, halfSpan);
+            _material = new Material(shader) { name = "Deck landmark material (runtime)" };
+            _host = new GameObject("Deck circuit and inlays");
+            _host.transform.SetParent(transform, false);
+            _host.AddComponent<MeshFilter>().sharedMesh = _mesh;
+            _renderer = _host.AddComponent<MeshRenderer>();
+            _renderer.sharedMaterial = _material;
+            _renderer.shadowCastingMode = ShadowCastingMode.Off;
+            _renderer.receiveShadows = false;
+            _renderer.enabled = PresentationOptions.Landmarks;
         }
 
         private void LateUpdate()
         {
             if(_renderer!=null && _renderer.enabled!=PresentationOptions.Landmarks)
                 _renderer.enabled=PresentationOptions.Landmarks;
+
         }
 
         private void OnDestroy()
         {
             if (_host != null) Destroy(_host);
             if (_mesh != null) Destroy(_mesh);
+
             if (_material != null) Destroy(_material);
         }
     }

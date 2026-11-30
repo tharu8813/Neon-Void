@@ -408,7 +408,7 @@ namespace NeonVoid.Tests
             ExtractionSettlement settlement = ExtractionSettlementPolicy.Draft(
                 purifiedAreas: 2, objectivesCompleted: 6, growthCachesCollected: 1);
 
-            Assert.AreEqual(330L, settlement.PermanentXp, "GDD v1 section 5.6: two areas is 330");
+            Assert.AreEqual(360L, settlement.PermanentXp, "two areas plus one first-purification bonus");
             Assert.AreEqual(1, settlement.StatPoints, "캐시 1개당 1P");
             Assert.AreEqual(2, settlement.PurifiedAreas);
             Assert.AreEqual(6, settlement.ObjectivesCompleted);
@@ -430,7 +430,7 @@ namespace NeonVoid.Tests
                 new ExtractRunCommand(run, settlement, Array.Empty<string>()));
 
             Assert.AreEqual(SaveCommitVerdict.Committed, result.Verdict, result.Detail);
-            Assert.AreEqual(1045L, Vaccine.permanentXp);
+            Assert.AreEqual(1075L, Vaccine.permanentXp);
             Assert.AreEqual(4, Vaccine.permanentLevel);
             Assert.AreEqual(
                 3 * ProgressionCurves.DraftPointsPerVaccineLevel, Vaccine.unusedStatPoints,

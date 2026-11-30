@@ -348,11 +348,11 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(MissionFlowPhase.Extracted, Flow.Phase);
             Assert.AreEqual(MissionPhase.Completed, Flow.Run.Phase);
 
-            // GDD v1 section 5.6: 정화 1개 at the standard three objectives is 165 백신 XP, and a
+            // GDD v1 section 5.6: 정화 1개 at the standard three objectives is 195 백신 XP, and a
             // second process reading the directory is what makes it permanent.
             var reopened = new SaveStore(new DiskSaveFileSystem(), SaveSlotLayout.Under(_root));
             reopened.Open();
-            Assert.AreEqual(165L, reopened.Snapshot.vaccine.permanentXp);
+            Assert.AreEqual(195L, reopened.Snapshot.vaccine.permanentXp);
         }
 
         [UnityTest]

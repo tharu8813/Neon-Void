@@ -91,6 +91,17 @@ namespace NeonVoid.UI
         private Button _sessionEnter, _sessionSettings, _sessionQuit, _sessionReopen, _sessionTitle;
         private UIDocument _document;
         private readonly CombatDamageOverlay _damageOverlay = new CombatDamageOverlay();
+        private readonly ActorVitalsOverlay _actorVitals = new ActorVitalsOverlay();
+        private AreaMinimap _areaMap;
+        private bool _growthOpen;
+        private string _previewSkillKey;
+        private VisualElement _skillPreview, _databaseFilters;
+        private TextField _databaseSearch;
+        private string _databaseQuery = string.Empty;
+        private string _databaseMoveNotice = string.Empty;
+        private VisualElement _actorVitalsLayer;
+
+        private Button _deathContinue, _deathRetry, _deathTitleButton;
         private readonly GraphicsSettingsPanel _graphics = new GraphicsSettingsPanel();
         private bool _graphicsTab;
         private readonly HudCombatDetails _combatDetails = new HudCombatDetails();
@@ -233,7 +244,7 @@ namespace NeonVoid.UI
         private const string SettingsMessageFailure = "settings__message--failure";
         private const string VolumeSilent = "volume-row--silent";
         private const string SkillSlotChosen = "skill-slot--chosen";
-        private const string SkillRowEquipped = "skill-row--equipped";
+
         private const string KeyCapChanged = "key-row__cap--changed";
         private const string KeyCapListening = "key-row__cap--listening";
         private const string SkillReady = "skill--ready";
@@ -362,6 +373,7 @@ namespace NeonVoid.UI
             {
                 hub.SkillTerminalUsed += OpenSkillScreen;
                 hub.DatabaseTerminalUsed += OpenDatabaseScreen;
+                hub.GrowthTerminalUsed += OpenGrowthScreen;
             }
 
             Bind();
@@ -378,15 +390,18 @@ namespace NeonVoid.UI
 
         private void OnDisable()
         {
-            if (SessionMenuOpen) { SessionMenuOpen = false; SuspendCombatInput(false); }
+            SessionMenuOpen = false;
+            if (_router != null) _router.CombatInputSuspended = false;
             // A disabled HUD must not leave the world frozen behind it.
             if (_runner != null) _runner.SetPaused(this, false);
             _graphics.Close();
             _damageOverlay.Disable();
+            _actorVitals.Clear();
             if (hub != null)
             {
                 hub.SkillTerminalUsed -= OpenSkillScreen;
                 hub.DatabaseTerminalUsed -= OpenDatabaseScreen;
+                hub.GrowthTerminalUsed -= OpenGrowthScreen;
             }
 
             if (_runner != null)
@@ -405,10 +420,15 @@ namespace NeonVoid.UI
                     Redraw();
             }
 
+
             _graphics.Tick();
             var root = _document != null ? _document.rootVisualElement : null;
             ApplyAccessibility(root);
             _damageOverlay.Render(root);
+            bool covered = SessionMenuOpen || SettingsOpen || SkillScreenOpen || DatabaseOpen ||
+                RewardOpen || ExtractOpen || Death.Shown || Growth.Shown;
+            _actorVitals.Render(_actorVitalsLayer, player, covered);
+            _areaMap?.Render(motherboard?.CurrentArea, player != null ? player.transform : null, covered);
         }
 
         public static void ApplyAccessibility(VisualElement root)
@@ -439,8 +459,10 @@ namespace NeonVoid.UI
 
             Death = GatherDeath();
             DrawDeath(Death);
+            SuspendCombatInput(false);
 
             Growth = GatherGrowth();
+            if (_growthOpen && !Growth.Shown) CloseGrowthScreen();
             DrawGrowth(Growth);
 
             DrawSkillKeys();
@@ -451,6 +473,8 @@ namespace NeonVoid.UI
             DrawSkillScreen();
 
             HudPrompt prompt = GatherPrompt();
+            if (SkillScreenOpen || DatabaseOpen || Growth.Shown || Death.Shown)
+                prompt = HudPrompt.None;
             Prompt = prompt;
             DrawPrompt(prompt);
 
@@ -806,6 +830,16 @@ namespace NeonVoid.UI
         /// asks for 리바인딩 as something a person does, and a key pressed to rebind it must
         /// not also dash.
         /// </summary>
+        public bool TryCloseTerminal()
+        {
+            if (SkillScreenOpen) CloseSkillScreen();
+            else if (DatabaseOpen) CloseDatabaseScreen();
+            else if (_growthOpen) CloseGrowthScreen();
+            else return false;
+
+            return true;
+        }
+
         public void ToggleSettings()
         {
             if (SettingsOpen)
@@ -943,6 +977,11 @@ namespace NeonVoid.UI
         {
             if (!SessionMenuOpen || !InHub)
                 return;
+            LoadTitle();
+        }
+
+        private void LoadTitle()
+        {
             if (!TitleScenes.CanLoad(TitleScenes.Title))
             {
                 Debug.LogWarning("타이틀 씬이 빌드 목록에 없어 이동할 수 없습니다.", this);
@@ -1070,7 +1109,8 @@ namespace NeonVoid.UI
                 _router = FindFirstObjectByType<PlayerInputRouter>();
 
             if (_router != null)
-                _router.CombatInputSuspended = suspended || SessionMenuOpen || SettingsOpen || SkillScreenOpen;
+                _router.CombatInputSuspended = suspended || SessionMenuOpen || SettingsOpen ||
+                    SkillScreenOpen || DatabaseOpen || _growthOpen || Death.Shown;
         }
 
         /// <summary>Whether the 스킬 장착 화면 is up. [확정] D-009: 허브 터미널에서만.</summary>
@@ -1100,6 +1140,8 @@ namespace NeonVoid.UI
             Sound(AudioCue.UiClick);
             SkillScreenOpen = true;
             _chosenSlot = 0;
+            _previewSkillKey = null;
+            if (_skillPool != null) _skillPool.scrollOffset = Vector2.zero;
             _skillSignature = string.Empty;
             Show(_skillMessage, false);
             SuspendCombatInput(true);
@@ -1175,7 +1217,7 @@ namespace NeonVoid.UI
 
             string[] equipped = EquippedSkillKeys();
             CombatStats stats = player != null ? player.Stats : CombatStats.StartingVaccine();
-            string signature = $"{_chosenSlot}|{string.Join(",", equipped)}|{stats.AttackDamage:R}|{stats.AbilityPower:R}|{stats.SkillHaste:R}|{SkillKey(0)}|{SkillKey(1)}|{SkillKey(2)}";
+            string signature = $"{_chosenSlot}|{_previewSkillKey}|{string.Join(",", equipped)}|{stats.AttackDamage:R}|{stats.AbilityPower:R}|{stats.SkillHaste:R}|{SkillKey(0)}|{SkillKey(1)}|{SkillKey(2)}";
             if (signature == _skillSignature)
                 return;
 
@@ -1183,7 +1225,7 @@ namespace NeonVoid.UI
 
             SetText(
                 _skillSubtitle,
-                $"선택 슬롯 [{SkillKey(_chosenSlot)}] · 장착 또는 교환 · 현재 능력치 기준 시전 미리보기");
+                $"[{SkillKey(_chosenSlot)}] 슬롯에 넣을 스킬을 선택하세요.");
 
             RebuildSkillSlots(equipped);
             RebuildSkillPool(equipped, stats);
@@ -1231,46 +1273,59 @@ namespace NeonVoid.UI
 
         private void RebuildSkillPool(string[] equipped, CombatStats stats)
         {
-            if (_skillPool == null || skillLibrary == null)
+            if (_skillPool == null || _skillPreview == null || skillLibrary == null)
                 return;
 
+            Vector2 scroll = _skillPool.scrollOffset;
             _skillPool.Clear();
-            IReadOnlyList<SkillAsset> pool = skillLibrary.All;
-
-            for (int i = 0; i < pool.Count; ++i)
+            SkillAsset selected = skillLibrary.Find(_previewSkillKey) ?? skillLibrary.Find(equipped[_chosenSlot]);
+            foreach (SkillAsset asset in skillLibrary.All)
             {
-                SkillAsset asset = pool[i];
-                if (asset == null)
-                    continue;
-
-                string documentKey = asset.DocumentKey;
-                int inSlot = SkillSlots.IndexOf(equipped, documentKey);
-
-                var row = new VisualElement();
-                row.AddToClassList("skill-row");
-                Toggle(row, SkillRowEquipped, inSlot >= 0);
-
-                var left = new VisualElement();
-                left.AddToClassList("skill-row__left");
-                left.pickingMode = PickingMode.Ignore;
-                row.Add(SkillRangePreview.Create(asset.Shape));
-                left.Add(Line("skill-row__name", asset.DisplayName +
-                    (inSlot >= 0 ? $" · [{SkillKey(inSlot)}] 장착" : "")));
-                foreach (string detail in SkillPresentation.Describe(asset, stats))
-                    left.Add(Line("skill-row__detail", detail));
-                row.Add(left);
-
-                var equip = new Button(() => EquipSkill(documentKey))
+                if (asset == null) continue;
+                selected ??= asset;
+                int inSlot = SkillSlots.IndexOf(equipped, asset.DocumentKey);
+                var item = new Button(() =>
                 {
-                    text = inSlot == _chosenSlot ? "장착됨" : inSlot >= 0
-                        ? $"[{SkillKey(_chosenSlot)}]와 교환" : $"[{SkillKey(_chosenSlot)}] 장착",
+                    _previewSkillKey = asset.DocumentKey;
+                    DrawSkillScreen();
+                })
+                {
+                    name = "skillChoice_" + asset.DocumentKey,
+                    text = asset.DisplayName + (inSlot >= 0 ? $"   [{SkillKey(inSlot)}]" : ""),
                 };
-                equip.AddToClassList("skill-row__equip");
-                equip.SetEnabled(inSlot != _chosenSlot);
-                row.Add(equip);
-
-                _skillPool.Add(row);
+                item.AddToClassList("terminal-picker");
+                item.EnableInClassList("terminal-picker--selected", selected == asset);
+                _skillPool.Add(item);
             }
+            _skillPool.scrollOffset = scroll;
+
+            _skillPreview.Clear();
+            if (selected == null)
+            {
+                _skillPreview.Add(Line("skill-row__detail", "표시할 스킬이 없습니다."));
+                return;
+            }
+
+            string key = selected.DocumentKey;
+            int equippedIn = SkillSlots.IndexOf(equipped, key);
+            var previewHeader = new VisualElement();
+            previewHeader.AddToClassList("terminal-header");
+            previewHeader.Add(SkillRangePreview.Create(selected.Shape));
+            previewHeader.Add(Line("terminal-preview__title", selected.DisplayName));
+            _skillPreview.Add(previewHeader);
+            foreach (string detail in SkillPresentation.Describe(selected, stats))
+                _skillPreview.Add(Line("skill-row__detail", detail));
+
+            var equip = new Button(() => EquipSkill(key))
+            {
+                name = "skillEquipSelected",
+                text = equippedIn == _chosenSlot ? "이 슬롯에 장착됨" :
+                    equippedIn >= 0 ? $"[{SkillKey(_chosenSlot)}] 슬롯과 교환" : $"[{SkillKey(_chosenSlot)}] 슬롯에 장착",
+            };
+            equip.AddToClassList("reward-slot__take");
+            equip.AddToClassList("terminal-action");
+            equip.SetEnabled(equippedIn != _chosenSlot);
+            _skillPreview.Add(equip);
         }
 
         /// <summary>Whether a 보상 화면 is on screen. For a test.</summary>
@@ -1346,6 +1401,10 @@ namespace NeonVoid.UI
         public void OpenDatabaseScreen()
         {
             _databaseOpen = true;
+            SuspendCombatInput(true);
+            _databaseQuery = string.Empty;
+            _databaseMoveNotice = string.Empty;
+            _databaseSearch?.SetValueWithoutNotify(string.Empty);
             _databaseFilter = null;
             _drawnDatabaseRows = null;
         }
@@ -1353,6 +1412,7 @@ namespace NeonVoid.UI
         public void CloseDatabaseScreen()
         {
             _databaseOpen = false;
+            SuspendCombatInput(false);
             _drawnDatabaseRows = null;
             Show(_databaseScreen, false);
         }
@@ -1372,6 +1432,7 @@ namespace NeonVoid.UI
             SetText(_databaseCounts, $"보관 {sheet.ArchiveCount} · 출전 {sheet.LoadoutCount} · 개수 제한 없음");
 
             string note = database.LastRefusal.Length > 0 ? database.LastRefusal : sheet.Unavailable;
+            SetText(_databaseScreen.Q<Label>("databaseFeedback"), note.Length == 0 ? _databaseMoveNotice : "");
             Show(_databaseNote, note.Length > 0);
             SetText(_databaseNote, note);
 
@@ -1386,7 +1447,7 @@ namespace NeonVoid.UI
                 _databaseSubtitle,
                 sheet.IsEmpty
                     ? "아직 가진 플러그인이 없습니다. 성공 철수에서 학습하면 여기에 들어옵니다"
-                    : "꺼내면 보관 DB에서 사라집니다 · 복사가 아니라 이동입니다");
+                    : "플러그인을 검색하고 보관 위치를 변경할 수 있습니다.");
             RebuildDatabaseSlots(sheet);
         }
 
@@ -1396,12 +1457,13 @@ namespace NeonVoid.UI
                 return;
 
             _databaseSlots.Clear();
-            var filters = new VisualElement();
-            filters.AddToClassList("database-filters");
-            AddDatabaseFilter(filters, null, $"전체 {sheet.Rows.Count}");
-            AddDatabaseFilter(filters, PluginHolding.Archive, $"보관 {sheet.ArchiveCount}");
-            AddDatabaseFilter(filters, PluginHolding.Loadout, $"출전 {sheet.LoadoutCount}");
-            _databaseSlots.Add(filters);
+            if (_databaseFilters != null)
+            {
+                _databaseFilters.Clear();
+                AddDatabaseFilter(_databaseFilters, null, $"전체 {sheet.Rows.Count}");
+                AddDatabaseFilter(_databaseFilters, PluginHolding.Archive, $"보관 {sheet.ArchiveCount}");
+                AddDatabaseFilter(_databaseFilters, PluginHolding.Loadout, $"출전 {sheet.LoadoutCount}");
+            }
 
             IReadOnlyList<PluginDatabaseRow> rows = sheet.Rows;
             if (sheet.VisibleCount(_databaseFilter) == 0)
@@ -1410,10 +1472,15 @@ namespace NeonVoid.UI
                 return;
             }
             PluginHolding? previous = null;
+            int displayed = 0;
 
             for (int i = 0; i < rows.Count; ++i)
             {
                 PluginDatabaseRow row = rows[i];
+                if (_databaseQuery.Length > 0 &&
+                    row.Name.IndexOf(_databaseQuery, System.StringComparison.OrdinalIgnoreCase) < 0 &&
+                    row.Effect.IndexOf(_databaseQuery, System.StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
                 if (_databaseFilter.HasValue && row.Holding != _databaseFilter.Value)
                     continue;
                 if (previous != row.Holding)
@@ -1459,7 +1526,10 @@ namespace NeonVoid.UI
                 if (!row.IsKnownHere)
                     panel.Add(Line("database-destination", "인스턴스: " + row.InstanceId));
                 _databaseSlots.Add(panel);
+                displayed++;
             }
+            if (displayed == 0)
+                _databaseSlots.Add(Line("database-risk", "검색과 일치하는 플러그인이 없습니다."));
         }
 
         private void AddDatabaseFilter(VisualElement parent, PluginHolding? holding, string label)
@@ -1480,7 +1550,10 @@ namespace NeonVoid.UI
             if (database == null)
                 return;
 
-            Sound(database.TryMove(row) ? AudioCue.UiConfirm : AudioCue.UiRefuse);
+            bool moved = database.TryMove(row);
+            _databaseMoveNotice = moved ? $"{row.Name} · " +
+                (row.Holding == PluginHolding.Archive ? "출전으로 이동" : "보관함으로 이동") : string.Empty;
+            Sound(moved ? AudioCue.UiConfirm : AudioCue.UiRefuse);
 
             // Redrawn either way: a refusal is as much a change to what the screen says as a
             // move is, and the signature would otherwise hold the old list.
@@ -1984,13 +2057,30 @@ namespace NeonVoid.UI
         /// the hub: docs/00 section 6 makes the hub 실제 3D 공간, so this is what a terminal
         /// shows rather than a menu that can be opened anywhere.
         /// </summary>
+        private void OpenGrowthScreen()
+        {
+            if (!InHub || !hub.IsInReach(HubTerminalKind.Growth)) return;
+            _growthOpen = true;
+            if (_growthRows != null) _growthRows.scrollOffset = Vector2.zero;
+            Sound(AudioCue.UiClick);
+            SuspendCombatInput(true);
+        }
+
+        public void CloseGrowthScreen()
+        {
+            _growthOpen = false;
+            Show(_growthPanel, false);
+            SuspendCombatInput(false);
+        }
+
         public GrowthSheet GatherGrowth()
         {
             if (hub == null || hub.Growth == null)
                 return GrowthSheet.Closed;
 
             bool inTheHub = hub.Flow == null || hub.Flow.Phase == MissionFlowPhase.Hub;
-            return GrowthSheet.From(hub.Growth, inTheHub && hub.IsInReach(HubTerminalKind.Growth));
+            bool atTerminal = inTheHub && hub.IsInReach(HubTerminalKind.Growth);
+            return GrowthSheet.From(hub.Growth, _growthOpen && atTerminal);
         }
 
         private void DrawGrowth(in GrowthSheet sheet)
@@ -2188,6 +2278,8 @@ namespace NeonVoid.UI
                 return DeathScreenSnapshot.None;
 
             RunDeathLedger ledger = deaths.Ledger;
+            if (deaths.ResultDismissed)
+                return DeathScreenSnapshot.None;
             VaccineSaveState vaccine = save != null && save.Store != null
                 ? save.Store.Snapshot.vaccine
                 : null;
@@ -2197,9 +2289,15 @@ namespace NeonVoid.UI
                 ledger.RegisteredDeathId,
                 ledger.LastFailureReason,
                 commitConnected: deaths.HasCommitService,
-                vaccineAlive: vaccine == null || vaccine.alive,
+                vaccineAlive: deaths.VaccineSurvivedCommit,
                 clonesRemaining: vaccine != null ? vaccine.copiesRemaining : 0,
                 deathCount: vaccine != null ? vaccine.deathCount : 0);
+        }
+
+        public void ContinueAfterDeath()
+        {
+            if (deaths != null && deaths.DismissSettledResult())
+                Redraw();
         }
 
         private void DrawDeath(DeathScreenSnapshot death)
@@ -2211,6 +2309,10 @@ namespace NeonVoid.UI
                 return;
             }
 
+            Show(_deathContinue, death.Phase == DeathScreenPhase.Settled);
+            Show(_deathRetry, death.Phase == DeathScreenPhase.CommitFailed && deaths.HasCommitService);
+            Show(_deathTitleButton, death.Phase == DeathScreenPhase.Destroyed ||
+                (death.Phase == DeathScreenPhase.AwaitingCommit && !deaths.HasCommitService));
             Toggle(_deathScreen, DeathPending, death.Phase == DeathScreenPhase.AwaitingCommit);
             Toggle(_deathScreen, DeathFailed, death.Phase == DeathScreenPhase.CommitFailed);
             Toggle(_deathScreen, DeathDestroyed, death.Phase == DeathScreenPhase.Destroyed);
@@ -2265,6 +2367,8 @@ namespace NeonVoid.UI
             if (root == null)
                 return false;
 
+            _actorVitalsLayer = root.Q("actorVitalsLayer");
+
             _bossPanel = root.Q<VisualElement>("bossPanel");
             _bossName = root.Q<Label>("bossName");
             _bossHealthBar = root.Q<ProgressBar>("bossHealthBar");
@@ -2307,6 +2411,7 @@ namespace NeonVoid.UI
             _skillSubtitle = root.Q<Label>("skillSubtitle");
             _skillSlotRow = root.Q<VisualElement>("skillSlotRow");
             _skillPool = root.Q<ScrollView>("skillPool");
+            _skillPreview = root.Q("skillPreview");
             _skillMessage = root.Q<Label>("skillMessage");
             _skillClose = root.Q<Button>("skillClose");
 
@@ -2316,6 +2421,14 @@ namespace NeonVoid.UI
             _databaseScreen = root.Q<VisualElement>("databaseScreen");
             _databaseSubtitle = root.Q<Label>("databaseSubtitle");
             _databaseSlots = root.Q<VisualElement>("databaseSlots");
+            _databaseFilters = root.Q("databaseFilters");
+            _databaseSearch = root.Q<TextField>("databaseSearch");
+            _databaseSearch?.RegisterValueChangedCallback(change =>
+            {
+                _databaseQuery = (change.newValue ?? string.Empty).Trim();
+                _drawnDatabaseRows = null;
+                DrawDatabase();
+            });
             _databaseNote = root.Q<Label>("databaseNote");
             _databaseCounts = root.Q<Label>("databaseCounts");
             _databaseClose = root.Q<Button>("databaseClose");
@@ -2385,7 +2498,9 @@ namespace NeonVoid.UI
             if (_settingsClose != null)
                 _settingsClose.clicked += CloseSettings;
 
-            _growthPanel = root.Q<VisualElement>("growthPanel");
+            _growthPanel = root.Q<VisualElement>("growthScreen");
+            var growthClose = root.Q<Button>("growthClose");
+            if (growthClose != null) growthClose.clicked += CloseGrowthScreen;
             _growthPoints = root.Q<Label>("growthPoints");
             _growthUnavailable = root.Q<Label>("growthUnavailable");
             _growthRedistribute = root.Q<Button>("growthRedistribute");
@@ -2405,6 +2520,12 @@ namespace NeonVoid.UI
             _deathUnsettled = root.Q<VisualElement>("deathUnsettled");
             _deathNext = root.Q<Label>("deathNext");
             _deathId = root.Q<Label>("deathId");
+            _deathContinue = root.Q<Button>("deathContinue");
+            _deathRetry = root.Q<Button>("deathRetry");
+            _deathTitleButton = root.Q<Button>("deathReturnTitle");
+            if (_deathContinue != null) _deathContinue.clicked += ContinueAfterDeath;
+            if (_deathRetry != null) _deathRetry.clicked += () => deaths?.RetryCommit();
+            if (_deathTitleButton != null) _deathTitleButton.clicked += LoadTitle;
 
             _boardPanel = root.Q<VisualElement>("boardPanel");
             _boardRows = root.Q<VisualElement>("boardRows");
@@ -2433,6 +2554,13 @@ namespace NeonVoid.UI
                 return false;
             }
 
+            VisualElement hud = root.Q("hud");
+            if (hud != null)
+            {
+                _areaMap = new AreaMinimap();
+                _areaMap.style.display = DisplayStyle.None;
+                hud.Add(_areaMap);
+            }
             _bound = true;
             return true;
         }

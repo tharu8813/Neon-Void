@@ -302,7 +302,8 @@ namespace NeonVoid.Combat.AI
             }
 
             if (config.UsesCharge)
-                return DecideCharge(ref state, config, distance, facing, move, perception.SpeedMultiplier, targetId);
+                return DecideCharge(ref state, config, distance, facing, move, perception.SpeedMultiplier, targetId,
+                    !blocked && !perception.Rooted);
 
             bool wantsAttack = !blocked && state.AttackCooldownTicks <= 0 && distance <= config.AttackRange;
             if (wantsAttack)
@@ -349,13 +350,14 @@ namespace NeonVoid.Combat.AI
             Vector2 facing,
             Vector2 approachMove,
             float speedMultiplier,
-            int targetId)
+            int targetId,
+            bool canCharge)
         {
             // Not charging yet: hold the band until it is close enough and off cooldown. The
             // cooldown is what stops a charger charging without pause.
             if (state.ChargePhase == EnemyChargePhase.None)
             {
-                bool canBegin = state.AttackCooldownTicks <= 0 && distance <= config.ChargeTriggerRange;
+                bool canBegin = canCharge && state.AttackCooldownTicks <= 0 && distance <= config.ChargeTriggerRange;
                 if (!canBegin)
                     return new EnemyIntent(
                         approachMove, speedMultiplier, facing, false, targetId, EnemyChargePhase.None);

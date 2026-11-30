@@ -61,15 +61,15 @@ namespace NeonVoid.Tests
         [Test]
         public void TheCausesAddUpToTheAreasBudgetExactly()
         {
-            // GDD v1 section 5.4 prints the table and its total: 8×48 + 32×3 + 40×3 + 120 = 720.
+            // GDD v1 section 5.4 prints the table and its total: 16×24 + 32×3 + 40×3 + 120 = 720.
             // The area is paid cause by cause, so if the two ever disagree an area clears out for
             // more or less than its own budget and the whole pacing table is off.
             Assert.AreEqual(
                 MissionXpBudget.DraftFirstAreaXp, MissionXpBudget.DraftBudgetBreakdownAtNominalSize,
                 "the breakdown and the budget disagree");
 
-            Assert.AreEqual(8L, MissionXpBudget.DraftXpPerNormalKill);
-            Assert.AreEqual(48, MissionXpBudget.DraftNormalKillsPerArea);
+            Assert.AreEqual(16L, MissionXpBudget.DraftXpPerNormalKill);
+            Assert.AreEqual(24, MissionXpBudget.DraftNormalKillsPerArea);
             Assert.AreEqual(32L, MissionXpBudget.DraftXpPerEliteKill);
             Assert.AreEqual(3, MissionXpBudget.DraftElitesPerArea);
             Assert.AreEqual(40L, MissionXpBudget.DraftXpPerObjective);
@@ -133,12 +133,12 @@ namespace NeonVoid.Tests
         }
 
         [Test]
-        public void TheExtractionRewardReproducesTheDocumentsTable()
+        public void TheExtractionRewardIncludesTheFirstPurificationBonusOnce()
         {
-            // 정화 구역 수 → 성공 철수 시 백신 XP: 165 / 330 / 495 / 660 / 1,045. The last row is
+            // 정화 구역 수 → 성공 철수 시 백신 XP: 195 / 360 / 525 / 690 / 1,075. The last row is
             // where the 220 full-clear bonus appears, so a bonus paid at the wrong count or paid
             // twice shows up here.
-            long[] published = { 165L, 330L, 495L, 660L, 1045L };
+            long[] published = { 195L, 360L, 525L, 690L, 1075L };
 
             for (int areas = 1; areas <= published.Length; ++areas)
             {
@@ -155,16 +155,16 @@ namespace NeonVoid.Tests
             long four = VaccineXpBudget.XpEarnedAtStandardObjectiveRate(4);
             long five = VaccineXpBudget.XpEarnedAtStandardObjectiveRate(5);
 
-            Assert.AreEqual(660L, four, "the bonus leaked into a partial clear");
+            Assert.AreEqual(690L, four, "the bonus leaked into a partial clear");
             Assert.AreEqual(
                 four + 165L + VaccineXpBudget.DraftFullClearBonusXp, five,
                 "the fifth area is worth one area plus the bonus, and nothing else");
         }
 
         [Test]
-        public void TheVaccineLevelAfterRepeatedFullClearsMatchesTheDocumentsExample()
+        public void TheVaccineLevelAfterRepeatedFullClearsMatchesTheTunedBudget()
         {
-            // 전체 정화 1회/2회/5회/10회 누적 → Lv.4 / Lv.6 / Lv.10 / Lv.14, 파기 없이 모두
+            // 전체 정화 1회/2회/5회/10회 누적 → Lv.4 / Lv.6 / Lv.10 / Lv.15, 파기 없이 모두
             // 성공한 가정. This is the budget, the curve and the level walk all at once, over ten
             // missions - the longest chain of this arithmetic the document checks itself.
             long perFullClear = VaccineXpBudget.XpEarnedAtStandardObjectiveRate(5);
@@ -173,7 +173,7 @@ namespace NeonVoid.Tests
             int level = 1;
             long total = 0L;
             int points = 0;
-            var expected = new (int clears, int level)[] { (1, 4), (2, 6), (5, 10), (10, 14) };
+            var expected = new (int clears, int level)[] { (1, 4), (2, 6), (5, 10), (10, 15) };
             int next = 0;
 
             for (int clear = 1; clear <= 10; ++clear)
@@ -193,7 +193,7 @@ namespace NeonVoid.Tests
             Assert.AreEqual(expected.Length, next, "not every published row was checked");
             Assert.AreEqual(
                 level - 1, points,
-                "백신 레벨 1당 영구 포인트 1: thirteen levels gained should be thirteen points.");
+                "백신 레벨 1당 영구 포인트 1: each level gained should award one point.");
         }
 
         [Test]
@@ -201,9 +201,11 @@ namespace NeonVoid.Tests
         {
             // 주요 목표 1개당 15XP, 하드웨어 정화 120XP. A mission that purified one area without
             // completing the standard three objectives is paid for what it did.
-            Assert.AreEqual(120L, VaccineXpBudget.XpEarned(1, 0));
-            Assert.AreEqual(135L, VaccineXpBudget.XpEarned(1, 1));
-            Assert.AreEqual(165L, VaccineXpBudget.XpEarned(1, 3), "the standard rate's own row");
+            Assert.AreEqual(150L, VaccineXpBudget.XpEarned(1, 0));
+            Assert.AreEqual(165L, VaccineXpBudget.XpEarned(1, 1));
+            Assert.AreEqual(195L, VaccineXpBudget.XpEarned(1, 3), "the standard rate's own row");
+            long firstExtraction = VaccineXpBudget.XpEarned(1, 2);
+            Assert.AreEqual(2, VaccineLevelPolicy.Draft.Grant(1, 0L, 0, firstExtraction).Level);
         }
 
         [Test]
@@ -218,10 +220,10 @@ namespace NeonVoid.Tests
         public void APurificationIsWorthMoreToAMissionThanToTheVaccine()
         {
             // RunXP is 임시 카드 지급 and VaccineXP is the permanent score ([확정] docs/04
-            // section 1), and the draft numbers make them differ by more than four times. If the
+            // section 1), and the tuned numbers make them differ by more than three times. If the
             // two ever came out equal it would most likely be because one was wired to the
             // other's budget.
-            Assert.Greater(MissionXpBudget.XpForArea(0), VaccineXpBudget.XpEarned(1, 3) * 4L);
+            Assert.Greater(MissionXpBudget.XpForArea(0), VaccineXpBudget.XpEarned(1, 3) * 3L);
         }
     }
 }

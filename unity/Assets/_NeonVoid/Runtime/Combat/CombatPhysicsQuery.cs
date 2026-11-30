@@ -49,13 +49,14 @@ namespace NeonVoid.Combat
             }
             catch {q.Dispose();throw;}
         }
-        public static CombatPhysicsQuery Sweep(Vector3 origin,float radius,Vector3 direction,float distance)
+        public static CombatPhysicsQuery Sweep(Vector3 origin,float radius,Vector3 direction,float distance,
+            bool includeInitialOverlaps = true)
         {
             var q=Rent();
             try
             {
                 // Preserve SphereCastAll's initial-overlap behavior, including at the muzzle.
-                if(!Physics.CheckSphere(origin,radius,~0,QueryTriggerInteraction.Ignore))
+                if(!includeInitialOverlaps || !Physics.CheckSphere(origin,radius,~0,QueryTriggerInteraction.Ignore))
                 {
                     if(q._sweepBuffer==null) q._sweepBuffer=new RaycastHit[Capacity];
                     q._hits=q._sweepBuffer;
@@ -72,6 +73,23 @@ namespace NeonVoid.Combat
             }
             catch {q.Dispose();throw;}
         }
+        /// <summary>Tests solid scenery between actors using the same filtering as shots.</summary>
+        public static bool HasClearPath(Vector3 from, Vector3 to, float radius = 0.05f)
+        {
+            Vector3 delta = to - from;
+            float distance = delta.magnitude;
+            if (distance <= 0.001f) return true;
+
+            using var hits = Sweep(from, radius, delta / distance, distance, includeInitialOverlaps: false);
+            for (int i = 0; i < hits.Count; ++i)
+            {
+                Collider collider = hits.HitAt(i).collider;
+                if (collider != null && collider.GetComponentInParent<CombatActor>() == null)
+                    return false;
+            }
+            return true;
+        }
+
         public Collider ColliderAt(int i)
         {
             if(!_rented || _overlaps==null || i<0 || i>=Count) throw new ArgumentOutOfRangeException(nameof(i));

@@ -72,6 +72,22 @@ namespace NeonVoid.Progression.Save
         /// <summary>The 1-based number shown for a slot id, or 0 for one this catalog does not offer.</summary>
         public static int NumberOf(string slotId) => Array.IndexOf(SlotIds, slotId) + 1;
 
+        /// <summary>Deletes the selected Unity slot's live and recovery files.</summary>
+        public static void Delete(ISaveFileSystem files, string root, string slotId)
+        {
+            if (files == null)
+                throw new ArgumentNullException(nameof(files));
+            if (!IsOffered(slotId))
+                throw new ArgumentException("Unknown save slot.", nameof(slotId));
+
+            SaveSlotLayout layout = SaveSlotLayout.Under(root, slotId);
+            files.Delete(layout.TempPath);
+            // Keep the sole recoverable copy until the final operation.
+            bool usesBackup = Peek(files, root, slotId).State == SaveSlotPeekState.NeedsRecovery;
+            files.Delete(usesBackup ? layout.SnapshotPath : layout.BackupPath);
+            files.Delete(usesBackup ? layout.BackupPath : layout.SnapshotPath);
+        }
+
         public static SaveSlotPeek Peek(ISaveFileSystem files, string root, string slotId)
         {
             if (files == null)

@@ -20,6 +20,7 @@ namespace NeonVoid.Combat.AI
         Ranged = 1,
         Charger = 2,
         Support = 3,
+        Guardian = 4,
     }
 
     /// <summary>
@@ -65,6 +66,8 @@ namespace NeonVoid.Combat.AI
 
         /// <summary>[초안] how far its help reaches.</summary>
         public float SupportRadiusUnits;
+
+        public int WindupTicks;
 
         public float MaxHealth;
         public float AttackDamage;
@@ -151,6 +154,7 @@ namespace NeonVoid.Combat.AI
             EnemyArchetypeId.Ranged => Ranged(),
             EnemyArchetypeId.Charger => Charger(),
             EnemyArchetypeId.Support => Support(),
+            EnemyArchetypeId.Guardian => Guardian(),
             _ => Chaser(),
         };
 
@@ -162,6 +166,7 @@ namespace NeonVoid.Combat.AI
             MoveSpeedUnitsPerSecond = 2.6f,
             AttackMode = EnemyAttackMode.Contact,
             AdRatio = 1f,
+            WindupTicks = 22,
             MaxHealth = 40f,
             AttackDamage = 5f,
             PhysicalArmor = 10f,
@@ -182,6 +187,7 @@ namespace NeonVoid.Combat.AI
             AdRatio = 1f,
             ProjectileSpeedUnitsPerSecond = 11f,
             ProjectileLifetimeTicks = 120,
+            WindupTicks = 28,
             MaxHealth = 28f,
             AttackDamage = 4f,
             PhysicalArmor = 4f,
@@ -212,6 +218,7 @@ namespace NeonVoid.Combat.AI
             SupportStatus = StatusEffectId.Empower,     // 강화: raises its allies' damage
             SupportMagnitude = 0.3f,                    // [초안] +30% of base per stack
             SupportRadiusUnits = 9f,                    // [초안]
+            WindupTicks = 30,
             MaxHealth = 24f,
             AttackDamage = 3f,
             PhysicalArmor = 2f,
@@ -222,6 +229,21 @@ namespace NeonVoid.Combat.AI
         /// `enemy.charger` - 경고 뒤 돌진. It hits hard because it announces itself and can be
         /// dodged; a charge that hurt no more than a touch would be a worse chaser.
         /// </summary>
+        public static EnemyArchetype Guardian()
+        {
+            EnemyArchetype guardian = Chaser();
+            guardian.DocumentId = "enemy.guardian";
+            guardian.WindupTicks = 42;
+            guardian.Brain.AttackIntervalTicks = 110;
+            guardian.Brain.AttackRange = 3f;
+            guardian.Brain.PreferredRange = 2.2f;
+            guardian.MoveSpeedUnitsPerSecond = 1.65f;
+            guardian.MaxHealth = 48f;
+            guardian.AttackDamage = 9f;
+            guardian.PhysicalArmor = 20f;
+            return guardian;
+        }
+
         public static EnemyArchetype Charger() => new EnemyArchetype
         {
             DocumentId = "enemy.charger",

@@ -16,6 +16,7 @@ namespace NeonVoid.UI
         private readonly float[] _displayedStarts = new float[DamageNumberBuffer.Capacity];
         private readonly DamageType[] _displayedTypes = new DamageType[DamageNumberBuffer.Capacity];
         private readonly bool[] _displayedCrits = new bool[DamageNumberBuffer.Capacity];
+        private readonly bool[] _displayedShields = new bool[DamageNumberBuffer.Capacity];
         private VisualElement _layer, _root;
         private readonly bool[] _visible = new bool[DamageNumberBuffer.Capacity];
         private int _visibleCount;
@@ -43,7 +44,7 @@ namespace NeonVoid.UI
             if (!PresentationOptions.DamageNumbers || actor == null || actor.gameObject.scene != _scene) return;
             // Capture position before the death reaction squashes the actor. A lethal
             // hit is still real damage and its label does not require a live target.
-            _buffer.Add(actor.ActorId, actor.transform.position + Vector3.up * 0.8f,
+            _buffer.Add(actor.ActorId, actor.transform.position + Vector3.up * 1.57f,
                 outcome, Time.unscaledTime);
         }
 
@@ -116,11 +117,12 @@ namespace NeonVoid.UI
                 var current = _labels[i];
                 if (_displayedHits[i] != entry.Hits || _displayedTotals[i] != entry.Total ||
                     _displayedStarts[i] != entry.StartedAt || _displayedTypes[i] != entry.Type ||
-                    _displayedCrits[i] != entry.Critical)
+                    _displayedCrits[i] != entry.Critical || _displayedShields[i] != entry.ShieldOnly)
                 {
                     current.text = DamageNumberBuffer.Format(entry);
                     current.EnableInClassList("combat-damage-number--crit", entry.Critical);
-                    current.style.color = entry.Critical ? new Color(1f, 0.85f, 0.38f) :
+                    current.style.color = entry.ShieldOnly ? new Color(0.42f, 0.89f, 1f) :
+                        entry.Critical ? new Color(1f, 0.85f, 0.38f) :
                         entry.Type == DamageType.Magic ? new Color(0.68f, 0.85f, 1f) :
                         entry.Type == DamageType.True ? Color.white : new Color(1f, 0.73f, 0.61f);
                     _displayedHits[i] = entry.Hits;
@@ -128,6 +130,7 @@ namespace NeonVoid.UI
                     _displayedStarts[i] = entry.StartedAt;
                     _displayedTypes[i] = entry.Type;
                     _displayedCrits[i] = entry.Critical;
+                    _displayedShields[i] = entry.ShieldOnly;
                 }
 
                 // Slot-based staggering reduces overlaps without nondeterministic RNG.

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using NeonVoid.Combat.Projectiles;
 using NeonVoid.Combat.Status;
 using NeonVoid.Core;
+using NeonVoid.Missions.Generation;
 using UnityEngine;
 
 namespace NeonVoid.Combat.AI
@@ -47,6 +48,15 @@ namespace NeonVoid.Combat.AI
         private SimulationRunner _runner;
         private EnemyBrainState _state;
         private EnemyArchetype _archetype;
+        private AreaNavigation _navigation;
+        private int _windupRemaining;
+        private int _windupTarget;
+        private Vector2 _windupFacing;
+
+        public bool AttackWarning => _windupRemaining > 0;
+        public float AttackWarningProgress => AttackWarning
+            ? 1f - _windupRemaining / (float)_archetype.WindupTicks : 0f;
+        public Vector2 AttackWarningFacing => _windupFacing;
         private readonly List<CombatActor> _knownActors = new List<CombatActor>();
         private long _knownRevision = -1;
         private PerceivedActor[] _perceptionBuffer = System.Array.Empty<PerceivedActor>();
@@ -97,9 +107,17 @@ namespace NeonVoid.Combat.AI
         public void ApplyArchetype(in EnemyArchetype archetype)
         {
             _archetype = Validated(archetype);
+            _windupRemaining = 0;
 
             if (_self != null)
                 _self.Configure(_self.TeamId, _archetype.Stats());
+        }
+
+        public void UseAreaNavigation(AreaNavigation navigation)
+        {
+            _navigation = navigation;
+            // The builder configured the actor before this room woke.
+            applyArchetypeStats = false;
         }
 
         private EnemyArchetype Validated(in EnemyArchetype archetype)
@@ -156,20 +174,32 @@ namespace NeonVoid.Combat.AI
             if (_self == null || !_self.IsAlive)
                 return;
 
-            EnemyIntent intent = EnemyBrain.Decide(ref _state, BuildPerception(), _archetype.Brain);
+            EnemyPerception perception = BuildPerception();
+            EnemyIntent intent = EnemyBrain.Decide(ref _state, perception, _archetype.Brain);
             LastIntent = intent;
 
-            if (intent.MoveXZ.sqrMagnitude > 1e-6f && _archetype.MoveSpeedUnitsPerSecond > 0f)
+            if (_windupRemaining > 0)
             {
-                Vector2 step = intent.MoveXZ.normalized
-                               * (_archetype.MoveSpeedUnitsPerSecond * intent.SpeedMultiplier
-                                  * (float)SimulationClock.TickDeltaSeconds);
-                _character.Move(new Vector3(step.x, 0f, step.y));
+                if (perception.Stunned)
+                    _windupRemaining = 0;
+                else if (--_windupRemaining == 0)
+                    ExecuteAttack(_windupTarget);
+                return;
             }
 
-            if (intent.FaceXZ.sqrMagnitude > 1e-6f)
-                transform.rotation = Quaternion.LookRotation(
-                    new Vector3(intent.FaceXZ.x, 0f, intent.FaceXZ.y), Vector3.up);
+            Vector2 face = intent.FaceXZ;
+            if (face.sqrMagnitude > 1e-6f)
+                transform.rotation = Quaternion.LookRotation(new Vector3(face.x, 0f, face.y), Vector3.up);
+
+            if (intent.WantsAttack && _navigation != null && _archetype.WindupTicks > 0)
+            {
+                _windupRemaining = _archetype.WindupTicks;
+                _windupTarget = intent.TargetActorId;
+                _windupFacing = face;
+                return;
+            }
+
+            Move(intent, perception);
 
             if (intent.WantsAttack)
                 ExecuteAttack(intent.TargetActorId);
@@ -191,6 +221,34 @@ namespace NeonVoid.Combat.AI
         /// apply exactly as they would to anything else.
         /// </para>
         /// </summary>
+        private void Move(EnemyIntent intent, EnemyPerception perception)
+        {
+            Vector2 direction = intent.MoveXZ;
+            if (!_character.enabled || direction.sqrMagnitude <= 1e-6f || perception.Rooted)
+                return;
+
+            Vector3 from = transform.position;
+            if (_navigation != null && intent.ChargePhase == EnemyChargePhase.None &&
+                perception.TryGet(intent.TargetActorId, out PerceivedActor target))
+            {
+                var destination = new Vector3(target.PositionXZ.x, from.y, target.PositionXZ.y);
+                float clearance = Mathf.Max(_character.radius * 0.9f, 0.08f);
+                Vector3 probe = direction.x * Vector3.right + direction.y * Vector3.forward;
+                if (!target.HasLineOfSight ||
+                    !CombatPhysicsQuery.HasClearPath(from, from + probe * (_character.radius + 0.45f), clearance))
+                {
+                    direction = _navigation.Approach(from, destination, _character.radius);
+                }
+            }
+
+            Vector2 step = direction.normalized *
+                (_archetype.MoveSpeedUnitsPerSecond * intent.SpeedMultiplier * (float)SimulationClock.TickDeltaSeconds);
+            if (step.sqrMagnitude <= 1e-8f) return;
+            Vector3 movement = new Vector3(step.x, 0f, step.y);
+            if (_navigation == null || _navigation.IsWalkable(from + movement))
+                _character.Move(movement);
+        }
+
         private void SupportAllies()
         {
             if (_archetype.SupportStatus == StatusEffectId.None || _archetype.SupportRadiusUnits <= 0f)
@@ -208,7 +266,8 @@ namespace NeonVoid.Combat.AI
                     continue;
                 if (_self.IsHostileTo(ally))
                     continue;
-                if (!_supportedThisRound.Add(ally.ActorId))
+                if (!_supportedThisRound.Add(ally.ActorId) ||
+                    (_navigation != null && !HasLineOfSight(ally)))
                     continue;
 
                 ally.ApplyStatus(_archetype.SupportStatus, _archetype.SupportMagnitude);
@@ -233,7 +292,7 @@ namespace NeonVoid.Combat.AI
                 stunned:status.Has(StatusEffectId.Stun),rooted:status.Has(StatusEffectId.Root),
                 speedMultiplier:_self.MoveSpeedMultiplier,candidateCount:written);
             // Target selection does not depend on LOS. Only the selected living target needs a ray.
-            if(_archetype.Brain.RequiresLineOfSight && !perception.Stunned)
+            if((_archetype.Brain.RequiresLineOfSight || _navigation != null) && !perception.Stunned)
             {
                 int id=EnemyBrain.ResolveTarget(_state,perception,_archetype.Brain);
                 for(int i=0;i<written;i++)
@@ -248,40 +307,8 @@ namespace NeonVoid.Combat.AI
             return perception;
         }
 
-        /// <summary>
-        /// Whether nothing solid stands between this enemy and the target.
-        /// <para>
-        /// The ray starts past this enemy's own radius: a ray beginning inside a collider is
-        /// not reliably reported, so an enemy would decide it could not see anything, itself
-        /// included, and stand there closing in forever.
-        /// </para>
-        /// </summary>
-        private bool HasLineOfSight(CombatActor target)
-        {
-            Vector3 origin = transform.position;
-            Vector3 toTarget = target.transform.position - origin;
-            float distance = toTarget.magnitude;
-            if (distance <= 1e-3f)
-                return true;
-
-            Vector3 direction = toTarget / distance;
-            float skip = (_character != null ? _character.radius : 0f) + 0.05f;
-            if (distance <= skip)
-                return true;
-
-            if (!Physics.Raycast(
-                    origin + direction * skip, direction, out RaycastHit hit,
-                    distance - skip, ~0, QueryTriggerInteraction.Ignore))
-                return true;     // nothing in between at all
-
-            // The first thing the ray meets has to be the target. Another enemy in the way
-            // counts as blocking, which is deliberately STRICTER than the projectile itself -
-            // a shot passes through friendly actors. An archetype that fired anyway would be
-            // shooting past its own, and the brain's answer to a blocked line is to reposition,
-            // which is the behaviour worth having.
-            var blocker = hit.collider.GetComponentInParent<CombatActor>();
-            return blocker != null && blocker.ActorId == target.ActorId;
-        }
+        private bool HasLineOfSight(CombatActor target) =>
+            CombatPhysicsQuery.HasClearPath(transform.position, target.transform.position);
 
         /// <summary>
         /// Turns the intent into a hit. The brain decided to attack; it did not decide how much
@@ -295,6 +322,18 @@ namespace NeonVoid.Combat.AI
                 if (target == null || target.ActorId != targetActorId || !target.IsAlive ||
                     !target.isActiveAndEnabled || !_self.IsHostileTo(target))
                     continue;
+
+                if (_navigation != null)
+                {
+                    Vector3 delta = target.transform.position - transform.position;
+                    var planar = new Vector2(delta.x, delta.z);
+                    if (planar.sqrMagnitude > _archetype.Brain.AttackRange * _archetype.Brain.AttackRange ||
+                        !HasLineOfSight(target))
+                        return;
+                    if (_archetype.WindupTicks > 0 && _archetype.AttackMode == EnemyAttackMode.Contact &&
+                        planar.sqrMagnitude > 0.01f && Vector2.Dot(planar.normalized, _windupFacing) < 0.5f)
+                        return;
+                }
 
                 var request = new DamageRequest
                 {
@@ -332,7 +371,9 @@ namespace NeonVoid.Combat.AI
         /// </summary>
         private void Fire(CombatActor target, in DamageRequest request)
         {
-            Vector3 direction = target.transform.position - transform.position;
+            Vector3 direction = _navigation != null && _archetype.WindupTicks > 0
+                ? new Vector3(_windupFacing.x, 0f, _windupFacing.y)
+                : target.transform.position - transform.position;
             direction.y = 0f;
             if (direction.sqrMagnitude < 1e-4f)
                 return;
@@ -340,7 +381,7 @@ namespace NeonVoid.Combat.AI
             direction.Normalize();
 
             var shot=ProjectilePool.Rent(_runner,$"NV Shot ({_archetype.DocumentId})",
-                transform.position+direction*0.8f,0.3f,projectileMaterial);
+                transform.position,0.3f,projectileMaterial);
             shot.Launch(
                 _self, request, direction,
                 _archetype.ProjectileSpeedUnitsPerSecond,

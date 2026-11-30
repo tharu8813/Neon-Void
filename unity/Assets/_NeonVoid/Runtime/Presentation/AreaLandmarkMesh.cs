@@ -105,6 +105,149 @@ namespace NeonVoid.Presentation
             return mesh;
         }
 
+        /// <summary>Low inlays and equipment inside rooms, entirely outside the physics mesh.</summary>
+        public static Mesh BuildRoomDetails(AreaLayout layout)
+        {
+            var geometry = new Geometry { Scale = Vector3.one };
+            AreaTerrainTheme theme = AreaTerrainTheme.For(layout.Spec.Hardware);
+            Color trim = Color.Lerp(theme.Accent, theme.Secondary, 0.25f);
+            float unit = layout.CellSizeUnits;
+
+            foreach (AreaRoom room in layout.Rooms)
+            {
+                float x = room.Width * unit * 0.5f - 0.45f;
+                float z = room.Height * unit * 0.5f - 0.45f;
+                geometry.Origin = new Vector3((room.MinX + room.Width * 0.5f) * unit, 0f,
+                    (room.MinY + room.Height * 0.5f) * unit);
+
+                // Bracket corners frame the rooms without painting an artificial boundary
+                // across their doorways.
+                for (int sideX = -1; sideX <= 1; sideX += 2)
+                    for (int sideZ = -1; sideZ <= 1; sideZ += 2)
+                    {
+                        geometry.Box(sideX * (x - 0.55f), 0.025f, sideZ * z, 1.20f, 0.03f, 0.12f, trim);
+                        geometry.Box(sideX * x, 0.025f, sideZ * (z - 0.55f), 0.12f, 0.03f, 1.20f, trim);
+                    }
+
+                Color plate = Color.Lerp(theme.Floor, theme.Secondary, 0.28f);
+                switch (theme.Motif)
+                {
+                    case AreaTerrainMotif.HeatSink:
+                        for (int strip = -2; strip <= 2; strip++)
+                            geometry.Box(strip * 0.46f, 0.016f, 0f, 0.24f, 0.025f, z * 1.35f,
+                                strip == 0 ? trim : plate);
+                        break;
+                    case AreaTerrainMotif.Raster:
+                        for (int row = -1; row <= 1; row++)
+                            for (int column = -2; column <= 2; column++)
+                                geometry.Box(column * x * 0.29f, 0.016f, row * z * 0.48f,
+                                    x * 0.22f, 0.022f, 0.35f, (row + column) % 2 == 0 ? trim : plate);
+                        break;
+                    case AreaTerrainMotif.MemoryPages:
+                        for (int bank = -1; bank <= 1; bank++)
+                        {
+                            float xpos = bank * x * 0.44f;
+                            geometry.Box(xpos, 0.018f, 0f, x * 0.32f, 0.025f, z * 1.25f, plate);
+                            for (int contact = -2; contact <= 2; contact++)
+                                geometry.Box(xpos, 0.033f, contact * z * 0.23f,
+                                    x * 0.25f, 0.015f, 0.10f, trim);
+                        }
+                        break;
+                    case AreaTerrainMotif.Rails:
+                        bool alongX = room.Width > room.Height;
+                        for (int side = -1; side <= 1; side += 2)
+                            geometry.Box(alongX ? 0f : side * 0.84f, 0.020f,
+                                alongX ? side * 0.84f : 0f, alongX ? x * 1.65f : 0.12f,
+                                0.024f, alongX ? 0.12f : z * 1.65f, trim);
+                        break;
+                    case AreaTerrainMotif.Platters:
+                        geometry.Disc(2.03f, 0.008f, 0.030f, plate);
+                        geometry.Disc(1.75f, 0.030f, 0.042f, trim);
+                        geometry.Disc(1.57f, 0.042f, 0.048f, plate);
+                        geometry.Disc(0.48f, 0.048f, 0.063f, trim);
+                        break;
+                }
+            }
+
+            DrawStation(layout.Start, trim, 1.2f);
+            foreach (AreaCell cell in layout.Objectives)
+                DrawStation(cell, new Color(0.90f, 0.63f, 0.25f), 1.05f);
+            DrawStation(layout.Boss, new Color(0.76f, 0.26f, 0.36f), 1.5f);
+            DrawStation(layout.Purification, new Color(0.31f, 0.76f, 0.82f), 0.85f);
+            DrawStation(layout.Extraction, new Color(0.38f, 0.83f, 0.58f), 0.85f);
+
+            var mesh = new Mesh { name = "Hardware room and station inlays (runtime)" };
+            mesh.SetVertices(geometry.Vertices);
+            mesh.SetColors(geometry.Colors);
+            mesh.SetTriangles(geometry.Indices, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+
+            void DrawStation(AreaCell cell, Color color, float radius)
+            {
+                geometry.Origin = layout.WorldPositionOf(cell);
+                geometry.Disc(radius, 0.061f, 0.080f, color);
+                geometry.Disc(radius * 0.83f, 0.080f, 0.097f, theme.Floor);
+            }
+        }
+
+        public static Mesh BuildDeck(bool motherboard, float radius, float halfSpan)
+        {
+            var geometry = new Geometry { Scale = Vector3.one };
+            Color baseColor = motherboard ? new Color(0.085f, 0.19f, 0.19f) : new Color(0.09f, 0.15f, 0.23f);
+            Color trim = motherboard ? new Color(0.12f, 0.44f, 0.38f) : new Color(0.21f, 0.45f, 0.57f);
+            float edge = halfSpan - 0.45f;
+            for (int sign = -1; sign <= 1; sign += 2)
+            {
+                geometry.Box(0f, 0.08f, sign * edge, edge * 2f, 0.15f, 0.36f, baseColor);
+                geometry.Box(sign * edge, 0.08f, 0f, 0.36f, 0.15f, edge * 2f, baseColor);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    geometry.Box(sign * (edge - 0.8f), 0.23f, side * (edge - 0.8f),
+                        1.36f, 0.46f, 1.36f, baseColor);
+                    geometry.Box(sign * (edge - 0.8f), 0.49f, side * (edge - 0.8f),
+                        0.92f, 0.08f, 0.92f, trim);
+                }
+            }
+
+            geometry.Disc(radius * 0.31f, 0.006f, 0.029f, trim);
+            geometry.Disc(radius * 0.28f, 0.030f, 0.046f, baseColor);
+            if (motherboard)
+            {
+                geometry.Box(0f, 0.053f, 0f, 2.42f, 0.10f, 2.42f, trim);
+                geometry.Box(0f, 0.14f, 0f, 2.12f, 0.10f, 2.12f, baseColor);
+            }
+
+            int count = motherboard ? HardwareIds.All.Length : HubTerminals.All.Length;
+            for (int i = 0; i < count; i++)
+            {
+                float angle = i * Mathf.PI * 2f / count;
+                Vector3 forward = new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle));
+                Vector3 right = new Vector3(forward.z, 0f, -forward.x);
+                Color signal = motherboard
+                    ? Color.Lerp(AreaTerrainTheme.For(HardwareIds.All[i]).Accent, trim, 0.25f) : trim;
+                geometry.Origin = forward * radius;
+                geometry.Disc(motherboard ? 1.8f : 1.42f, 0.009f, 0.033f, signal);
+                geometry.Disc(motherboard ? 1.55f : 1.2f, 0.034f, 0.051f, baseColor);
+                geometry.Origin = Vector3.zero;
+
+                float start = radius * 0.34f;
+                float end = radius - (motherboard ? 1.85f : 1.50f);
+                for (int rail = -1; rail <= 1; rail += 2)
+                {
+                    Vector3 offset = right * (rail * 0.38f) + Vector3.up * 0.025f;
+                    geometry.Trace(offset + forward * start, offset + forward * end, signal);
+                }
+            }
+
+            var mesh = new Mesh { name = motherboard ? "Motherboard traces (runtime)" : "Hub deck inlays (runtime)" };
+            mesh.SetVertices(geometry.Vertices);
+            mesh.SetColors(geometry.Colors);
+            mesh.SetTriangles(geometry.Indices, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         private sealed class Geometry
         {
             public readonly List<Vector3> Vertices = new List<Vector3>();
@@ -150,6 +293,12 @@ namespace NeonVoid.Presentation
                 Quad(p1,p2,p6,p5,Shade(color,0.82f));
                 Quad(p2,p3,p7,p6,Shade(color,0.68f));
                 Quad(p3,p0,p4,p7,Shade(color,0.82f));
+            }
+
+            public void Trace(Vector3 start, Vector3 end, Color color)
+            {
+                Vector3 cross = Vector3.Cross(Vector3.up, (end - start).normalized) * 0.055f;
+                Quad(start - cross, end - cross, end + cross, start + cross, color);
             }
 
             public void Disc(float radius, float bottom, float top, Color color)

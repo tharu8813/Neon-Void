@@ -81,8 +81,14 @@ namespace NeonVoid.UI
             // While the screen waits for a key, Escape means cancel. Letting the 메뉴 action
             // also fire would close the whole screen on a keypress the player meant as "not
             // that one".
-            if (_menu != null && !hud.Capture.IsListening && _menu.WasPressedThisFrame())
-                hud.ToggleSettings();
+            if (!hud.Capture.IsListening)
+            {
+                bool menuPressed = _menu != null && _menu.WasPressedThisFrame();
+                bool escapePressed = Keyboard.current?.escapeKey.wasPressedThisFrame == true;
+                bool terminalClosed = !hud.SettingsOpen && (menuPressed || escapePressed) && hud.TryCloseTerminal();
+                if (menuPressed && !terminalClosed)
+                    hud.ToggleSettings();
+            }
 
             if (hud.Capture.IsListening && _listening == null)
                 _listening = InputSystem.onAnyButtonPress.Call(OnPressed);

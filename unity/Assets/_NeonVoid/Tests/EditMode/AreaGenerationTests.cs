@@ -4,6 +4,7 @@ using NeonVoid.Combat.AI;
 using NeonVoid.Missions;
 using NeonVoid.Missions.Generation;
 using NUnit.Framework;
+using UnityEngine;
 
 namespace NeonVoid.Tests
 {
@@ -214,7 +215,7 @@ namespace NeonVoid.Tests
         [Test]
         public void EverySweptSeedPlacesTheEnemyBudgetItWasGiven()
         {
-            // GDD v1 section 5.4 budgets 48 일반 and 3 정예 per area. A map quietly short of them
+            // GDD v1 section 5.4 pacing budgets 24 일반 and 3 정예 per area. A map quietly short of them
             // is an area whose XP table cannot be reached, and nothing else would say so.
             for (uint seed = 1; seed <= SweptSeeds; ++seed)
             {
@@ -233,10 +234,10 @@ namespace NeonVoid.Tests
         {
             AreaSpec spec = Spec(1u);
 
-            Assert.AreEqual(48, AreaGenerator.NormalEnemiesFor(spec));
+            Assert.AreEqual(24, AreaGenerator.NormalEnemiesFor(spec));
             Assert.AreEqual(3, AreaGenerator.ElitesFor(spec));
             Assert.Less(
-                AreaGenerator.NormalEnemiesFor(spec.AtSize(AreaSpec.DraftMinSizeModifierPercent)), 48,
+                AreaGenerator.NormalEnemiesFor(spec.AtSize(AreaSpec.DraftMinSizeModifierPercent)), 24,
                 "a 60% area holds as many enemies as a full one");
         }
 
@@ -437,7 +438,7 @@ namespace NeonVoid.Tests
                 Spec(1, 2).GenerationKey,
                 Spec(1, 3, 120).GenerationKey,
                 new AreaSpec(HardwareId.Gpu, 1, 3).GenerationKey,
-                new AreaSpec(HardwareId.Cpu, 1, 3, 100, generatorVersion: 2).GenerationKey,
+                new AreaSpec(HardwareId.Cpu, 1, 3, 100, generatorVersion: AreaSpec.CurrentGeneratorVersion + 1).GenerationKey,
             };
 
             Assert.AreEqual(6, keys.Count, "two different specs share a generation key");
@@ -521,6 +522,25 @@ namespace NeonVoid.Tests
         }
 
         // --- the grid ----------------------------------------------------------------------
+
+        [Test]
+        public void EnemyNavigationFollowsTheOpenRouteAroundABlockedCell()
+        {
+            var grid = new AreaGrid(6, 6);
+            var start = new AreaCell(1, 1);
+            var goal = new AreaCell(3, 1);
+            grid.CarveCorridor(start, new AreaCell(1, 3), horizontalFirst: false);
+            grid.CarveCorridor(new AreaCell(1, 3), goal, horizontalFirst: true);
+            var layout = new AreaLayout(Spec(1), 1u, 1, 2f, grid, new List<AreaRoom>(), start,
+                new List<AreaCell>(), goal, goal, goal);
+            var origin = new Vector3(91f, 4f, 50f);
+            var navigation = new AreaNavigation(layout, origin);
+            Vector3 from = origin + layout.WorldPositionOf(start);
+            Vector3 to = origin + layout.WorldPositionOf(goal);
+
+            Assert.AreEqual(Vector2.up, navigation.Approach(from, to, 0.5f).normalized);
+            Assert.IsFalse(navigation.IsWalkable(origin + layout.WorldPositionOf(new AreaCell(2, 1))));
+        }
 
         [Test]
         public void TheWalkIsNeverDiagonal()

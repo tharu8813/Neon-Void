@@ -43,6 +43,18 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void FullyAbsorbedHitsShowShieldDamageSeparatelyFromHealthLoss()
+        {
+            var buffer = new DamageNumberBuffer();
+            var shieldHit = new DamageOutcome(new DamageResolution(8f, 1f, 8f, false, DamageType.Physical),
+                0f, false, false, default, shieldAbsorbed: 8f);
+            Assert.IsTrue(buffer.Add(1, Vector3.zero, shieldHit, 0f));
+            Assert.IsTrue(buffer.Add(1, Vector3.zero, Hit(3f), 0.1f));
+            Assert.AreEqual("8 보호막", DamageNumberBuffer.Format(buffer.At(0)));
+            Assert.AreEqual("3 AD", DamageNumberBuffer.Format(buffer.At(1)));
+        }
+
+        [Test]
         public void MergeWindowIsFixedAndSlotsExpire()
         {
             var b = new DamageNumberBuffer();

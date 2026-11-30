@@ -144,10 +144,10 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(MissionFlowPhase.Extracted, flow.Phase);
             Assert.AreEqual(MissionPhase.Completed, flow.Run.Phase);
 
-            // GDD v1 section 5.6: 정화 1개 = 165 백신 XP at the standard three objectives.
+            // GDD v1 section 5.6: 정화 1개 = 195 백신 XP at the standard three objectives.
             var reopened = new SaveStore(new DiskSaveFileSystem(), SaveSlotLayout.Under(_root));
             reopened.Open();
-            Assert.AreEqual(165L, reopened.Snapshot.vaccine.permanentXp, "the extraction is not on disk");
+            Assert.AreEqual(195L, reopened.Snapshot.vaccine.permanentXp, "the extraction is not on disk");
             Assert.AreEqual(store.Snapshot.vaccine.permanentXp, reopened.Snapshot.vaccine.permanentXp);
         }
 

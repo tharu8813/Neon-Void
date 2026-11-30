@@ -74,8 +74,8 @@ namespace NeonVoid.Tests
             ClearArea(HardwareId.Cpu);
             Assert.IsTrue(_flow.TryExtract(NoLearns), _flow.LastRefusal);
 
-            // GDD v1 section 5.6: 정화 1개 = 165 백신 XP at the standard three objectives.
-            Assert.AreEqual(165L, Vaccine.permanentXp);
+            // GDD v1 section 5.6: 정화 1개 = 195 백신 XP at the standard three objectives.
+            Assert.AreEqual(195L, Vaccine.permanentXp);
             Assert.AreEqual(MissionPhase.Completed, _run.Phase);
             Assert.AreEqual(
                 1, _store.Snapshot.CountReceipts(CleanseHardwareCommand.ReceiptPrefixFor(run)),
@@ -95,15 +95,15 @@ namespace NeonVoid.Tests
             _flow.TryExtract(NoLearns);
             _flow.TryReturnToHub();
 
-            Assert.AreEqual(165L, Vaccine.permanentXp, "after one mission");
-            Assert.AreEqual(1, Vaccine.permanentLevel, "165 XP is short of the 180 the first level costs");
+            Assert.AreEqual(195L, Vaccine.permanentXp, "after one mission");
+            Assert.AreEqual(2, Vaccine.permanentLevel, "the first extraction paid for level 2");
 
             BeginMission("session-2");
             ClearArea(HardwareId.Cpu);
             Assert.IsTrue(_flow.TryExtract(NoLearns), _flow.LastRefusal);
 
-            Assert.AreEqual(330L, Vaccine.permanentXp, "the second mission did not add to the first");
-            Assert.AreEqual(2, Vaccine.permanentLevel, "330 XP has paid for the first level");
+            Assert.AreEqual(390L, Vaccine.permanentXp, "the second mission did not add to the first");
+            Assert.AreEqual(2, Vaccine.permanentLevel, "390 XP has paid for the first level");
             Assert.AreEqual(
                 ProgressionCurves.DraftPointsPerVaccineLevel, Vaccine.unusedStatPoints,
                 "백신 레벨 1당 영구 포인트 1");
@@ -136,8 +136,8 @@ namespace NeonVoid.Tests
 
             Assert.IsTrue(_flow.TryExtract(NoLearns), _flow.LastRefusal);
 
-            // GDD v1 section 5.6: 정화 2개 = 330.
-            Assert.AreEqual(330L, Vaccine.permanentXp);
+            // Two areas earn 330 XP plus the first purification bonus.
+            Assert.AreEqual(360L, Vaccine.permanentXp);
             Assert.AreEqual(2, Vaccine.permanentLevel);
         }
 
@@ -155,7 +155,7 @@ namespace NeonVoid.Tests
 
             Assert.IsTrue(_flow.TryExtract(NoLearns), _flow.LastRefusal);
 
-            Assert.AreEqual(1045L, Vaccine.permanentXp);
+            Assert.AreEqual(1075L, Vaccine.permanentXp);
             Assert.AreEqual(4, Vaccine.permanentLevel);
             Assert.AreEqual(3, Vaccine.unusedStatPoints);
         }
@@ -214,7 +214,7 @@ namespace NeonVoid.Tests
 
             _files.WriteDenied.Clear();
             Assert.IsTrue(_flow.TryExtract(NoLearns), _flow.LastRefusal);
-            Assert.AreEqual(165L, Vaccine.permanentXp);
+            Assert.AreEqual(195L, Vaccine.permanentXp);
         }
 
         [Test]
@@ -280,8 +280,8 @@ namespace NeonVoid.Tests
 
             Assert.IsTrue(_flow.TryExtract(NoLearns), _flow.LastRefusal);
 
-            Assert.AreEqual(2, Vaccine.unusedStatPoints, "the caches were not banked");
-            Assert.AreEqual(165L, Vaccine.permanentXp, "caches are points, not XP");
+            Assert.AreEqual(3, Vaccine.unusedStatPoints, "two caches and one level-up point should be banked");
+            Assert.AreEqual(195L, Vaccine.permanentXp, "caches are points, not XP");
         }
     }
 }

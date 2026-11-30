@@ -38,6 +38,18 @@ namespace NeonVoid.Progression
 
         /// <summary>The run's death state. Read by UI; never written by it.</summary>
         public RunDeathLedger Ledger { get; } = new RunDeathLedger();
+        public bool VaccineSurvivedCommit { get; private set; }
+        public bool ResultDismissed { get; private set; }
+
+        public bool DismissSettledResult()
+        {
+            if (!Ledger.MayReleaseResults || !VaccineSurvivedCommit ||
+                playerActor == null || !playerActor.IsAlive)
+                return false;
+
+            ResultDismissed = true;
+            return true;
+        }
 
         /// <summary>
         /// Raised when a death was accepted into the ledger. Presentation only: a listener must
@@ -197,6 +209,7 @@ namespace NeonVoid.Progression
             {
                 if (ack.Succeeded)
                 {
+                    VaccineSurvivedCommit = ack.VaccineSurvived;
                     Debug.Log($"Death {ack.Id} committed. Results may now be shown.", this);
                     PutTheVaccineBackOnItsFeet(ack);
                 }
@@ -238,6 +251,8 @@ namespace NeonVoid.Progression
             }
 
             _deathsObserved = 0;
+            VaccineSurvivedCommit = false;
+            ResultDismissed = false;
 
             if (verdict == RunResetVerdict.Reset)
                 Debug.Log($"Death ledger cleared: {settled} was committed. The next mission may begin.", this);

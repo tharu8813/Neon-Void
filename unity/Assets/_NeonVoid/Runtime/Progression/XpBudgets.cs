@@ -34,11 +34,11 @@ namespace NeonVoid.Progression
         // XpForArea is the budget those causes are supposed to sum to, not something handed over
         // on arrival. DraftBudgetAddsUp holds the arithmetic.
 
-        /// <summary>[초안 v0.1] 일반 적 처치 8 XP.</summary>
-        public const long DraftXpPerNormalKill = 8L;
+        /// <summary>[초안 v0.1] 일반 적 처치 16 XP.</summary>
+        public const long DraftXpPerNormalKill = 16L;
 
-        /// <summary>[초안 v0.1] 예상 횟수 48 - the normal enemies one area is budgeted for.</summary>
-        public const int DraftNormalKillsPerArea = 48;
+        /// <summary>[초안 v0.1] 예상 횟수 24 - the normal enemies one area is budgeted for.</summary>
+        public const int DraftNormalKillsPerArea = 24;
 
         /// <summary>[초안 v0.1] 정예 적 처치 32 XP.</summary>
         public const long DraftXpPerEliteKill = 32L;
@@ -148,6 +148,9 @@ namespace NeonVoid.Progression
         /// <summary>[초안 v0.1] 하드웨어 정화 120XP.</summary>
         public const long DraftXpPerPurification = 120L;
 
+        /// <summary>One bonus per mission so a first extraction after two objectives reaches level 2.</summary>
+        public const long DraftFirstPurificationBonusXp = 30L;
+
         /// <summary>[초안 v0.1] 5개 전부 정화 뒤 성공 철수 시 220XP 추가.</summary>
         public const long DraftFullClearBonusXp = 220L;
 
@@ -172,6 +175,8 @@ namespace NeonVoid.Progression
             }
 
             long xp = (DraftXpPerPurification * purifiedAreas) + (DraftXpPerObjective * objectivesCompleted);
+            if (purifiedAreas > 0)
+                xp += DraftFirstPurificationBonusXp;
 
             // The bonus is for 5개 전부 정화, so it is paid on the count reaching the number of
             // hardware areas there are - not on a hardcoded 5 that would quietly stop being the

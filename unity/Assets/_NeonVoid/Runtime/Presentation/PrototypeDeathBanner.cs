@@ -1,4 +1,7 @@
 using NeonVoid.Progression;
+using NeonVoid.Progression.Save;
+using NeonVoid.UI;
+using UnityEngine.SceneManagement;
 using UnityEngine;
 
 namespace NeonVoid.Presentation
@@ -43,14 +46,14 @@ namespace NeonVoid.Presentation
 
         private void OnGUI()
         {
-            if (deathDirector == null || !deathDirector.Ledger.HasRegisteredDeath)
+            if (deathDirector == null || !deathDirector.Ledger.HasRegisteredDeath || deathDirector.ResultDismissed)
                 return;
 
             EnsureStyles();
 
             RunDeathLedger ledger = deathDirector.Ledger;
             const float width = 560f;
-            const float height = 150f;
+            const float height = 200f;
             var box = new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f, width, height);
 
             GUI.Box(box, GUIContent.none);
@@ -67,7 +70,20 @@ namespace NeonVoid.Presentation
             if (!string.IsNullOrEmpty(ledger.LastFailureReason))
                 GUILayout.Label($"커밋 실패: {ledger.LastFailureReason}", _lineStyle);
 
-            GUILayout.Label("이 배너는 사망이 관측됐다는 증거일 뿐, docs/05의 사망/파기 화면이 아닙니다.", _lineStyle);
+            if (ledger.MayReleaseResults && deathDirector.VaccineSurvivedCommit)
+            {
+                if (GUILayout.Button("계속")) deathDirector.DismissSettledResult();
+            }
+            else if (ledger.Phase == RunDeathPhase.CommitFailed)
+            {
+                if (GUILayout.Button("저장 재시도")) deathDirector.RetryCommit();
+            }
+            else if ((!deathDirector.HasCommitService || ledger.MayReleaseResults) &&
+                TitleScenes.CanLoad(TitleScenes.Title) && GUILayout.Button("타이틀로 돌아가기"))
+            {
+                SaveSlotSelection.Clear();
+                SceneManager.LoadScene(TitleScenes.Title);
+            }
             GUILayout.EndArea();
         }
 

@@ -375,6 +375,12 @@ namespace NeonVoid.Tests.PlayModeTests
                 VaccineSaveState.DesignDeathsBeforeFinalDestruction - 1, death.DeathsLeft);
             Assert.IsFalse(death.LastChance, "the first of four deaths read as the last chance");
             Assert.IsNotEmpty(death.Unsettled, "D-012 and D-006/D-007 went unmentioned");
+
+            hud.ContinueAfterDeath();
+            yield return _arena.Tick(2);
+            Assert.IsFalse(hud.GatherDeath().Shown, "the settled report was drawn again after dismissal");
+            Assert.AreEqual(RunDeathPhase.Committed, _arena.DeathDirector.Ledger.Phase);
+            Assert.AreEqual(VaccineSaveState.DesignStartingCopies - 1, store.Snapshot.vaccine.copiesRemaining);
         }
     }
 }

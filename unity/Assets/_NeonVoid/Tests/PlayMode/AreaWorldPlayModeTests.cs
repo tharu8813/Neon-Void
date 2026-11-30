@@ -153,7 +153,7 @@ namespace NeonVoid.Tests.PlayModeTests
         [UnityTest]
         public IEnumerator AnEliteKillIsPaidAndCountedAsAnElite()
         {
-            // GDD v1 section 5.4 pays 정예 처치 32 XP against 일반 처치 8, and MissionFlow keeps
+            // GDD v1 section 5.4 pays 정예 처치 32 XP against 일반 처치 16, and MissionFlow keeps
             // the two counts apart. Only ever covered by pure tests until now - and the room
             // the area actually builds holds both kinds, so the difference is reachable by
             // whoever walks into it.
@@ -166,7 +166,7 @@ namespace NeonVoid.Tests.PlayModeTests
             bool found = false;
             for (int i = 0; i < area.Layout.Enemies.Count && !found; ++i)
             {
-                if (!area.Layout.Enemies[i].IsElite)
+                if (area.Layout.Enemies[i].IsElite)
                 {
                     target = area.Layout.Enemies[i];
                     found = true;
@@ -180,7 +180,7 @@ namespace NeonVoid.Tests.PlayModeTests
             AreaRoomGate gate = null;
             for (int i = 0; i < area.RoomGates.Length; ++i)
             {
-                if (area.RoomGates[i].IsOpen)
+                if (area.RoomGates[i].Contains(_arena.PlayerObject.transform.position) && area.RoomGates[i].IsOpen)
                     gate = area.RoomGates[i];
             }
 
@@ -430,11 +430,11 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(MissionFlowPhase.Extracted, Flow.Phase);
             Assert.AreEqual(MissionPhase.Completed, Flow.Run.Phase);
 
-            // GDD v1 section 5.6: 정화 1개 at three objectives is 165 백신 XP, read back by a
+            // GDD v1 section 5.6: 정화 1개 at three objectives is 195 백신 XP, read back by a
             // second store because that is what makes it permanent.
             var reopened = new SaveStore(new DiskSaveFileSystem(), SaveSlotLayout.Under(_root));
             reopened.Open();
-            Assert.AreEqual(165L, reopened.Snapshot.vaccine.permanentXp);
+            Assert.AreEqual(195L, reopened.Snapshot.vaccine.permanentXp);
             Assert.Greater(Flow.Run.MissionXp, 0L, "no 의뢰 XP was awarded for the area");
         }
 
@@ -869,11 +869,8 @@ namespace NeonVoid.Tests.PlayModeTests
         // --- 적 배치 -----------------------------------------------------------------------
 
         [UnityTest]
-        public IEnumerator TheRoomsEnemiesWaitUntilThePlayerWalksIn()
+        public IEnumerator RoomEnemiesArePresentBeforeTheirAiWakes()
         {
-            // A nominal area is budgeted for fifty-one enemies. Spawning them awake means
-            // fifty-one AI agents walking at the player from the moment the area loads, which is
-            // not the 5.5분 of 일반 전투 docs/01 section 7 budgets - it is one mob.
             ConnectSave();
             _arena = PrototypeArena.Build();
             AreaBuildResult area = BuildArea();
@@ -884,10 +881,11 @@ namespace NeonVoid.Tests.PlayModeTests
 
             for (int i = 0; i < area.RoomGates.Length; ++i)
             {
-                Assert.IsFalse(area.RoomGates[i].IsOpen, $"{area.RoomGates[i].name} was open on arrival");
-                Assert.IsFalse(
-                    area.RoomGates[i].Contains(_arena.PlayerObject.transform.position),
-                    "a gated room contains the entrance");
+                AreaRoomGate gate = area.RoomGates[i];
+                Assert.IsFalse(gate.Contains(_arena.PlayerObject.transform.position));
+                Assert.IsTrue(gate.OccupantAt(0).Actor.gameObject.activeInHierarchy);
+                if (!gate.CanWakeFrom(_arena.PlayerObject.transform.position, 14f))
+                    Assert.IsFalse(gate.IsOpen, "an unseen room woke from the entrance");
             }
 
             // Walk into one of them.
@@ -895,20 +893,17 @@ namespace NeonVoid.Tests.PlayModeTests
             StandOn(first.Cell);
             yield return _arena.Tick(1);
 
-            int open = 0;
-            for (int i = 0; i < area.RoomGates.Length; ++i)
-            {
-                if (area.RoomGates[i].IsOpen)
-                    ++open;
-            }
-
-            Assert.AreEqual(1, open, "walking into one room woke more than one");
+            AreaRoomGate entered = System.Array.Find(area.RoomGates,
+                gate => gate.Contains(_arena.PlayerObject.transform.position));
+            Assert.IsNotNull(entered);
+            Assert.IsTrue(entered.IsOpen);
+            Assert.IsTrue(entered.OccupantAt(0).Agent.enabled);
         }
 
         [UnityTest]
         public IEnumerator AKillInAnOpenedRoomPaysItsMissionXp()
         {
-            // GDD v1 section 5.4's 일반 적 처치 8 XP, through the gate, the runtime and the flow.
+            // GDD v1 section 5.4's 일반 적 처치 16 XP, through the gate, the runtime and the flow.
             ConnectSave();
             _arena = PrototypeArena.Build();
             AreaBuildResult area = BuildArea();
@@ -939,7 +934,7 @@ namespace NeonVoid.Tests.PlayModeTests
             AreaRoomGate gate = null;
             for (int i = 0; i < area.RoomGates.Length; ++i)
             {
-                if (area.RoomGates[i].IsOpen)
+                if (area.RoomGates[i].Contains(_arena.PlayerObject.transform.position) && area.RoomGates[i].IsOpen)
                     gate = area.RoomGates[i];
             }
 
@@ -955,7 +950,7 @@ namespace NeonVoid.Tests.PlayModeTests
             // subscription is what reports it.
             // An ORDINARY one, chosen in the room's own order.
             //
-            // This test is about 일반 적 처치 8 XP, and MissionFlow counts a 정예 kill under
+            // This test is about 일반 적 처치 16 XP, and MissionFlow counts a 정예 kill under
             // ElitesKilledInMission instead - so killing a 정예 here leaves EnemiesKilledInMission
             // at zero with nothing refused and nothing logged, which reads exactly like the kill
             // having been dropped. The room this seed opens holds 16 enemies and two of them are

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NeonVoid.Combat;
+using NeonVoid.Combat.AI;
 using UnityEngine;
 
 namespace NeonVoid.Missions
@@ -9,37 +10,21 @@ namespace NeonVoid.Missions
     public readonly struct AreaRoomOccupant
     {
         public readonly CombatActor Actor;
+        public readonly EnemyAgent Agent;
 
         public readonly bool IsElite;
 
         public AreaRoomOccupant(CombatActor actor, bool isElite)
         {
             Actor = actor;
+            Agent = actor != null ? actor.GetComponent<EnemyAgent>() : null;
             IsElite = isElite;
         }
     }
 
     /// <summary>
-    /// Holds a room's enemies out of the simulation until the player walks in, and reports their
-    /// deaths.
-    /// <para>
-    /// <b>Why a room has a gate.</b> A nominal area is budgeted for 48 enemies plus 3 정예 (GDD
-    /// v1 section 5.4). Spawning all of them awake means fifty-one AI agents pathing at once, and
-    /// - worse than the frame cost - every one of them walking at the player from the moment the
-    /// area loads. docs/01 section 7's budget gives an area 5.5분 of 일반 전투 spread across
-    /// 2~3목표; one converging mob is not that, and no amount of tuning the enemies would make it
-    /// that.
-    /// </para>
-    /// <para>
-    /// Held by deactivating, like <see cref="AreaBossGate"/>: an enemy the player can shoot
-    /// through a wall from two rooms away is a worse problem than one that is merely idle, and
-    /// an inactive object cannot be targeted, cannot tick, and costs nothing.
-    /// </para>
-    /// <para>
-    /// <b>It never closes again.</b> A room the player has entered stays awake, because closing
-    /// it would park a half-dead fight mid-air and reopen it healed - and the enemies the player
-    /// already shot would come back as a surprise. Leaving and returning is cheap by comparison.
-    /// </para>
+    /// Keeps the room's enemies visible and hittable from the start. AI wakes when the player
+    /// approaches in sight, enters, or lands a hit. Woken rooms keep their combat state.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class AreaRoomGate : MonoBehaviour
@@ -54,7 +39,7 @@ namespace NeonVoid.Missions
         /// <summary>Raised once per enemy, when it dies. The area runtime pays for it.</summary>
         public event Action<AreaRoomGate, bool> EnemyKilled;
 
-        /// <summary>Whether the player has been in and the room is awake.</summary>
+        /// <summary>Whether the room's AI has woken.</summary>
         public bool IsOpen { get; private set; }
 
         /// <summary>Enemies the room was built with.</summary>
@@ -114,10 +99,11 @@ namespace NeonVoid.Missions
 
         private void Awake()
         {
-            // Subscribed in Awake, not OnEnable: Close() below deactivates what this holds, and
-            // an occupant on a deactivated object would never raise an OnEnable of its own.
-            for (int i = 0; i < _occupants.Count; ++i)
-                _occupants[i].Actor.Died += OnOccupantDied;
+            foreach (AreaRoomOccupant occupant in _occupants)
+            {
+                occupant.Actor.Died += OnOccupantDied;
+                occupant.Actor.DamageTaken += OnOccupantDamaged;
+            }
 
             _subscribed = true;
             Close();
@@ -130,8 +116,10 @@ namespace NeonVoid.Missions
 
             for (int i = 0; i < _occupants.Count; ++i)
             {
-                if (_occupants[i].Actor != null)
-                    _occupants[i].Actor.Died -= OnOccupantDied;
+                CombatActor actor = _occupants[i].Actor;
+                if (actor == null) continue;
+                actor.Died -= OnOccupantDied;
+                actor.DamageTaken -= OnOccupantDamaged;
             }
 
             _subscribed = false;
@@ -142,34 +130,50 @@ namespace NeonVoid.Missions
             Mathf.Abs(position.x - _centre.x) <= _halfWidthX
             && Mathf.Abs(position.z - _centre.z) <= _halfWidthZ;
 
-        /// <summary>Wakes the room. Does nothing the second time.</summary>
+        /// <summary>True when an occupant is within sight and reaction distance.</summary>
+        public bool CanWakeFrom(Vector3 position, float reach)
+        {
+            float dx = Mathf.Max(0f, Mathf.Abs(position.x - _centre.x) - _halfWidthX);
+            float dz = Mathf.Max(0f, Mathf.Abs(position.z - _centre.z) - _halfWidthZ);
+            if (dx * dx + dz * dz > reach * reach) return false;
+
+            foreach (AreaRoomOccupant occupant in _occupants)
+            {
+                if (occupant.Actor == null || !occupant.Actor.IsAlive) continue;
+                Vector3 target = occupant.Actor.transform.position;
+                if ((target - position).sqrMagnitude <= reach * reach &&
+                    CombatPhysicsQuery.HasClearPath(position, target))
+                    return true;
+            }
+            return false;
+        }
+
         public void Open()
         {
             if (IsOpen)
                 return;
 
             IsOpen = true;
-            for (int i = 0; i < _occupants.Count; ++i)
-            {
-                CombatActor actor = _occupants[i].Actor;
-                if (actor != null)
-                    actor.gameObject.SetActive(true);
-            }
+            foreach (AreaRoomOccupant occupant in _occupants)
+                if (occupant.Agent != null && occupant.Actor.IsAlive)
+                    occupant.Agent.enabled = true;
 
             if (_occupants.Count > 0)
                 Debug.Log($"{name}: {_occupants.Count} enemy/enemies activated.", this);
         }
 
-        /// <summary>Holds the room out of the simulation. Called once, on build.</summary>
-        public void Close()
+        private void Close()
         {
             IsOpen = false;
-            for (int i = 0; i < _occupants.Count; ++i)
-            {
-                CombatActor actor = _occupants[i].Actor;
-                if (actor != null)
-                    actor.gameObject.SetActive(false);
-            }
+            foreach (AreaRoomOccupant occupant in _occupants)
+                if (occupant.Agent != null)
+                    occupant.Agent.enabled = false;
+        }
+
+        private void OnOccupantDamaged(CombatActor actor, DamageOutcome outcome)
+        {
+            if (!outcome.Nullified)
+                Open();
         }
 
         private void OnOccupantDied(CombatActor actor)

@@ -7,6 +7,7 @@ namespace NeonVoid.Combat
 
         /// <summary>Health actually removed, which is less than the damage on a killing blow.</summary>
         public readonly float HealthRemoved;
+        public readonly float ShieldAbsorbed;
 
         public readonly bool Killed;
 
@@ -16,10 +17,12 @@ namespace NeonVoid.Combat
         public readonly LifestealResult Lifesteal;
 
         public DamageOutcome(
-            DamageResolution resolution, float healthRemoved, bool killed, bool nullified, LifestealResult lifesteal)
+            DamageResolution resolution, float healthRemoved, bool killed, bool nullified,
+            LifestealResult lifesteal, float shieldAbsorbed = 0f)
         {
             Resolution = resolution;
             HealthRemoved = healthRemoved;
+            ShieldAbsorbed = shieldAbsorbed;
             Killed = killed;
             Nullified = nullified;
             Lifesteal = lifesteal;
@@ -105,7 +108,7 @@ namespace NeonVoid.Combat
                 healthBefore,
                 isOnHitEvent);
 
-            return new DamageOutcome(resolution, removed, killed, false, healing);
+            return new DamageOutcome(resolution, removed, killed, false, healing, shieldAbsorbed);
         }
 
         /// <summary>

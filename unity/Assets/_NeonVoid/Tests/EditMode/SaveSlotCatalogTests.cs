@@ -69,6 +69,26 @@ namespace NeonVoid.Tests
             Assert.That(_files.Paths.OrderBy(p => p).ToArray(), Is.EqualTo(before));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DeletingOneSlotRemovesItsBackupAndLeavesTheOtherSlot(bool damagedSnapshot)
+        {
+            SaveSlotLayout deleted = Created("slot-1").Layout;
+            SaveSlotLayout kept = Created("slot-2").Layout;
+            string keptSnapshot = _files.Peek(kept.SnapshotPath);
+            _files.Plant(deleted.BackupPath, _files.Peek(deleted.SnapshotPath));
+            _files.Plant(deleted.TempPath, "unfinished write");
+            if (damagedSnapshot) _files.BreakChecksum(deleted.SnapshotPath);
+
+            SaveSlotCatalog.Delete(_files, Root, "slot-1");
+
+            Assert.That(SaveSlotCatalog.Peek(_files, Root, "slot-1").State, Is.EqualTo(SaveSlotPeekState.Empty));
+            Assert.That(_files.Exists(deleted.BackupPath), Is.False);
+            Assert.That(_files.Exists(deleted.TempPath), Is.False);
+            Assert.That(_files.Peek(kept.SnapshotPath), Is.EqualTo(keptSnapshot));
+            Assert.Throws<System.ArgumentException>(() => SaveSlotCatalog.Delete(_files, Root, "../slot-2"));
+        }
+
         [Test]
         public void ACreatedSlotShowsItsVaccineAndContinues()
         {

@@ -231,7 +231,7 @@ namespace NeonVoid.UI
                 status: "이 백신은 파기되었습니다",
                 detail: "성장·스킬·보관 DB·출전 소지가 모두 파기되었습니다. " +
                         "다른 백신 슬롯과 화면·음량·키 설정은 보존됩니다.",
-                nextStep: "백신 선택 화면 — 아직 구현되지 않았습니다 (docs/05 section 2).",
+                nextStep: "타이틀로 돌아가 백신을 선택할 수 있습니다.",
                 deathId: id.ToString(),
                 numbersKnown: true,
                 clonesRemaining: 0,

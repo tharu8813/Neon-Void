@@ -2,6 +2,7 @@
   <ui:Style src="NeonVoidHud.uss" />
   <ui:VisualElement name="hud" class="hud" picking-mode="Ignore">
 
+    <ui:VisualElement name="actorVitalsLayer" class="combat-damage-layer" picking-mode="Ignore" />
     <ui:VisualElement name="combatDamageLayer" class="combat-damage-layer" picking-mode="Ignore" />
 
     <ui:VisualElement name="boardPanel" class="board hidden" picking-mode="Ignore">
@@ -95,30 +96,37 @@
 
     </ui:VisualElement>
 
-    <ui:VisualElement name="growthPanel" class="growth hidden">
-      <ui:Label name="growthTitle" class="growth__title" text="백신 성장 터미널" picking-mode="Ignore" />
-      <ui:Label name="growthIdentity" class="growth-identity" text="" picking-mode="Ignore" />
-      <ui:Label name="growthRisk" class="database-risk" text="" picking-mode="Ignore" />
-      <ui:Label name="growthPoints" class="growth__points" text="" picking-mode="Ignore" />
-      <ui:Label name="growthUnavailable" class="growth__unavailable hidden" text="" picking-mode="Ignore" />
-      <ui:Button name="growthRedistribute" class="growth__redistribute" text="무료 재분배" />
-      <ui:ScrollView name="growthRows" class="growth__rows" />
-      <ui:Label name="growthRefusal" class="growth__refusal hidden" text="" picking-mode="Ignore" />
-      <ui:Label name="growthNote" class="growth__note" picking-mode="Ignore"
-                text="→ 뒤의 값은 미리보기입니다. 저장이 커밋해야 확정됩니다." />
+    <ui:VisualElement name="growthScreen" class="skills-screen hidden">
+      <ui:VisualElement name="growthPanel" class="terminal-shell terminal-shell--growth">
+        <ui:VisualElement class="terminal-header">
+          <ui:Label name="growthTitle" class="terminal-title" text="백신 성장" picking-mode="Ignore" />
+          <ui:Button name="growthClose" class="settings__button" text="닫기  Esc" />
+        </ui:VisualElement>
+        <ui:Label name="growthIdentity" class="growth-identity" text="" picking-mode="Ignore" />
+        <ui:VisualElement class="terminal-toolbar">
+          <ui:Label name="growthPoints" class="growth__points" text="" picking-mode="Ignore" />
+          <ui:Button name="growthRedistribute" class="growth__redistribute" text="무료 재분배" />
+        </ui:VisualElement>
+        <ui:Label name="growthUnavailable" class="growth__unavailable hidden" text="" picking-mode="Ignore" />
+        <ui:ScrollView name="growthRows" class="growth__rows terminal-growth-rows" />
+        <ui:Label name="growthRefusal" class="growth__refusal hidden" text="" picking-mode="Ignore" />
+        <ui:Label name="growthRisk" class="database-risk" text="" picking-mode="Ignore" />
+      </ui:VisualElement>
     </ui:VisualElement>
 
     <ui:VisualElement name="skillScreen" class="skills-screen hidden">
-      <ui:VisualElement name="skillCard" class="skills-screen__card">
-        <ui:Label name="skillTitle" class="skills-screen__title" text="스킬 장착" picking-mode="Ignore" />
+      <ui:VisualElement name="skillCard" class="terminal-shell terminal-shell--skills">
+        <ui:VisualElement class="terminal-header">
+          <ui:Label name="skillTitle" class="terminal-title" text="스킬 장착" picking-mode="Ignore" />
+          <ui:Button name="skillClose" class="settings__button" text="닫기  Esc" />
+        </ui:VisualElement>
         <ui:Label name="skillSubtitle" class="skills-screen__subtitle" text="" picking-mode="Ignore" />
         <ui:VisualElement name="skillSlotRow" class="skills-screen__slots" />
-        <ui:Label name="skillPoolTitle" class="key-group" text="스킬 라이브러리 · 범위 도식은 개별 축척" picking-mode="Ignore" />
-        <ui:ScrollView name="skillPool" class="skills-screen__pool" />
-        <ui:Label name="skillMessage" class="skills-screen__message hidden" text="" picking-mode="Ignore" />
-        <ui:VisualElement name="skillFooter" class="skills-screen__footer">
-          <ui:Button name="skillClose" class="settings__button" text="닫기" />
+        <ui:VisualElement class="terminal-skill-body">
+          <ui:ScrollView name="skillPool" class="terminal-browser" />
+          <ui:ScrollView name="skillPreview" class="terminal-preview" />
         </ui:VisualElement>
+        <ui:Label name="skillMessage" class="terminal-feedback hidden" text="" picking-mode="Ignore" />
       </ui:VisualElement>
     </ui:VisualElement>
 
@@ -152,17 +160,24 @@
     </ui:VisualElement>
 
     <ui:VisualElement name="databaseScreen" class="reward hidden">
-      <ui:VisualElement name="databaseCard" class="reward__card database-card">
-        <ui:Label name="databaseTitle" class="reward__title" text="플러그인 데이터베이스" picking-mode="Ignore" />
+      <ui:VisualElement name="databaseCard" class="terminal-shell database-card">
+        <ui:VisualElement class="terminal-header">
+          <ui:Label name="databaseTitle" class="terminal-title" text="플러그인 데이터베이스" picking-mode="Ignore" />
+          <ui:Button name="databaseClose" class="settings__button" text="닫기  Esc" />
+        </ui:VisualElement>
         <ui:Label name="databaseSubtitle" class="reward__subtitle" text="" picking-mode="Ignore" />
         <ui:Label class="database-risk" text="보관: 복제 시 보존 / 출전: 사망 시 소실 / 최종 파기: 전체 소실" picking-mode="Ignore" />
-        <ui:ScrollView name="databaseScroll" class="reward__slots learn__slots">
+        <ui:VisualElement class="terminal-toolbar">
+          <ui:VisualElement name="databaseFilters" class="database-filters" />
+          <ui:TextField name="databaseSearch" class="terminal-search" label="검색" />
+        </ui:VisualElement>
+        <ui:ScrollView name="databaseScroll" class="terminal-database-rows">
           <ui:VisualElement name="databaseSlots" class="learn__slots" />
         </ui:ScrollView>
         <ui:Label name="databaseNote" class="reward__refusal hidden" text="" picking-mode="Ignore" />
         <ui:VisualElement name="databaseFooter" class="reward__footer">
           <ui:Label name="databaseCounts" class="reward__rerolls" text="" picking-mode="Ignore" />
-          <ui:Button name="databaseClose" class="reward__dismiss" text="닫기" />
+          <ui:Label name="databaseFeedback" class="terminal-feedback" text="" picking-mode="Ignore" />
         </ui:VisualElement>
       </ui:VisualElement>
     </ui:VisualElement>
@@ -226,6 +241,11 @@
         <ui:VisualElement name="deathUnsettled" class="death__unsettled hidden" picking-mode="Ignore" />
         <ui:Label name="deathNext" class="death__next" text="" />
         <ui:Label name="deathId" class="death__id" text="" />
+        <ui:VisualElement class="death__actions">
+          <ui:Button name="deathContinue" class="reward-slot__take death__action hidden" text="허브로 돌아가기" />
+          <ui:Button name="deathRetry" class="reward-slot__take death__action hidden" text="저장 재시도" />
+          <ui:Button name="deathReturnTitle" class="reward-slot__take death__action hidden" text="타이틀로 돌아가기" />
+        </ui:VisualElement>
       </ui:VisualElement>
     </ui:VisualElement>
 

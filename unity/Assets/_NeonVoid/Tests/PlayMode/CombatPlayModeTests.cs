@@ -860,6 +860,23 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator TheNormalShotHitsAHostileBetweenTheBodyAndTheOldMuzzle()
+        {
+            _arena = PrototypeArena.Build(new Vector3(0.52f, 1f, 0f));
+            _arena.WithoutPlugins();
+            CombatActor target = _arena.Enemies[0];
+            target.transform.localScale = Vector3.one * 0.23f;
+            _arena.PlayerObject.GetComponent<CharacterController>().detectCollisions = false;
+            Physics.SyncTransforms();
+
+            _arena.PlayerObject.transform.rotation = Quaternion.LookRotation(Vector3.right, Vector3.up);
+            _arena.Attacker.enabled = true;
+            yield return _arena.Tick(12);
+
+            Assert.Less(target.Health.Current, target.Health.Max);
+        }
+
+        [UnityTest]
         public IEnumerator ACertainMalfunctionStopsShotsBeingProduced()
         {
             _arena = PrototypeArena.Build(new Vector3(6f, 0.7f, 0f));

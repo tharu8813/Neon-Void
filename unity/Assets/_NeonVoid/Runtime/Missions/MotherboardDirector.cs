@@ -448,6 +448,9 @@ namespace NeonVoid.Missions
                 0.5f,
                 (portalRingRadiusUnits + portalRadiusUnits) * 2.5f);
 
+            _prototypeRoot.AddComponent<NeonVoid.Presentation.AreaLandmarkVisual>()
+                .ConfigureDeck(true, portalRingRadiusUnits, floor.transform.localScale.x * 0.5f);
+
             var floorRenderer = floor.GetComponent<Renderer>();
             if (floorRenderer != null)
             {

@@ -226,6 +226,7 @@ namespace NeonVoid.Missions
         /// screen - it owns the place in the world - so what opens is whatever is listening.
         /// </summary>
         public event System.Action DatabaseTerminalUsed;
+        public event Action GrowthTerminalUsed;
 
         public bool TryUseTerminal(HubTerminalKind kind)
         {
@@ -317,7 +318,7 @@ namespace NeonVoid.Missions
                 return false;
             }
 
-            Debug.Log(growth.Sheet(), this);
+            GrowthTerminalUsed?.Invoke();
             return true;
         }
 
@@ -435,6 +436,9 @@ namespace NeonVoid.Missions
                 (terminalRingRadiusUnits + terminalReachUnits) * 2.5f,
                 0.5f,
                 (terminalRingRadiusUnits + terminalReachUnits) * 2.5f);
+
+            _prototypeRoot.AddComponent<NeonVoid.Presentation.AreaLandmarkVisual>()
+                .ConfigureDeck(false, terminalRingRadiusUnits, floor.transform.localScale.x * 0.5f);
 
             var floorRenderer = floor.GetComponent<Renderer>();
             if (floorRenderer != null)

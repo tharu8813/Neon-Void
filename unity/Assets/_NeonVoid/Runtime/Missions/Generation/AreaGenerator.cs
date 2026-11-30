@@ -69,7 +69,7 @@ namespace NeonVoid.Missions.Generation
 
         /// <summary>
         /// Normal enemies this area is budgeted for. GDD v1 section 5.4 counts 일반 적 처치
-        /// 예상 횟수 48 at nominal size, scaled with the map so a 60% area is not a crowd.
+        /// 예상 횟수 24 at nominal size, scaled with the map so a 60% area is not a crowd.
         /// </summary>
         public static int NormalEnemiesFor(in AreaSpec spec) =>
             AreaLayoutValidator.Scale(
@@ -138,11 +138,11 @@ namespace NeonVoid.Missions.Generation
                         EnemyArchetypeId.Ranged,
                     };
 
-                // 지역 점유. 중장갑 does not exist, so the elite multipliers carry that weight.
+                // The slow, armoured guardian controls a wider melee area.
                 case HardwareId.Hdd:
                     return new[]
                     {
-                        EnemyArchetypeId.Chaser, EnemyArchetypeId.Chaser,
+                        EnemyArchetypeId.Guardian, EnemyArchetypeId.Guardian,
                         EnemyArchetypeId.Charger, EnemyArchetypeId.Support,
                     };
 
@@ -253,7 +253,7 @@ namespace NeonVoid.Missions.Generation
             int roomCount = RoomCountFor(spec);
             int side = GridSideFor(roomCount);
 
-            List<AreaRoom> rooms = PlaceRooms(rng, roomCount, side);
+            List<AreaRoom> rooms = PlaceRooms(rng, roomCount, side, spec.Hardware);
             if (rooms == null)
             {
                 refusal = $"could not place {roomCount} rooms in a {side}x{side} grid without merging them";
@@ -470,17 +470,47 @@ namespace NeonVoid.Missions.Generation
             EnemyArchetypeId[] mix = DraftArchetypeMixFor(spec.Hardware);
             int elites = ElitesFor(spec);
             int wanted = NormalEnemiesFor(spec) + elites;
-            int place = wanted < candidates.Count ? wanted : candidates.Count;
-
-            for (int i = 0; i < place; ++i)
+            var byRoom = new List<AreaEnemySpawn>[rooms.Count];
+            foreach (AreaEnemySpawn candidate in candidates)
             {
-                AreaEnemySpawn candidate = candidates[i];
+                byRoom[candidate.RoomIndex] ??= new List<AreaEnemySpawn>();
+                byRoom[candidate.RoomIndex].Add(candidate);
+            }
 
-                // The elites are the first drawn, and the draw was already shuffled, so they are
-                // spread rather than all standing in the last room.
-                bool elite = i < elites;
-                EnemyArchetypeId archetype = mix[rng.NextInt(0, mix.Length)];
-                spawns.Add(new AreaEnemySpawn(candidate.Cell, archetype, elite, candidate.RoomIndex));
+            // Deal one enemy to each room per pass. A few bad rolls can no longer put most
+            // of the area budget, or all of its elites, behind one doorway.
+            var order = new List<int>(rooms.Count);
+            for (int room = 0; room < byRoom.Length; room++)
+                if (byRoom[room] != null)
+                    order.Add(room);
+
+            order.Sort((a, b) =>
+            {
+                int distanceA = grid.DistanceAt(distancesFromStart, rooms[a].Centre);
+                int distanceB = grid.DistanceAt(distancesFromStart, rooms[b].Centre);
+                int byDistance = distanceB.CompareTo(distanceA);
+                return byDistance != 0 ? byDistance : a.CompareTo(b);
+            });
+            for (int pass = 0; spawns.Count < wanted; pass++)
+            {
+                int countBeforePass = spawns.Count;
+                foreach (int room in order)
+                {
+                    if (spawns.Count == wanted) break;
+                    if (pass >= byRoom[room].Count) continue;
+
+                    AreaEnemySpawn candidate = byRoom[room][pass];
+                    bool elite = spawns.Count < elites;
+                    EnemyArchetypeId archetype = pass == 0 ? mix[0] : mix[rng.NextInt(0, mix.Length)];
+                    // Teach the secondary role in the entrance-side and far CPU rooms.
+                    // The rest of the CPU mix remains heavily weighted toward pursuers.
+                    bool forceSecondary = spec.Hardware != HardwareId.Cpu ||
+                        room == order[0] || room == order[order.Count - 1];
+                    if (pass == 2 && forceSecondary) archetype = mix[mix.Length - 1];
+                    spawns.Add(new AreaEnemySpawn(candidate.Cell, archetype, elite, candidate.RoomIndex));
+                }
+
+                if (countBeforePass == spawns.Count) break;
             }
 
             return spawns;
@@ -498,7 +528,7 @@ namespace NeonVoid.Missions.Generation
             }
         }
 
-        private static List<AreaRoom> PlaceRooms(DeterministicRng rng, int roomCount, int side)
+        private static List<AreaRoom> PlaceRooms(DeterministicRng rng, int roomCount, int side, HardwareId hardware)
         {
             var rooms = new List<AreaRoom>(roomCount);
 
@@ -508,8 +538,7 @@ namespace NeonVoid.Missions.Generation
 
                 for (int attempt = 0; attempt < PlacementTriesPerRoom && !placed; ++attempt)
                 {
-                    int width = rng.NextInt(DraftMinRoomSideCells, DraftMaxRoomSideCells + 1);
-                    int height = rng.NextInt(DraftMinRoomSideCells, DraftMaxRoomSideCells + 1);
+                    (int width, int height) = RoomDimensions(rng, hardware, i);
 
                     // Two cells of border, so a corridor can always run outside a room.
                     int maxX = side - width - 1;
@@ -530,6 +559,22 @@ namespace NeonVoid.Missions.Generation
             }
 
             return rooms;
+        }
+
+        private static (int width, int height) RoomDimensions(DeterministicRng rng, HardwareId hardware, int index)
+        {
+            if (index == 0) return (6, 6);
+
+            return hardware switch
+            {
+                HardwareId.Gpu => (rng.NextInt(8, 11), rng.NextInt(5, 7)),
+                HardwareId.Ram => (rng.NextInt(5, 7), rng.NextInt(7, 10)),
+                HardwareId.Ssd when index % 2 == 0 => (rng.NextInt(8, 11), 5),
+                HardwareId.Ssd => (5, rng.NextInt(8, 11)),
+                HardwareId.Hdd => (rng.NextInt(7, 10), rng.NextInt(7, 10)),
+                _ => (rng.NextInt(DraftMinRoomSideCells, DraftMaxRoomSideCells + 1),
+                      rng.NextInt(DraftMinRoomSideCells, DraftMaxRoomSideCells + 1)),
+            };
         }
 
         private static bool Collides(List<AreaRoom> rooms, in AreaRoom candidate)
