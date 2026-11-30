@@ -51,6 +51,8 @@ namespace NeonVoid.Combat.Projectiles
         private ProjectileHitLedger _ledger;
         private SimulationRunner _runner;
         private bool _launched;
+        private long _launchVersion;
+        private bool IsCurrentLaunch(long version) => _launched && _launchVersion == version;
         private CombatSurfaceVisual _visual;
         private ProjectilePool _pool;
         public const int QueryBufferSize = CombatPhysicsQuery.Capacity;
@@ -90,6 +92,7 @@ namespace NeonVoid.Combat.Projectiles
             float radiusUnits = BaseRadiusUnits,
             float homingTurnDegreesPerTick = 0f)
         {
+            _launchVersion++;
             _homingTurnDegreesPerTick =
                 float.IsNaN(homingTurnDegreesPerTick) || float.IsInfinity(homingTurnDegreesPerTick)
                     ? 0f
@@ -122,6 +125,11 @@ namespace NeonVoid.Combat.Projectiles
 
         private void OnDisable()
         {
+            _launched = false;
+            _attacker = null;
+            _homingTarget = null;
+            _homingTurnDegreesPerTick = 0f;
+            _ledger?.ResetForReuse();
             if (_runner != null)
                 _runner.Unregister(this);
         }
@@ -239,6 +247,7 @@ namespace NeonVoid.Combat.Projectiles
         {
             if (!_launched)
                 return;
+            long version = _launchVersion;
 
             Steer();
             _visual?.SetPhase(IsHoming ? 1f : 0f);
@@ -273,8 +282,11 @@ namespace NeonVoid.Combat.Projectiles
                 // attacker has died rolls nothing, which is the same answer as a zero chance.
                 bool crit = _attacker != null && _attacker.RollCrit(_damage);
                 DamageOutcome outcome = actor.ReceiveDamage(_damage, _attackerStats, crit);
+                // Damage/heal/hit subscribers can retire and immediately re-rent this object.
+                if (!IsCurrentLaunch(version)) return;
                 if (_attacker != null && outcome.Lifesteal.Total > 0f)
                     _attacker.Heal(outcome.Lifesteal.Total);
+                if (!IsCurrentLaunch(version)) return;
 
                 // 탄환 적중: the trigger G10 and G17 are written against. The fraction rides
                 // along so an extra or burst shot's effects land smaller without the cards
@@ -282,6 +294,7 @@ namespace NeonVoid.Combat.Projectiles
                 if (_attacker != null)
                     _attacker.NotifyHitLanded(
                         actor, _damage, outcome, HitOrigin.Projectile, _onHitEffectScale);
+                if (!IsCurrentLaunch(version)) return;
 
                 if (_ledger.IsSpent)
                 {

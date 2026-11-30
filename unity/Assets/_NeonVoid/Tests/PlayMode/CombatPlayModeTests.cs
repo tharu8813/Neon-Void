@@ -127,6 +127,94 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator ProjectileDamageCallbackCannotAdvanceRerentedShot()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 1f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var runner = _arena.Runner;
+            var enemy = _arena.Enemies[0];
+            Vector3 origin = enemy.transform.position - Vector3.right * 2f;
+            Vector3 fresh = new Vector3(0f, 20f, 0f);
+            var damage = new DamageRequest { Flat = 1f, Type = DamageType.True };
+            var shot = ProjectilePool.Rent(runner, "old", origin, 0.3f, null);
+            shot.Launch(_arena.Player, damage, Vector3.right, 240f, 10, 1);
+            bool recycled = false;
+            enemy.DamageTaken += (actor, outcome) =>
+            {
+                if (recycled) return;
+                recycled = true;
+                CombatEffectPool.ClearActiveForTransition(runner);
+                Assert.AreSame(shot, ProjectilePool.Rent(runner, "new", fresh, 0.3f, null));
+                shot.Launch(_arena.Player, damage, Vector3.forward, 0f, 1, 1);
+            };
+            Physics.SyncTransforms();
+            var tick = (NeonVoid.Core.ISimulationTickReceiver)shot;
+            tick.OnSimulationTick(runner.TickIndex);
+            Assert.IsTrue(recycled);
+            Assert.IsTrue(shot.gameObject.activeSelf);
+            Assert.AreEqual(fresh, shot.transform.position);
+            tick.OnSimulationTick(runner.TickIndex + 1);
+            Assert.IsFalse(shot.gameObject.activeSelf);
+        }
+
+        [UnityTest]
+        public IEnumerator FieldDamageCallbackCannotAdvanceRerentedSchedule()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 1f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var runner = _arena.Runner;
+            var enemy = _arena.Enemies[0];
+            Vector3 fresh = new Vector3(0f, 20f, 0f);
+            var damage = new DamageRequest { Flat = 1f, Type = DamageType.True };
+            var field = CombatEffectPool.RentField(runner, "old", enemy.transform.position, 1f, null);
+            field.Begin(_arena.Player, damage, SkillStatusEffect.None, 1f, FieldSchedule.Of(10, 1));
+            bool recycled = false;
+            enemy.DamageTaken += (actor, outcome) =>
+            {
+                if (recycled) return;
+                recycled = true;
+                CombatEffectPool.ClearActiveForTransition(runner);
+                Assert.AreSame(field, CombatEffectPool.RentField(runner, "new", fresh, 1f, null));
+                field.Begin(_arena.Player, damage, SkillStatusEffect.None, 1f, FieldSchedule.Of(1, 1));
+            };
+            Physics.SyncTransforms();
+            var tick = (NeonVoid.Core.ISimulationTickReceiver)field;
+            tick.OnSimulationTick(runner.TickIndex);
+            Assert.IsTrue(recycled);
+            Assert.IsTrue(field.gameObject.activeSelf);
+            tick.OnSimulationTick(runner.TickIndex + 1);
+            Assert.IsTrue(field.gameObject.activeSelf, "old cast must not advance the new schedule");
+            tick.OnSimulationTick(runner.TickIndex + 2);
+            Assert.IsFalse(field.gameObject.activeSelf);
+        }
+
+        [UnityTest]
+        public IEnumerator BoomerangDamageCallbackCanCancelWithoutASecondRelease()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 1f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var runner = _arena.Runner;
+            var enemy = _arena.Enemies[0];
+            var damage = new DamageRequest { Flat = 1f, Type = DamageType.True };
+            var disc = CombatEffectPool.RentBoomerang(runner, enemy.transform.position, null);
+            int releases = 0;
+            disc.Throw(_arena.Player, damage, Vector3.right, 1f, 10, 1f, 1f, () => releases++);
+            enemy.DamageTaken += (actor, outcome) => CombatEffectPool.ClearActiveForTransition(runner);
+            Physics.SyncTransforms();
+            ((NeonVoid.Core.ISimulationTickReceiver)disc).OnSimulationTick(runner.TickIndex);
+            Assert.IsFalse(disc.gameObject.activeSelf);
+            Assert.AreEqual(1, releases);
+            CombatEffectPool.ClearActiveForTransition(runner);
+            Assert.AreEqual(1, releases);
+        }
+
+        [UnityTest]
         public IEnumerator WorldTransitionRetiresAllFourEffectKindsAndKeepsPoolsReusable()
         {
             _arena = PrototypeArena.Build();
