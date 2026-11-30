@@ -111,6 +111,37 @@ namespace NeonVoid.Tests
             Assert.AreEqual(5, AreaWorldBuilder.GeneratedEnemyArchetype(HardwareId.Gpu, EnemyArchetypeId.Ranged, 2, false).EffectiveProjectileCount);
         }
 
+        [TestCase(HardwareDifficulty.Easy, 0.85f, 0.85f, 0.90f)]
+        [TestCase(HardwareDifficulty.Normal, 1f, 1f, 1f)]
+        [TestCase(HardwareDifficulty.Hard, 1.12f, 1.10f, 1.10f)]
+        public void DifficultyProfilesComposeWithStageEliteAndMutationWithoutChangingPatterns(
+            HardwareDifficulty difficulty, float health, float damage, float bossHealth)
+        {
+            foreach (HardwareId hardware in HardwareIds.All)
+            for (int stage = 0; stage < HardwareIds.All.Length; stage++)
+            {
+                foreach (EnemyArchetypeId role in System.Enum.GetValues(typeof(EnemyArchetypeId)))
+                foreach (bool elite in new[] { false, true })
+                foreach (int mutation in new[] { 0, AreaConditions.MaxMutationLevel })
+                {
+                    var normal = AreaWorldBuilder.GeneratedEnemyArchetype(hardware, role, stage, elite, mutation);
+                    var actual = AreaWorldBuilder.GeneratedEnemyArchetype(hardware, role, stage, elite, mutation,
+                        difficulty: difficulty);
+                    Assert.AreEqual(normal.MaxHealth * health, actual.MaxHealth, 0.001f);
+                    Assert.AreEqual(normal.AttackDamage * damage, actual.AttackDamage, 0.001f);
+                    Assert.AreEqual(normal.Brain.AttackIntervalTicks, actual.Brain.AttackIntervalTicks);
+                    Assert.AreEqual(normal.EffectiveProjectileCount, actual.EffectiveProjectileCount);
+                    actual.Validate();
+                }
+                var baseline = AreaWorldBuilder.GeneratedBossStats(hardware, stage);
+                var boss = AreaWorldBuilder.GeneratedBossStats(hardware, stage, difficulty);
+                Assert.AreEqual(baseline.MaxHealth * bossHealth, boss.MaxHealth, 0.001f);
+                Assert.AreEqual(baseline.PhysicalArmor, boss.PhysicalArmor);
+                Assert.AreEqual(baseline.MagicResistance, boss.MagicResistance);
+                Assert.AreEqual(baseline.AttackDamage, boss.AttackDamage);
+            }
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void RewardEconomyReplayAccountsForEveryLevelAndEvent(bool rarityPolicy)

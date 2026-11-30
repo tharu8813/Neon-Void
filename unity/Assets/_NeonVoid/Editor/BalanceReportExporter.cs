@@ -96,6 +96,8 @@ namespace NeonVoid.EditorTools
             var rewards=new StringBuilder("difficulty,purified,luck,missed,common_weight_fraction,rare_weight_fraction,legendary_weight_fraction,mythic_weight_fraction\n");
             var rolls=new StringBuilder("difficulty,purified,luck,screens,common,rare,legendary,mythic,empty,high_tier_screens,fallback_cards,mean_completed_drought,max_completed_drought,trailing_drought\n");
             var warnings=new StringBuilder();
+            var difficulties=new StringBuilder("hardware,purified_before,difficulty,target,elite,mutation_level,hp,attack_damage,physical_armor,magic_resistance,base_basic_ttk_seconds,base_xp\n");
+            var onboarding=new StringBuilder("hardware,seed,effective_seed,generator_version,normal,elite,objectives,first_reward_enemy_kills_in_spawn_order,first_reward_xp_in_spawn_order,first_reward_possible_from_objectives_alone,first_level_threshold,full_clear_xp\n");
             var economy=new StringBuilder("trial,policy,run_id,reward_seed,hardware,purified,map_seed,effective_seed,generator_version,supply_present,challenge_present,mission_xp,nominal_xp,level,screens,picks,empty_screens,initial_high_tier_screens,common_picks,rare_picks,legendary_picks,mythic_picks,owned,total_plugin_levels,rerolls_granted,rerolls_left,challenge_screens\n");
             foreach(var build in builds)
             {
@@ -137,6 +139,32 @@ namespace NeonVoid.EditorTools
                             isElite?MissionXpBudget.XpForEliteKill(stage):MissionXpBudget.XpForNormalKill(stage));
                     }
                 }
+                for(int stage=0;stage<HardwareIds.All.Length;stage++)
+                foreach(HardwareDifficulty difficulty in Enum.GetValues(typeof(HardwareDifficulty)))
+                {
+                    var bossStats=AreaWorldBuilder.GeneratedBossStats(hardware,stage,difficulty);
+                    Row(difficulties,hardware,stage,difficulty,"boss",false,0,N(bossStats.MaxHealth),
+                        N(bossStats.AttackDamage),N(bossStats.PhysicalArmor),N(bossStats.MagicResistance),
+                        N(Ttk(builds[0],bossStats,cap)),MissionXpBudget.XpForBoss(stage));
+                    foreach(EnemyArchetypeId role in Enum.GetValues(typeof(EnemyArchetypeId)))
+                    {
+                        if(!roles.Contains(role)) continue;
+                        foreach(bool elite in new[]{false,true})
+                        foreach(int mutation in new[]{0,AreaConditions.MaxMutationLevel})
+                        {
+                            // The live mutation selector affects ordinary enemies, not elites.
+                            if(elite && mutation>0) continue;
+                            var profile=AreaWorldBuilder.GeneratedEnemyArchetype(hardware,role,stage,elite,mutation,
+                                difficulty:difficulty);
+                            var stats=profile.Stats();
+                            Row(difficulties,hardware,stage,difficulty,role,elite,mutation,N(stats.MaxHealth),
+                                N(stats.AttackDamage),N(stats.PhysicalArmor),N(stats.MagicResistance),
+                                N(Ttk(builds[0],stats,cap)),elite?MissionXpBudget.XpForEliteKill(stage):
+                                MissionXpBudget.XpForNormalKill(stage));
+                        }
+                    }
+                }
+
                 for(uint offset=0;offset<3;offset++)
                 {
                     var spec=new AreaSpec(hardware,Seed+offset,3);
@@ -146,6 +174,20 @@ namespace NeonVoid.EditorTools
                         continue;
                     }
                     var objectives=AreaObjectives.For(hardware,layout.Objectives.Count);
+                    long threshold=ProgressionCurves.DraftMissionLevels.CumulativeXpForLevel(2);
+                    int kills=0;
+                    long earned=0;
+                    foreach(var spawn in layout.Enemies)
+                    {
+                        kills++;
+                        earned+=spawn.IsElite?MissionXpBudget.XpForEliteKill(0):MissionXpBudget.XpForNormalKill(0);
+                        if(earned>=threshold) break;
+                    }
+                    Row(onboarding,hardware,spec.Seed,layout.EffectiveSeed,spec.GeneratorVersion,
+                        layout.Enemies.Count-layout.EliteCount,layout.EliteCount,layout.Objectives.Count,
+                        earned>=threshold?kills:-1,earned>=threshold?earned:-1,
+                        layout.Objectives.Count*MissionXpBudget.XpForObjective(0)>=threshold,
+                        threshold,BalanceAnalysis.FullClearXp(layout,0));
                     for(int stage=0;stage<HardwareIds.All.Length;stage++)
                     foreach(var build in builds)
                     {
@@ -246,6 +288,8 @@ namespace NeonVoid.EditorTools
                         row.LegendaryPicks,row.MythicPicks,row.Owned,row.TotalPluginLevels,row.RerollsGranted,
                         row.RerollsLeft,row.ChallengeScreens);
             }
+            File.WriteAllText(Path.Combine(output,"difficulty-profiles.csv"),difficulties.ToString());
+            File.WriteAllText(Path.Combine(output,"onboarding-xp.csv"),onboarding.ToString());
             File.WriteAllText(Path.Combine(output,"reward-economy.csv"),economy.ToString());
             File.WriteAllText(Path.Combine(output,"dps.csv"),hits.ToString());
             File.WriteAllText(Path.Combine(output,"boss-patterns.csv"),bosses.ToString());
@@ -265,6 +309,8 @@ namespace NeonVoid.EditorTools
                 "\nActual full-clear XP sums per-event rounded awards; growth.csv remains the nominal curve reference."+
                 "\nReward weights are before availability fallback. Screen trials use fixed conditions, pity, no ownership or rerolls."+
                 "\nReward economy: 20 paired generated-layout trials, five rotated areas, 3 objectives/default size/enemy rate, normal difficulty, zero external luck, fixed kill/event/objective/boss order; two bundled choice policies, no deaths, existing learned cards, actual combat, permanent investment or skill use. Rows are cumulative; initial high-tier screens are counted before rerolls. Generation failures are listed, not counted as completed trials."+
+                "\nDifficulty profiles use actual draft runtime multipliers and compare normal/elite, non-mutated/max mutation (normal enemies only); boss attack_damage is the stat, not actual pattern damage. Other reports retain Normal as reference."+
+                "\nOnboarding XP assumes generated enemy list order and stage zero, no combat timing or path; objective-only flag uses all generated objectives."+
                 "\nNo playtime or balance target has been validated.\nGeneration failures:\n"+warnings);
             EffectBalanceExporter.Export(output);
             Debug.Log("Neon Void balance report: "+output);

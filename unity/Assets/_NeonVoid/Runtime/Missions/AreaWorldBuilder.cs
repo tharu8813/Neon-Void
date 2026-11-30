@@ -194,7 +194,8 @@ namespace NeonVoid.Missions
         /// Purification order is player-selected, so progression follows completed areas,
         /// not hardware enum order. Pattern damage and timing are independent of this profile.
         /// </summary>
-        public static CombatStats GeneratedBossStats(HardwareId hardware, int purified, CombatStats baseline)
+        public static CombatStats GeneratedBossStats(HardwareId hardware, int purified, CombatStats baseline,
+            HardwareDifficulty difficulty = HardwareDifficulty.Normal)
         {
             if (!HardwareIds.IsArea(hardware)) throw new ArgumentOutOfRangeException(nameof(hardware));
             if (purified < 0 || purified >= HardwareIds.All.Length)
@@ -213,14 +214,36 @@ namespace NeonVoid.Missions
                 default: throw new ArgumentOutOfRangeException(nameof(hardware));
             }
 
-            baseline.MaxHealth *= health * Mathf.Lerp(0.85f, 1.15f, purified / 4f);
+            baseline.MaxHealth *= health * Mathf.Lerp(0.85f, 1.15f, purified / 4f) *
+                DraftDifficultyHealth(difficulty, boss: true);
             baseline.PhysicalArmor += armor;
             baseline.MagicResistance += resistance;
             return baseline;
         }
 
-        public static CombatStats GeneratedBossStats(HardwareId hardware, int purified) =>
-            GeneratedBossStats(hardware, purified, PrototypeBossStats());
+        public static CombatStats GeneratedBossStats(HardwareId hardware, int purified,
+            HardwareDifficulty difficulty = HardwareDifficulty.Normal) =>
+            GeneratedBossStats(hardware, purified, PrototypeBossStats(), difficulty);
+
+        // D-011 draft, not final tuning. Keep Normal identical to the earlier build.
+        // Modest differences avoid multiplying late-stage elite/mutation pressure too far.
+        public static float DraftDifficultyHealth(HardwareDifficulty difficulty, bool boss = false) =>
+            difficulty switch
+            {
+                HardwareDifficulty.Easy => boss ? 0.90f : 0.85f,
+                HardwareDifficulty.Normal => 1f,
+                HardwareDifficulty.Hard => boss ? 1.10f : 1.12f,
+                _ => throw new ArgumentOutOfRangeException(nameof(difficulty))
+            };
+
+        public static float DraftDifficultyEnemyDamage(HardwareDifficulty difficulty) =>
+            difficulty switch
+            {
+                HardwareDifficulty.Easy => 0.85f,
+                HardwareDifficulty.Normal => 1f,
+                HardwareDifficulty.Hard => 1.10f,
+                _ => throw new ArgumentOutOfRangeException(nameof(difficulty))
+            };
 
         private int _mutationLevel = AreaMutation.NoMutation;
         private bool[] _mutated;
@@ -331,7 +354,7 @@ namespace NeonVoid.Missions
 
             int purified = mission != null ? (mission.Flow?.PurifiedCount ?? 0) : 0;
             CombatActor bossActor = SpawnBody(
-                bossPrefab, GeneratedBossStats(hardware, purified, prototypeBossStats), PrimitiveType.Capsule,
+                bossPrefab, GeneratedBossStats(hardware, purified, prototypeBossStats, conditions.Difficulty), PrimitiveType.Capsule,
                 BossNameFor(layout.Spec.Hardware), layout, layout.Boss, root.transform);
 
             GiveTheBossItsPatterns(layout.Spec.Hardware, bossActor, player);
@@ -348,7 +371,7 @@ namespace NeonVoid.Missions
             var navigation = new AreaNavigation(layout, worldOrigin);
             var enemyVisuals = root.AddComponent<NeonVoid.Presentation.EnemyHardwareVisual>();
             enemyVisuals.Configure(hardware);
-            AreaRoomGate[] roomGates = BuildEnemies(layout, root.transform, navigation, enemyVisuals, purified);
+            AreaRoomGate[] roomGates = BuildEnemies(layout, root.transform, navigation, enemyVisuals, purified, conditions.Difficulty);
             Transform supply = layout.SupplyCell.HasValue
                 ? SpawnStation("복구 보급소", layout, layout.SupplyCell.Value, root.transform) : null;
             AreaRoomGate supplyGate = null;
@@ -527,7 +550,7 @@ namespace NeonVoid.Missions
         /// <see cref="AreaRoomGate"/>.
         /// </summary>
         private AreaRoomGate[] BuildEnemies(AreaLayout layout, Transform parent, AreaNavigation navigation,
-            NeonVoid.Presentation.EnemyHardwareVisual visuals, int purified)
+            NeonVoid.Presentation.EnemyHardwareVisual visuals, int purified, HardwareDifficulty difficulty)
         {
             var perRoom = new Dictionary<int, List<AreaRoomOccupant>>();
             var pressure = EnemyAttackPressure.ForArea(purified);
@@ -549,7 +572,7 @@ namespace NeonVoid.Missions
             for (int i = 0; i < layout.Enemies.Count; ++i)
             {
                 AreaEnemySpawn spawn = layout.Enemies[i];
-                CombatActor actor = SpawnEnemy(spawn, layout, parent, i, navigation, visuals, purified);
+                CombatActor actor = SpawnEnemy(spawn, layout, parent, i, navigation, visuals, purified, difficulty);
                 actor.GetComponent<EnemyAgent>().UseAttackPressure(pressure);
 
                 if (!perRoom.TryGetValue(spawn.RoomIndex, out List<AreaRoomOccupant> occupants))
@@ -595,12 +618,13 @@ namespace NeonVoid.Missions
         /// </para>
         /// </summary>
         private CombatActor SpawnEnemy(in AreaEnemySpawn spawn, AreaLayout layout, Transform parent, int index,
-            AreaNavigation navigation, NeonVoid.Presentation.EnemyHardwareVisual visuals, int purified)
+            AreaNavigation navigation, NeonVoid.Presentation.EnemyHardwareVisual visuals, int purified,
+            HardwareDifficulty difficulty)
         {
             bool mutated = _mutated != null && index < _mutated.Length && _mutated[index];
             EnemyArchetype archetype = GeneratedEnemyArchetype(layout.Spec.Hardware, spawn.Archetype,
                 purified, spawn.IsElite, mutated ? _mutationLevel : AreaMutation.NoMutation,
-                draftEliteHealthMultiplier, draftEliteDamageMultiplier);
+                draftEliteHealthMultiplier, draftEliteDamageMultiplier, difficulty);
 
             string name =
                 $"{(spawn.IsElite ? "정예 " : string.Empty)}{(mutated ? $"변이{_mutationLevel} " : string.Empty)}" +
@@ -663,7 +687,8 @@ namespace NeonVoid.Missions
         /// Scene-specific elite overrides are passed by the builder; the report uses defaults.</summary>
         public static EnemyArchetype GeneratedEnemyArchetype(HardwareId hardware, EnemyArchetypeId role,
             int purified, bool elite, int mutationLevel = AreaMutation.NoMutation,
-            float eliteHealth = DefaultEliteHealthMultiplier, float eliteDamage = DefaultEliteDamageMultiplier)
+            float eliteHealth = DefaultEliteHealthMultiplier, float eliteDamage = DefaultEliteDamageMultiplier,
+            HardwareDifficulty difficulty = HardwareDifficulty.Normal)
         {
             EnemyArchetype archetype = EnemyArchetypeCatalog.ForHardware(hardware, role, purified);
             float progress = purified / 3f;
@@ -682,6 +707,8 @@ namespace NeonVoid.Missions
                 archetype.MaxHealth *= AreaMutation.HealthMultiplier(mutationLevel);
                 archetype.AttackDamage *= AreaMutation.DamageMultiplier(mutationLevel);
             }
+            archetype.MaxHealth *= DraftDifficultyHealth(difficulty);
+            archetype.AttackDamage *= DraftDifficultyEnemyDamage(difficulty);
             return archetype;
         }
 

@@ -114,6 +114,33 @@ namespace NeonVoid.Tests.PlayModeTests
             return _area;
         }
 
+        [UnityTest]
+        public IEnumerator HardAreaUsesTheSameDifficultyProfileAsTheReport()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            var area = BuildArea(AreaConditions.Clear(HardwareId.Cpu, HardwareDifficulty.Hard));
+            yield return _arena.Tick(1);
+            var boss = AreaWorldBuilder.GeneratedBossStats(HardwareId.Cpu, 0, HardwareDifficulty.Hard);
+            Assert.AreEqual(boss.MaxHealth, area.BossGate.Boss.BaseStats.MaxHealth, 0.001f);
+            int checkedCount = 0;
+            foreach (var gate in area.RoomGates)
+                for (int i = 0; i < gate.HeldCount; i++)
+                {
+                    var occupant = gate.OccupantAt(i);
+                    int ordinal = occupant.Agent.TacticalOrdinal;
+                    var spawn = area.Layout.Enemies[ordinal];
+                    var expected = AreaWorldBuilder.GeneratedEnemyArchetype(HardwareId.Cpu, spawn.Archetype,
+                        0, spawn.IsElite, difficulty: HardwareDifficulty.Hard);
+                    Assert.AreEqual(expected.MaxHealth, occupant.Actor.BaseStats.MaxHealth, 0.001f);
+                    Assert.AreEqual(expected.AttackDamage, occupant.Actor.BaseStats.AttackDamage, 0.001f);
+                    checkedCount++;
+                }
+            Assert.AreEqual(area.Layout.Enemies.Count, checkedCount);
+        }
+
         private Vector3 WorldOf(AreaCell cell) => AreaOrigin + _area.Layout.WorldPositionOf(cell);
 
         /// <summary>
