@@ -1,4 +1,5 @@
 using System;
+using NeonVoid.Combat;
 using NeonVoid.Combat.Skills;
 using UnityEngine;
 
@@ -43,6 +44,9 @@ namespace NeonVoid.Presentation
         Chain = 15,
         Explosion = 16,
         RegionalWarning = 17,
+        MagicHit = 18,
+        TrueHit = 19,
+        ShieldImpact = 20,
     }
 
     /// <summary>
@@ -96,7 +100,10 @@ namespace NeonVoid.Presentation
         {
             switch (cue)
             {
-                case AudioCue.Hit: return 4;
+                case AudioCue.Hit:
+                case AudioCue.MagicHit:
+                case AudioCue.TrueHit: return 4;
+                case AudioCue.ShieldImpact: return 8;
                 case AudioCue.Shot: return 3;
                 case AudioCue.CriticalHit: return 8;
                 case AudioCue.Chain:
@@ -106,6 +113,28 @@ namespace NeonVoid.Presentation
                 case AudioCue.BossWarning: return 30;
                 default: return VoiceLimiter.DraftSameCueIntervalTicks;
             }
+        }
+
+        /// <summary>Only confirmed health loss may request an outgoing impact cue.</summary>
+        public static bool TryForHit(in HitReport hit, out AudioCue cue)
+        {
+            cue = AudioCue.Hit;
+            if (!hit.Landed) return false;
+            if (hit.IsCritical) cue = AudioCue.CriticalHit;
+            else if (hit.DamageType == DamageType.Magic) cue = AudioCue.MagicHit;
+            else if (hit.DamageType == DamageType.True) cue = AudioCue.TrueHit;
+            return true;
+        }
+
+        /// <summary>One incoming cue per outcome; HP loss takes priority over a mixed shield impact.</summary>
+        public static bool TryForPlayerDamage(in DamageOutcome outcome, out AudioCue cue)
+        {
+            cue = AudioCue.PlayerHurt;
+            if (outcome.Nullified) return false;
+            if (outcome.HealthRemoved > 0f) return true;
+            if (outcome.ShieldAbsorbed <= 0f) return false;
+            cue = AudioCue.ShieldImpact;
+            return true;
         }
 
         public static AudioCue ForSkill(SkillEffectKind kind)
@@ -127,7 +156,10 @@ namespace NeonVoid.Presentation
             switch(cue)
             {
                 case AudioCue.Shot: return 0.28f;
-                case AudioCue.Hit: return 0.35f;
+                case AudioCue.Hit:
+                case AudioCue.MagicHit:
+                case AudioCue.TrueHit: return 0.35f;
+                case AudioCue.ShieldImpact: return 0.55f;
                 case AudioCue.Chain:
                 case AudioCue.Explosion: return 0.48f;
                 case AudioCue.CriticalHit: return 0.65f;
@@ -142,6 +174,9 @@ namespace NeonVoid.Presentation
                 case AudioCue.BossWarning: return 0.46f;
                 case AudioCue.RegionalWarning: return 0.56f;
                 case AudioCue.Shot: return 0.085f;
+                case AudioCue.MagicHit: return 0.15f;
+                case AudioCue.TrueHit: return 0.10f;
+                case AudioCue.ShieldImpact: return 0.19f;
                 case AudioCue.Explosion: return 0.32f;
                 case AudioCue.Chain: return 0.17f;
                 case AudioCue.SkillField:
@@ -171,6 +206,12 @@ namespace NeonVoid.Presentation
 
                 case AudioCue.Hit:
                     return Render(cue, 760f, 520f, noise: 0.18f, decay: 34f);
+                case AudioCue.MagicHit:
+                    return Render(cue, 480f, 1080f, noise: 0.08f, decay: 12f);
+                case AudioCue.TrueHit:
+                    return Render(cue, 240f, 120f, noise: 0.33f, decay: 15f);
+                case AudioCue.ShieldImpact:
+                    return Render(cue, 1480f, 690f, noise: 0.12f, decay: 9f);
 
                 case AudioCue.Dash:
                     // Rising, so it reads as going somewhere rather than being hit.

@@ -335,10 +335,70 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
-        public IEnumerator AHitThatRemovedNoHealthMakesNoSound()
+        public IEnumerator PlayerShieldImpactAndMixedDamageSelectDifferentCues()
         {
-            // A fully absorbed hit is not the 피격 sound; the shield has its own story and
-            // playing the hurt cue would tell the player they lost health they still have.
+            _arena = PrototypeArena.Build();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            GameAudio audio = Audio(Settings(), _arena.Player);
+            yield return _arena.Tick(1);
+            int before = audio.Played;
+            float hp = _arena.Player.Health.Current;
+            _arena.Player.Shields.Grant("audio-shield", 5f, _arena.Runner.TickIndex, 120);
+            var hit = new DamageRequest { Flat = 3f, Type = DamageType.True };
+            DamageOutcome absorbed = _arena.Player.ReceiveDamage(hit, CombatStats.StartingVaccine());
+            Assert.AreEqual(0f, absorbed.HealthRemoved);
+            Assert.AreEqual(hp, _arena.Player.Health.Current);
+            Assert.AreEqual(before + 1, audio.Played);
+            var shieldVoice = _audioObject.transform.GetChild(audio.LastClaim.Voice).GetComponent<AudioSource>();
+            StringAssert.Contains("ShieldImpact", shieldVoice.clip.name);
+
+            DamageOutcome mixed = _arena.Player.ReceiveDamage(hit, CombatStats.StartingVaccine());
+            Assert.AreEqual(2f, mixed.ShieldAbsorbed, 0.001f);
+            Assert.AreEqual(1f, mixed.HealthRemoved, 0.001f);
+            Assert.AreEqual(before + 2, audio.Played);
+            var hurtVoice = _audioObject.transform.GetChild(audio.LastClaim.Voice).GetComponent<AudioSource>();
+            StringAssert.Contains("PlayerHurt", hurtVoice.clip.name);
+            Assert.AreEqual(hp - 1f, _arena.Player.Health.Current, 0.001f);
+
+            audio.ApplyMix(audio.Mix.WithMuted(AudioBus.Effects, true));
+            _arena.Player.Shields.Grant("muted-shield", 5f, _arena.Runner.TickIndex, 120);
+            _arena.Player.ReceiveDamage(hit, CombatStats.StartingVaccine());
+            Assert.AreEqual(before + 2, audio.Played);
+            Assert.IsFalse(audio.LastClaim.Ok);
+        }
+
+        [UnityTest]
+        public IEnumerator OutgoingImpactTypesUseDistinctClipsWithinExistingPool()
+        {
+            _arena = PrototypeArena.Build();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            GameAudio audio = Audio(Settings(), _arena.Player);
+            yield return _arena.Tick(1);
+            int before = audio.Played;
+            int voices = audio.Voices;
+            var types = new[] { DamageType.Physical, DamageType.Magic, DamageType.True };
+            var names = new[] { "Prototype_Hit", "Prototype_MagicHit", "Prototype_TrueHit" };
+            for (int i = 0; i < types.Length; i++)
+            {
+                _arena.Player.NotifyHitLanded(new HitReport(_arena.Player.ActorId, 999,
+                    HitOrigin.Projectile, types[i], healthRemoved: 1f));
+                Assert.IsTrue(audio.LastClaim.Ok);
+                var source = _audioObject.transform.GetChild(audio.LastClaim.Voice).GetComponent<AudioSource>();
+                Assert.AreEqual(names[i], source.clip.name);
+            }
+            Assert.AreEqual(before + 3, audio.Played);
+            Assert.AreEqual(voices, audio.Voices);
+            _arena.Player.NotifyHitLanded(new HitReport(_arena.Player.ActorId, 999,
+                HitOrigin.Projectile, DamageType.Magic, healthRemoved: 1f));
+            Assert.AreEqual(before + 3, audio.Played, "same-cue limiter must still apply");
+        }
+
+        [UnityTest]
+        public IEnumerator AHitWithNeitherHealthLossNorShieldAbsorptionMakesNoSound()
+        {
+            // Zero damage is neither a health loss nor an absorbed impact.
             _arena = PrototypeArena.Build();
             GameAudio audio = Audio(Settings(), _arena.Player);
             yield return _arena.Tick(1);

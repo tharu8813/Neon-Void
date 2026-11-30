@@ -205,14 +205,13 @@ namespace NeonVoid.Presentation
 
         private void OnHit(HitReport hit)
         {
-            if (hit.Landed) Play(hit.IsCritical ? AudioCue.CriticalHit : AudioCue.Hit);
+            if (PrototypeAudioCues.TryForHit(hit, out AudioCue cue)) Play(cue);
         }
 
         private void OnPlayerHurt(CombatActor actor, DamageOutcome outcome)
         {
             // Reads a resolved outcome. Nothing here can change it.
-            if (outcome.HealthRemoved > 0f)
-                Play(AudioCue.PlayerHurt);
+            if (PrototypeAudioCues.TryForPlayerDamage(outcome, out AudioCue cue)) Play(cue);
         }
 
         /// <summary>Re-reads 음량 from 전역 설정. Called at startup and after 설정 changes it.</summary>
