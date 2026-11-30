@@ -50,6 +50,7 @@ namespace NeonVoid.Combat.AI
         private EnemyArchetype _archetype;
         private bool _statsApplied;
         private AreaNavigation _navigation;
+        private EnemyAttackPressure _attackPressure;
         private int _windupRemaining;
         private int _windupTarget;
         private Vector2 _windupFacing;
@@ -132,6 +133,18 @@ namespace NeonVoid.Combat.AI
             applyArchetypeStats = false;
         }
 
+        public void UseAttackPressure(EnemyAttackPressure pressure)
+        {
+            if (ReferenceEquals(_attackPressure, pressure)) return;
+            ResetAttackState();
+            _attackPressure = pressure;
+        }
+
+        private void ReleaseAttackPressure()
+        {
+            if (_self != null) _attackPressure?.Release(_self.ActorId);
+        }
+
         private EnemyArchetype Validated(in EnemyArchetype archetype)
         {
             try
@@ -163,6 +176,7 @@ namespace NeonVoid.Combat.AI
 
         private void ResetAttackState()
         {
+            ReleaseAttackPressure();
             _windupRemaining = 0;
             _windupTarget = 0;
             _windupFacing = Vector2.zero;
@@ -213,7 +227,21 @@ namespace NeonVoid.Combat.AI
             EnemyBrainConfig brain = _archetype.Brain.ForScene(_navigation != null);
             EnemyPerception perception = BuildPerception(brain);
             bool winding = _windupRemaining > 0;
+            EnemyBrainState before = _state;
             EnemyIntent intent = EnemyBrain.Decide(ref _state, perception, brain, winding);
+            bool startsAttack = !winding && (!brain.UsesCharge && intent.WantsAttack ||
+                brain.UsesCharge && before.ChargePhase == EnemyChargePhase.None &&
+                intent.ChargePhase == EnemyChargePhase.Telegraph);
+            bool waiting = false;
+            if (startsAttack && _attackPressure != null &&
+                !_attackPressure.TryBegin(_self.ActorId, tickIndex))
+            {
+                // Recompute from the original state: denied attacks must not consume
+                // their cooldown or advance a charge. Movement and support still run once.
+                _state = before;
+                intent = EnemyBrain.Decide(ref _state, perception, brain, winding, allowNewAttack: false);
+                waiting = true;
+            }
             LastIntent = intent;
 
             if (winding)
@@ -230,6 +258,7 @@ namespace NeonVoid.Combat.AI
                     ExecuteAttack(_windupTarget);
                     _windupTarget = 0;
                 }
+                if (_windupRemaining == 0) ReleaseAttackPressure();
                 if (intent.WantsSupport) SupportAllies();
                 return;
             }
@@ -259,6 +288,10 @@ namespace NeonVoid.Combat.AI
 
             if (intent.WantsSupport)
                 SupportAllies();
+
+            if (!waiting && _state.ChargePhase != EnemyChargePhase.Telegraph &&
+                _state.ChargePhase != EnemyChargePhase.Dashing)
+                ReleaseAttackPressure();
         }
 
         /// <summary>

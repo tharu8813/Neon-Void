@@ -481,6 +481,7 @@ namespace NeonVoid.Missions
             NeonVoid.Presentation.EnemyHardwareVisual visuals, int purified)
         {
             var perRoom = new Dictionary<int, List<AreaRoomOccupant>>();
+            var pressure = EnemyAttackPressure.ForArea(purified);
 
             // Decided once, before anything is spawned, so the choice is a function of the
             // seed and the level rather than of the order things happened to be created in.
@@ -500,6 +501,7 @@ namespace NeonVoid.Missions
             {
                 AreaEnemySpawn spawn = layout.Enemies[i];
                 CombatActor actor = SpawnEnemy(spawn, layout, parent, i, navigation, visuals, purified);
+                actor.GetComponent<EnemyAgent>().UseAttackPressure(pressure);
 
                 if (!perRoom.TryGetValue(spawn.RoomIndex, out List<AreaRoomOccupant> occupants))
                 {

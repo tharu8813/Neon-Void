@@ -42,6 +42,71 @@ namespace NeonVoid.Tests
             Assert.IsFalse(EnemyBrain.Decide(ref state,empty,Config()).HasTarget);
         }
 
+        [Test]
+        public void AttackPressureSpacesStartsAndServesWaitingActorsInOrder()
+        {
+            var pressure = new EnemyAttackPressure(2, 2);
+            Assert.IsTrue(pressure.TryBegin(1, 0));
+            Assert.IsFalse(pressure.TryBegin(2, 0));
+            Assert.IsFalse(pressure.TryBegin(3, 0));
+            Assert.IsFalse(pressure.TryBegin(3, 1));
+            Assert.IsFalse(pressure.TryBegin(2, 1));
+            Assert.IsFalse(pressure.TryBegin(3, 2));
+            Assert.IsTrue(pressure.TryBegin(2, 2));
+            Assert.AreEqual(2, pressure.ActiveCount);
+            Assert.IsFalse(pressure.TryBegin(3, 3));
+            Assert.IsFalse(pressure.TryBegin(3, 4));
+            pressure.Release(1);
+            Assert.IsFalse(pressure.TryBegin(1, 4), "a recently finished actor cannot cut the queue");
+            Assert.IsTrue(pressure.TryBegin(3, 4));
+            Assert.AreEqual(2, pressure.ActiveCount);
+        }
+
+        [Test]
+        public void AttackPressureDiscardsCancelledAndStaleWaiters()
+        {
+            var pressure = new EnemyAttackPressure(1, 0);
+            Assert.IsTrue(pressure.TryBegin(1, 0));
+            Assert.IsFalse(pressure.TryBegin(2, 0));
+            Assert.IsFalse(pressure.TryBegin(3, 0));
+            pressure.Release(2);
+            pressure.Release(1);
+            Assert.IsTrue(pressure.TryBegin(4, 3), "a vanished waiter must not block the area");
+            Assert.AreEqual(0, pressure.WaitingCount);
+            Assert.AreEqual(2, EnemyAttackPressure.ForArea(0).Capacity);
+            Assert.AreEqual(3, EnemyAttackPressure.ForArea(2).Capacity);
+        }
+
+        [Test]
+        public void DeniedAttackDoesNotSpendCooldownOrSuppressSupport()
+        {
+            var state = EnemyBrainState.Fresh();
+            var config = EnemyBrainConfig.Support();
+            var perception = See(Vector2.zero, Alive(Player, 1f, 0f));
+            var denied = EnemyBrain.Decide(ref state, perception, config, allowNewAttack: false);
+            Assert.IsFalse(denied.WantsAttack);
+            Assert.IsTrue(denied.WantsSupport);
+            Assert.AreEqual(0, state.AttackCooldownTicks);
+            var accepted = EnemyBrain.Decide(ref state, perception, config);
+            Assert.IsTrue(accepted.WantsAttack);
+            Assert.IsFalse(accepted.WantsSupport);
+        }
+
+        [Test]
+        public void DeniedChargeWaitsWithoutWarningButExistingChargeContinues()
+        {
+            var state = EnemyBrainState.Fresh();
+            var config = EnemyBrainConfig.Charger();
+            var perception = See(Vector2.zero, Alive(Player, 4f, 0f));
+            var denied = EnemyBrain.Decide(ref state, perception, config, allowNewAttack: false);
+            Assert.AreEqual(EnemyChargePhase.None, denied.ChargePhase);
+            Assert.AreEqual(0, state.AttackCooldownTicks);
+            Assert.AreEqual(EnemyChargePhase.Telegraph,
+                EnemyBrain.Decide(ref state, perception, config).ChargePhase);
+            Assert.AreEqual(EnemyChargePhase.Telegraph,
+                EnemyBrain.Decide(ref state, perception, config, allowNewAttack: false).ChargePhase);
+        }
+
         // --- targeting ---------------------------------------------------------------------
 
         [Test]

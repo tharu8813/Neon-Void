@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace NeonVoid.Combat.AI
@@ -259,7 +260,8 @@ namespace NeonVoid.Combat.AI
             ref EnemyBrainState state,
             in EnemyPerception perception,
             in EnemyBrainConfig config,
-            bool attackWindup = false)
+            bool attackWindup = false,
+            bool allowNewAttack = true)
         {
             if (state.AttackCooldownTicks > 0)
                 state.AttackCooldownTicks--;
@@ -318,9 +320,9 @@ namespace NeonVoid.Combat.AI
 
             if (config.UsesCharge)
                 return DecideCharge(ref state, config, distance, facing, move, perception.SpeedMultiplier, targetId,
-                    !blocked && !perception.Rooted);
+                    !blocked && !perception.Rooted, allowNewAttack);
 
-            bool wantsAttack = !attackWindup && !blocked && state.AttackCooldownTicks <= 0 &&
+            bool wantsAttack = allowNewAttack && !attackWindup && !blocked && state.AttackCooldownTicks <= 0 &&
                 distance <= config.AttackRange;
             if (wantsAttack)
                 state.AttackCooldownTicks = config.AttackIntervalTicks;
@@ -379,13 +381,14 @@ namespace NeonVoid.Combat.AI
             Vector2 approachMove,
             float speedMultiplier,
             int targetId,
-            bool canCharge)
+            bool canCharge,
+            bool allowNewAttack)
         {
             // Not charging yet: hold the band until it is close enough and off cooldown. The
             // cooldown is what stops a charger charging without pause.
             if (state.ChargePhase == EnemyChargePhase.None)
             {
-                bool canBegin = canCharge && state.AttackCooldownTicks <= 0 && distance <= config.ChargeTriggerRange;
+                bool canBegin = allowNewAttack && canCharge && state.AttackCooldownTicks <= 0 && distance <= config.ChargeTriggerRange;
                 if (!canBegin)
                     return new EnemyIntent(
                         approachMove, speedMultiplier, facing, false, targetId, EnemyChargePhase.None);
@@ -522,4 +525,79 @@ namespace NeonVoid.Combat.AI
             return bestId;
         }
     }
+
+    /// <summary>
+    /// Per generated area, not global: limits concurrent committed ordinary attacks and
+    /// spaces their starts. FIFO among continuously eligible actors; an actor that stops
+    /// asking forfeits its position. No damage, random rolls or cooldown mutations here.
+    /// </summary>
+    public sealed class EnemyAttackPressure
+    {
+        private readonly int _capacity;
+        private readonly int _startGapTicks;
+        private readonly HashSet<int> _active = new HashSet<int>();
+        private readonly List<Request> _waiting = new List<Request>();
+        private long _nextStart;
+
+        private struct Request
+        {
+            public int Actor;
+            public long Tick;
+        }
+
+        public EnemyAttackPressure(int capacity, int startGapTicks)
+        {
+            if (capacity < 1 || startGapTicks < 0) throw new ArgumentOutOfRangeException();
+            _capacity = capacity;
+            _startGapTicks = startGapTicks;
+        }
+
+        public int ActiveCount => _active.Count;
+        public int Capacity => _capacity;
+        public int WaitingCount => _waiting.Count;
+
+        // Draft encounter pacing: 2 simultaneous attack commitments at the first two
+        // areas, 3 thereafter, with at least 0.2 seconds between starts.
+        public static EnemyAttackPressure ForArea(int purified) =>
+            new EnemyAttackPressure(purified < 2 ? 2 : 3, 12);
+
+        public bool TryBegin(int actorId, long tick)
+        {
+            if (_active.Contains(actorId)) return true;
+
+            // Keep requests from this or the preceding tick; remove actors that missed
+            // a complete turn. The agent also explicitly releases on lost eligibility.
+            for (int i = _waiting.Count - 1; i >= 0; --i)
+                if (_waiting[i].Tick < tick - 1)
+                    _waiting.RemoveAt(i);
+
+            int index = _waiting.FindIndex(request => request.Actor == actorId);
+            if (index < 0)
+            {
+                _waiting.Add(new Request { Actor = actorId, Tick = tick });
+                index = _waiting.Count - 1;
+            }
+            else
+            {
+                _waiting[index] = new Request { Actor = actorId, Tick = tick };
+            }
+
+            if (index != 0 || _active.Count >= _capacity || tick < _nextStart)
+                return false;
+
+            _waiting.RemoveAt(0);
+            _active.Add(actorId);
+            _nextStart = tick + _startGapTicks;
+            return true;
+        }
+
+        public void Release(int actorId)
+        {
+            _active.Remove(actorId);
+            for (int i = _waiting.Count - 1; i >= 0; --i)
+                if (_waiting[i].Actor == actorId)
+                    _waiting.RemoveAt(i);
+        }
+    }
+
 }
