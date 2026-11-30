@@ -132,6 +132,9 @@ namespace NeonVoid.UI
             private readonly Label _overflow, _healthText, _manaText;
             private readonly EnemyAgent _agent;
             private readonly List<StatusEffectId> _ordered = new List<StatusEffectId>();
+            private StatusContainer _orderedStatus;
+            private long _orderedRevision = -1;
+            private Vector2 _lastPosition = new Vector2(float.NaN, float.NaN);
             private readonly Label[] _slots = new Label[MaxVisibleChips];
             private readonly StatusEffectId[] _slotIds = new StatusEffectId[MaxVisibleChips];
             private readonly int[] _slotStacks = new int[MaxVisibleChips];
@@ -198,8 +201,11 @@ namespace NeonVoid.UI
                 Vector2 local = layer.WorldToLocal(panelPosition);
                 if (!float.IsNaN(Root.resolvedStyle.height))
                     local.y -= Root.resolvedStyle.height;
-                Root.style.left = local.x - 64f;
-                Root.style.top = local.y;
+                if (_lastPosition.x != local.x)
+                    Root.style.left = local.x - 64f;
+                if (_lastPosition.y != local.y)
+                    Root.style.top = local.y;
+                _lastPosition = local;
             }
 
             public void SetVisible(bool visible)
@@ -244,13 +250,21 @@ namespace NeonVoid.UI
                 _nextStatusCheck = now + 0.12f;
 
                 StatusContainer status = actor.Status;
-                _ordered.Clear();
-                if (status != null)
+                // Timer-only ticks do not change membership or priority. Continue
+                // reading live durations below, including refreshes of an existing effect.
+                long revision = status != null ? status.Revision : -1;
+                if (!ReferenceEquals(_orderedStatus, status) || _orderedRevision != revision)
                 {
-                    var instances = status.Instances;
-                    for (int i = 0; i < instances.Count; i++)
-                        if (!_ordered.Contains(instances[i].Id)) _ordered.Add(instances[i].Id);
-                    _ordered.Sort(CompareStatus);
+                    _orderedStatus = status;
+                    _orderedRevision = revision;
+                    _ordered.Clear();
+                    if (status != null)
+                    {
+                        var instances = status.Instances;
+                        for (int i = 0; i < instances.Count; i++)
+                            if (!_ordered.Contains(instances[i].Id)) _ordered.Add(instances[i].Id);
+                        _ordered.Sort(CompareStatus);
+                    }
                 }
                 int shown = Mathf.Min(MaxVisibleChips, _ordered.Count);
                 for (int i = 0; i < MaxVisibleChips; i++)

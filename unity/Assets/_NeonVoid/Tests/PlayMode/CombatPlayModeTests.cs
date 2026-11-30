@@ -1588,6 +1588,47 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator EnemyHitCuesShareMaterialWithoutDestroyingOtherOwners()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f), new Vector3(24f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            var first = _arena.Enemies[0];
+            var second = _arena.Enemies[1];
+            PrototypeArena.MakeChaser(first);
+            PrototypeArena.MakeChaser(second);
+            var a = first.gameObject.AddComponent<EnemyCombatFeedback>();
+            var b = second.gameObject.AddComponent<EnemyCombatFeedback>();
+            yield return _arena.Tick(1);
+            a.Refresh();
+            b.Refresh();
+            Assert.IsNull(first.transform.Find("Confirmed health loss ring"));
+            Assert.IsNull(second.transform.Find("Confirmed health loss ring"));
+            var damage = new DamageRequest { Flat = 1f, Type = DamageType.True };
+            first.ReceiveDamage(damage, _arena.Player.Stats);
+            second.ReceiveDamage(damage, _arena.Player.Stats);
+            a.Refresh();
+            b.Refresh();
+            var ringA = first.transform.Find("Confirmed health loss ring").GetComponent<LineRenderer>();
+            var ringB = second.transform.Find("Confirmed health loss ring").GetComponent<LineRenderer>();
+            Material shared = ringA.sharedMaterial;
+            Assert.AreSame(shared, ringB.sharedMaterial);
+            Assert.AreEqual(32, ringB.positionCount);
+            Assert.IsTrue(ringB.loop);
+            Object.Destroy(a);
+            yield return null;
+            Assert.IsTrue(shared != null);
+            Assert.AreSame(shared, ringB.sharedMaterial);
+            second.ReceiveDamage(damage, _arena.Player.Stats);
+            b.Refresh();
+            Assert.IsTrue(b.HitVisible);
+            Object.Destroy(b);
+            yield return null;
+            yield return null;
+            Assert.IsTrue(shared == null, "the final cue owner should release its runtime material");
+        }
+
+        [UnityTest]
         public IEnumerator HitCueUsesActualHealthLossAndClearsWhenDisabled()
         {
             _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));

@@ -15,7 +15,21 @@ namespace NeonVoid.Presentation
         private EnemyAgent _agent;
         private CombatActor _actor;
         private CharacterController _body;
+        private static Material _sharedMaterial;
+        private static int _materialUsers;
+        private static readonly Vector3[] RingDirections = BuildRingDirections();
         private Material _material;
+
+        private static Vector3[] BuildRingDirections()
+        {
+            var directions = new Vector3[RingSegments];
+            for (int i = 0; i < directions.Length; i++)
+            {
+                float angle = i * 2f * Mathf.PI / RingSegments;
+                directions[i] = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+            }
+            return directions;
+        }
         private LineRenderer _warning;
         private LineRenderer _hit;
         private float _floorY;
@@ -67,15 +81,27 @@ namespace NeonVoid.Presentation
                 return;
             }
 
-            float radius = _body != null
-                ? _body.radius * Mathf.Max(Mathf.Abs(transform.lossyScale.x), Mathf.Abs(transform.lossyScale.z))
-                : 0.7f;
-            radius = Mathf.Max(0.4f, radius);
-            Vector3 center = new Vector3(transform.position.x, _floorY, transform.position.z);
-
             EnemyIntent intent = _agent.LastIntent;
             bool charging = intent.ChargePhase == EnemyChargePhase.Telegraph;
-            if (_agent.isActiveAndEnabled && (charging || _agent.AttackWarning))
+            bool showWarning = _agent.isActiveAndEnabled && (charging || _agent.AttackWarning);
+            float now = Time.time;
+            bool showHit = PresentationOptions.HitRings && now < _hitUntil;
+            if (!showWarning && !showHit)
+            {
+                Hide(_warning);
+                Hide(_hit);
+                return;
+            }
+
+            Vector3 scale = transform.lossyScale;
+            float radius = _body != null
+                ? _body.radius * Mathf.Max(Mathf.Abs(scale.x), Mathf.Abs(scale.z))
+                : 0.7f;
+            radius = Mathf.Max(0.4f, radius);
+            Vector3 position = transform.position;
+            Vector3 center = new Vector3(position.x, _floorY, position.z);
+
+            if (showWarning)
             {
                 if (EnsureLine(ref _warning, "Charge direction cue", 3, false))
                 {
@@ -138,18 +164,15 @@ namespace NeonVoid.Presentation
             else
                 Hide(_warning);
 
-            if (PresentationOptions.HitRings && Time.time < _hitUntil)
+            if (showHit)
             {
                 if (EnsureLine(ref _hit, "Confirmed health loss ring", RingSegments, true))
                 {
-                    float remaining = Mathf.Clamp01((_hitUntil - Time.time) / HitSeconds);
+                    float remaining = Mathf.Clamp01((_hitUntil - now) / HitSeconds);
                     float reach = radius + Mathf.Lerp(0.48f, 0.18f, remaining);
+                    Vector3 ringCenter = center + Vector3.up * 0.075f;
                     for (int i = 0; i < RingSegments; i++)
-                    {
-                        float angle = i * 2f * Mathf.PI / RingSegments;
-                        _hit.SetPosition(i, center + new Vector3(Mathf.Cos(angle) * reach,
-                            0.075f, Mathf.Sin(angle) * reach));
-                    }
+                        _hit.SetPosition(i, ringCenter + RingDirections[i] * reach);
                     _hit.widthMultiplier = 0.13f;
                     _hit.startColor = _hit.endColor = new Color(1f, 0.82f, 0.75f, remaining);
                     _hit.enabled = true;
@@ -166,14 +189,20 @@ namespace NeonVoid.Presentation
 
             if (_material == null)
             {
-                Shader shader = Resources.Load<Shader>("NeonVoidCombatCue");
-                if (shader == null)
+                if (_sharedMaterial == null)
                 {
-                    Debug.LogError("Missing enemy combat cue shader.", this);
-                    enabled = false;
-                    return false;
+                    Shader shader = Resources.Load<Shader>("NeonVoidCombatCue");
+                    if (shader == null)
+                    {
+                        Debug.LogError("Missing enemy combat cue shader.", this);
+                        enabled = false;
+                        return false;
+                    }
+                    _sharedMaterial = new Material(shader) { name = "Enemy combat feedback (shared runtime)" };
+                    _materialUsers = 0;
                 }
-                _material = new Material(shader) { name = "Enemy combat feedback (runtime)" };
+                _material = _sharedMaterial;
+                _materialUsers++;
             }
 
             var child = new GameObject(label);
@@ -192,7 +221,7 @@ namespace NeonVoid.Presentation
 
         private static void Hide(LineRenderer line)
         {
-            if (line != null)
+            if (line != null && line.enabled)
                 line.enabled = false;
         }
 
@@ -200,7 +229,17 @@ namespace NeonVoid.Presentation
         {
             if (_warning != null) Destroy(_warning.gameObject);
             if (_hit != null) Destroy(_hit.gameObject);
-            if (_material != null) Destroy(_material);
+            // A feedback component owns one lease, not one per line. Destroy the
+            // shared material only when its final owner goes away.
+            if (_material != null && ReferenceEquals(_material, _sharedMaterial))
+            {
+                if (--_materialUsers == 0)
+                {
+                    Destroy(_sharedMaterial);
+                    _sharedMaterial = null;
+                }
+            }
+            _material = null;
         }
     }
 }
