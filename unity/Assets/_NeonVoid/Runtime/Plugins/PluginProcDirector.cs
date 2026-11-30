@@ -723,12 +723,12 @@ namespace NeonVoid.Plugins
 
         private void OnOwnerDamaged(CombatActor actor, DamageOutcome outcome)
         {
-            if (!MissionEffectsAllowed) return;
+            // DamageTaken also reports zero and nullified outcomes. A shield that actually
+            // loses capacity still counts as incoming damage under the existing G11 rule.
+            if (!MissionEffectsAllowed || outcome.Nullified ||
+                !(outcome.HealthRemoved > 0f || outcome.ShieldAbsorbed > 0f))
+                return;
             OfferLowHealthCards();
-
-            // Any damage at all, including a hit that was fully absorbed: docs/03 says
-            // 피해를 받으면 비활성화, and a card that stayed on through a blocked hit would be a
-            // different card. The resolver only raises this when a hit actually resolved.
             _ticksSinceDamage = 0;
 
             if (!_conditionsWereMet)
@@ -1185,7 +1185,9 @@ namespace NeonVoid.Plugins
 
         private void OnOwnerHitLanded(HitReport report)
         {
-            if (!MissionEffectsAllowed) return;
+            // The router already requires Landed (actual HP loss). Apply the same
+            // rule to the direct growth and fever paths, including shield-only hits.
+            if (!MissionEffectsAllowed || !report.Landed) return;
             long tick = _runner != null ? _runner.TickIndex : 0L;
             _router.OnHitLanded(report, tick);
 
