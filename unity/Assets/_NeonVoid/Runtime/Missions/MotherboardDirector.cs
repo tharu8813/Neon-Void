@@ -266,7 +266,7 @@ namespace NeonVoid.Missions
             _area = builder.Build(layout, mission, player, _board.For(hardware));
 
             // The camera keeps its focus inside the area while the player is in it. Owned by the
-            // area root, so taking the area away (Destroy) also drops the entry.
+            // area root; taking the area away explicitly removes its entry before Destroy.
             if (_area.Root != null && NeonVoid.Player.CameraPlaceBounds.TryMeasure(_area.Root, out Rect areaRect))
                 NeonVoid.Player.CameraPlaceBounds.Set(_area.Root, areaRect);
 
@@ -303,6 +303,7 @@ namespace NeonVoid.Missions
                 // several simulation ticks before then. Retire colliders, roster entries,
                 // subscriptions and tick receivers now, before moving the player or
                 // notifying listeners that the area has left.
+                NeonVoid.Player.CameraPlaceBounds.Remove(root);
                 root.SetActive(false);
                 Destroy(root);
             }

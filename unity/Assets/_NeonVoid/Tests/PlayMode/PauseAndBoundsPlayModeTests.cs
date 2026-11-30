@@ -53,6 +53,29 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator DestroyedPauseOwnerDoesNotFreezeLaterTicksOrReleaseOtherOwners()
+        {
+            _arena = PrototypeArena.Build();
+            yield return _arena.Tick(1);
+            var transient = _arena.Track(new GameObject("temporary pause owner"));
+            var runner = _arena.Runner;
+            runner.SetPaused(_owner, true);
+            runner.SetPaused(transient, true);
+            long before = runner.TickIndex;
+            Object.Destroy(transient);
+            yield return null;
+            Assert.IsTrue(transient == null);
+            Assert.IsTrue(runner.IsPaused, "the surviving CLR owner must still hold the pause");
+            Assert.AreEqual(before, runner.TickIndex);
+            runner.SetPaused(_owner, false);
+            Assert.IsFalse(runner.IsPaused, "a destroyed Unity owner must not retain the pause");
+            runner.SetPaused(transient, true);
+            Assert.IsFalse(runner.IsPaused, "a destroyed owner cannot acquire a new pause");
+            yield return _arena.Tick(2);
+            Assert.Greater(runner.TickIndex, before);
+        }
+
+        [UnityTest]
         public IEnumerator TheCameraFocusStaysInsideThePlaceThePlayerIsIn()
         {
             var host = new GameObject("place owner");

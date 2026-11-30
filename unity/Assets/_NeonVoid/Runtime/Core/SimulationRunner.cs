@@ -73,13 +73,30 @@ namespace NeonVoid.Core
         /// tick index with nothing caught up. The sequence of ticks - and every result in it -
         /// is the same as if the pause had not happened.
         /// </summary>
-        public bool IsPaused => _pausedBy.Count > 0;
+        public bool IsPaused
+        {
+            get
+            {
+                // A destroyed Unity owner may still be a non-null managed object.
+                // Plain CLR tokens remain valid until explicitly released.
+                if (_pausedBy.Count > 0)
+                    _pausedBy.RemoveWhere(IsDestroyedPauseOwner);
+                return _pausedBy.Count > 0;
+            }
+        }
+
+        private static readonly System.Predicate<object> IsDestroyedPauseOwner =
+            owner => owner is UnityEngine.Object unityOwner && unityOwner == null;
 
         /// <summary>Adds or removes one reason to pause. Several screens can hold a pause at once.</summary>
         public void SetPaused(object owner, bool paused)
         {
             if (owner == null) return;
-            if (paused) _pausedBy.Add(owner); else _pausedBy.Remove(owner);
+            if (paused)
+            {
+                if (!IsDestroyedPauseOwner(owner)) _pausedBy.Add(owner);
+            }
+            else _pausedBy.Remove(owner);
         }
 
         public void Register(ISimulationTickReceiver receiver) => _receivers.Register(receiver);
