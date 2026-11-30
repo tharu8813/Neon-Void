@@ -185,7 +185,11 @@ namespace NeonVoid.Tests.PlayModeTests
             _hud.Redraw();
             Assert.AreEqual("준비",Element<Label>("skillState0").text);
             Assert.AreEqual(skill.DisplayName,Element<Label>("skillName0").text);
-            Assert.IsTrue(Element<VisualElement>("missionPanel").ClassListContains("hidden"));
+            // PrototypeArena.Build begins a mission on Awake, and the mission card shows exactly
+            // while a mission runs (HudCombatDetails: Visible(_mission, run.IsRunning)).
+            Assert.IsTrue(_arena.Mission.Flow.Run.IsRunning, "the arena's mission should be running");
+            Assert.IsFalse(Element<VisualElement>("missionPanel").ClassListContains("hidden"),
+                "the mission card is hidden while a mission runs");
 
             _arena.Player.ApplyStatus(StatusEffectId.Silence,1f);
             _hud.Redraw();

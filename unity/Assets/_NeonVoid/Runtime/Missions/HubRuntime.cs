@@ -176,6 +176,7 @@ namespace NeonVoid.Missions
 
         private void OnDestroy()
         {
+            CameraPlaceBounds.Remove(this);
             if (_prototypeRoot != null)
                 Destroy(_prototypeRoot);
         }
@@ -438,6 +439,9 @@ namespace NeonVoid.Missions
             var floorRenderer = floor.GetComponent<Renderer>();
             if (floorRenderer != null)
             {
+                // [확정] 맵 경계 준수: the camera stays over the hub while the player is in it.
+                Bounds b = floorRenderer.bounds;
+                CameraPlaceBounds.Set(this, Rect.MinMaxRect(b.min.x, b.min.z, b.max.x, b.max.z));
                 var block = new MaterialPropertyBlock();
                 var deck = new Color(0.07f, 0.1f, 0.16f);
                 block.SetColor("_BaseColor", deck);

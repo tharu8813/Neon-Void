@@ -1,0 +1,90 @@
+using System.Collections;
+using NeonVoid.Player;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace NeonVoid.Tests.PlayModeTests
+{
+    /// <summary>일시정지 stops the ticks without owing any; the camera stays inside the place it is in.</summary>
+    public sealed class PauseAndBoundsPlayModeTests
+    {
+        private PrototypeArena _arena;
+        private readonly object _owner = new object();
+
+        [TearDown]
+        public void TearDown()
+        {
+            _arena?.Dispose();
+            _arena = null;
+        }
+
+        [UnityTest]
+        public IEnumerator APausedRunnerRunsNoTicksAndOwesNoneAfterwards()
+        {
+            _arena = PrototypeArena.Build();
+            yield return _arena.Tick(2);
+
+            _arena.Runner.SetPaused(_owner, true);
+            Assert.IsTrue(_arena.Runner.IsPaused);
+            long before = _arena.Runner.TickIndex;
+            for (int i = 0; i < 10; ++i) yield return null;
+            Assert.AreEqual(before, _arena.Runner.TickIndex, "the world moved while paused");
+
+            _arena.Runner.SetPaused(_owner, false);
+            yield return null;
+            long after = _arena.Runner.TickIndex;
+            Assert.LessOrEqual(after - before, 2, "resuming caught up the paused frames");
+            Assert.Greater(after, before, "resuming did not start ticking again");
+        }
+
+        [UnityTest]
+        public IEnumerator TwoOwnersMustBothReleaseThePause()
+        {
+            _arena = PrototypeArena.Build();
+            yield return _arena.Tick(1);
+            var other = new object();
+            _arena.Runner.SetPaused(_owner, true);
+            _arena.Runner.SetPaused(other, true);
+            _arena.Runner.SetPaused(_owner, false);
+            Assert.IsTrue(_arena.Runner.IsPaused);
+            _arena.Runner.SetPaused(other, false);
+            Assert.IsFalse(_arena.Runner.IsPaused);
+        }
+
+        [UnityTest]
+        public IEnumerator TheCameraFocusStaysInsideThePlaceThePlayerIsIn()
+        {
+            var host = new GameObject("place owner");
+            var target = new GameObject("target");
+            var camObject = new GameObject("cam");
+            try
+            {
+                CameraPlaceBounds.Set(host, Rect.MinMaxRect(-5f, -5f, 5f, 5f));
+                target.transform.position = new Vector3(4.9f, 0f, 0f);
+                Camera cam = camObject.AddComponent<Camera>();
+                cam.orthographic = true;
+                cam.orthographicSize = 11f;
+                var follow = camObject.AddComponent<TopDownLookaheadCamera>();
+                follow.SetTarget(target.transform);
+                follow.SetBounds(new Vector2(-4000f, -4000f), new Vector2(4000f, 4000f));
+                for (int i = 0; i < 60; ++i) yield return null;
+
+                Assert.AreEqual(new Vector2(-5f, -5f), follow.CurrentBoundsMinXZ, "the place was not used");
+                Assert.LessOrEqual(camObject.transform.position.x, 5.01f, "the camera left the place");
+
+                // Outside every place the serialized rectangle applies, as before.
+                target.transform.position = new Vector3(200f, 0f, 0f);
+                yield return null;
+                Assert.AreEqual(new Vector2(-4000f, -4000f), follow.CurrentBoundsMinXZ);
+            }
+            finally
+            {
+                CameraPlaceBounds.Remove(host);
+                Object.Destroy(host);
+                Object.Destroy(target);
+                Object.Destroy(camObject);
+            }
+        }
+    }
+}

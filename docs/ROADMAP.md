@@ -26,10 +26,10 @@
 
 | 항목 | 상태 | 완료 조건 |
 |---|---|---|
-| 실패 테스트 3개 원인 규명: `CombatPlayModeTests.EnemyAcquiresNewHostile…`, `GameAudioPlayModeTests…WithoutGrowingThePool`(보이스 16→17), `HudPlayModeTests.CombatDetailsShowSkillRestrictions…` | ❌ | 버그면 코드 수정, 기대값이 낡았으면 근거와 함께 테스트 수정 |
-| 낡은 테스트 픽스처 10개: `HubPlayModeTests` 6개, `RunSettlementTests` 2개(메모리만 수정하고 디스크에 안 씀, `14f4660` 이후 거부), `SandboxSaveTests`·`SaveDefaultTests` 1개씩(샌드박스 기본값 이전 기대값) | ❌ | `PersistFixture` 사용 또는 기대값 갱신. EditMode·PlayMode 실패 0 |
-| 카메라 맵 경계: 루프 씬이 ±4000으로 열어 둠 → [확정] "맵 경계 준수" 위반 | ❌ | 허브·메인보드·구역마다 실제 경계 적용, PlayMode 회귀 테스트 |
-| 일시정지 (Python에 있었음) | ❌ | Esc 메뉴에서 시뮬레이션 정지, 틱 결정성 유지, 저장 커밋 중에는 정지 금지 |
+| 실패 테스트 3개 원인 규명: `CombatPlayModeTests.EnemyAcquiresNewHostile…`, `GameAudioPlayModeTests…WithoutGrowingThePool`(보이스 16→17), `HudPlayModeTests.CombatDetailsShowSkillRestrictions…` | ✅ 셋 다 테스트 전제 오류(어그로 반경 밖 배치, 환경음 소스를 보이스로 셈, 의뢰 진행 중인데 의뢰 카드 숨김 기대) | 버그면 코드 수정, 기대값이 낡았으면 근거와 함께 테스트 수정 |
+| 낡은 테스트 픽스처 10개: `HubPlayModeTests` 6개, `RunSettlementTests` 2개(메모리만 수정하고 디스크에 안 씀, `14f4660` 이후 거부), `SandboxSaveTests`·`SaveDefaultTests` 1개씩(샌드박스 기본값 이전 기대값) | ✅ 픽스처는 디스크에 기록, 준비 전 디렉터가 `Unavailable`(연결 실패)로 보고하던 코드 버그 수정 | `PersistFixture` 사용 또는 기대값 갱신. EditMode·PlayMode 실패 0 |
+| 카메라 맵 경계: 루프 씬이 ±4000으로 열어 둠 → [확정] "맵 경계 준수" 위반 | ✅ `CameraPlaceBounds`: 허브·메인보드·구역이 바닥 범위를 등록, 카메라 초점이 플레이어가 있는 장소 안에 머묾 | 허브·메인보드·구역마다 실제 경계 적용, PlayMode 회귀 테스트 |
+| 일시정지 (Python에 있었음) | ✅ Esc 설정 화면이 열린 동안 `SimulationRunner` 정지(밀린 틱 없음, 결정성 유지). 별도 일시정지 메뉴는 없음 | Esc 메뉴에서 시뮬레이션 정지, 틱 결정성 유지, 저장 커밋 중에는 정지 금지 |
 | IMGUI 임시 패널 정리: `PrototypeDeathBanner`, `PrototypeGrowthPanel` | 🟡 | UI Toolkit HUD로 통합하거나 삭제, 디버그 오버레이만 F1로 남김 |
 
 ### M2. 빠진 루프 기능 (GDD 대비)

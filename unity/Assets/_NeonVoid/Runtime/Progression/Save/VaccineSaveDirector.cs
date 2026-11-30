@@ -130,6 +130,12 @@ namespace NeonVoid.Progression.Save
                 if (!writeToRealSaveDirectory && !useSandboxSaveWhenRealWritesAreOff && Store == null)
                     return SaveCommitReadiness.SwitchedOff;
 
+                // Not prepared yet: nothing has been tried, so nothing has failed. Reporting
+                // Unavailable here told a HUD that woke first "저장 연결 실패" for a slot that had
+                // not been opened.
+                if (!_prepared && Store == null)
+                    return SaveCommitReadiness.SwitchedOff;
+
                 if (Store != null && Store.State == SaveStoreState.Halted)
                     return SaveCommitReadiness.Halted;
 

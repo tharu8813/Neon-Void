@@ -379,6 +379,8 @@ namespace NeonVoid.UI
         private void OnDisable()
         {
             if (SessionMenuOpen) { SessionMenuOpen = false; SuspendCombatInput(false); }
+            // A disabled HUD must not leave the world frozen behind it.
+            if (_runner != null) _runner.SetPaused(this, false);
             _graphics.Close();
             _damageOverlay.Disable();
             if (hub != null)
@@ -393,6 +395,16 @@ namespace NeonVoid.UI
 
         private void LateUpdate()
         {
+            // 일시정지 (Python had one): the simulation stops while 설정 is open. The HUD
+            // normally redraws on the tick, so while paused it redraws itself, or the settings
+            // screen would stop responding along with the world.
+            if (_runner != null)
+            {
+                _runner.SetPaused(this, SettingsOpen);
+                if (_runner.IsPaused)
+                    Redraw();
+            }
+
             _graphics.Tick();
             var root = _document != null ? _document.rootVisualElement : null;
             ApplyAccessibility(root);

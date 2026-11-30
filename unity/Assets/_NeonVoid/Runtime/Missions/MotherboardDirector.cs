@@ -174,6 +174,7 @@ namespace NeonVoid.Missions
         private void OnDestroy()
         {
             TakeTheAreaAway();
+            NeonVoid.Player.CameraPlaceBounds.Remove(this);
             if (_prototypeRoot != null)
                 Destroy(_prototypeRoot);
         }
@@ -262,6 +263,11 @@ namespace NeonVoid.Missions
             // The board's conditions for this hardware, which is what makes 변이발생 anything
             // more than a word on a portal.
             _area = builder.Build(layout, mission, player, _board.For(hardware));
+
+            // The camera keeps its focus inside the area while the player is in it. Owned by the
+            // area root, so taking the area away (Destroy) also drops the entry.
+            if (_area.Root != null && NeonVoid.Player.CameraPlaceBounds.TryMeasure(_area.Root, out Rect areaRect))
+                NeonVoid.Player.CameraPlaceBounds.Set(_area.Root, areaRect);
 
             if (!_area.Runtime.HasEntered)
             {
@@ -445,6 +451,8 @@ namespace NeonVoid.Missions
             var floorRenderer = floor.GetComponent<Renderer>();
             if (floorRenderer != null)
             {
+                Bounds b = floorRenderer.bounds;
+                NeonVoid.Player.CameraPlaceBounds.Set(this, Rect.MinMaxRect(b.min.x, b.min.z, b.max.x, b.max.z));
                 var block = new MaterialPropertyBlock();
                 var deck = new Color(0.05f, 0.09f, 0.11f);
                 block.SetColor("_BaseColor", deck);
