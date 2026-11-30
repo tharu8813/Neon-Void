@@ -98,6 +98,47 @@ def verify_stage(stage, directory, head, version, editor_version):
     raise ValueError("Unknown stage")
 
 
+def verify_completed_stages(directory, evidence, head, version, editor_version):
+    """Recheck the recorded stage identities, digests and native evidence together."""
+    if not windows.HEAD.fullmatch(head) or not windows.VERSION.fullmatch(version):
+        raise ValueError("Invalid expected head or QA version.")
+    if (evidence.get("head"), evidence.get("version"), evidence.get("unity_version")) != (
+            head, version, editor_version):
+        raise ValueError("Integrated evidence identity mismatch.")
+    if evidence.get("release_status") != "blocked" or evidence.get("manual_gates") != {
+            gate: "not_verified" for gate in MANUAL_GATES}:
+        raise ValueError("Automated evidence must not approve release or manual gates.")
+    stages = evidence.get("stages")
+    if not isinstance(stages, dict) or set(stages) != set(STAGES):
+        raise ValueError("Integrated stage set mismatch.")
+    for stage in STAGES:
+        record = stages[stage]
+        if record.get("status") != "passed" or record.get("directory") != stage:
+            raise ValueError(f"{stage}: missing passed stage or directory mismatch.")
+        dest = directory / stage
+        if stage == "repository":
+            log = dest / "checks.log"
+            if log.stat().st_size == 0:
+                raise ValueError("Repository checks log is empty.")
+            match_hash(log, record.get("log_sha256"))
+            details = {"log_sha256": windows.digest(log)}
+        else:
+            match_hash(dest / "summary.json", record.get("summary_sha256"))
+            details = verify_stage(stage, dest, head, version, editor_version)
+            details["summary_sha256"] = windows.digest(dest / "summary.json")
+        if record != {"status": "passed", "directory": stage, **details}:
+            raise ValueError(f"{stage}: aggregate details mismatch.")
+
+
+def verify_integrated_evidence(directory, head, version, editor_version):
+    """Offline consistency verification; neither execution nor proof of provenance."""
+    evidence = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+    if evidence.get("automated_status") != "passed" or "error" in evidence:
+        raise ValueError("Integrated automated status is not passed.")
+    verify_completed_stages(directory, evidence, head, version, editor_version)
+    return evidence
+
+
 def repository_checks(root, directory):
     directory.mkdir(exist_ok=False)
     commands = [
@@ -152,6 +193,10 @@ def run(root, cli, editor, version):
                 details = verify_stage(stage, dest, head, version, editor_version)
                 details["summary_sha256"] = windows.digest(dest / "summary.json")
             evidence["stages"][stage].update(status="passed", **details)
+        # A later stage can change an earlier stage's evidence. Do not publish
+        # success based only on the earlier per-stage checks.
+        verify_completed_stages(directory, evidence, head, version, editor_version)
+        clean(root, head)
         evidence["automated_status"] = "passed"
     except Exception as exc:
         evidence["error"] = f"{type(exc).__name__}: {exc}"
@@ -165,9 +210,29 @@ def run(root, cli, editor, version):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--unity-cli", help="Optional official CLI; default runs the Editor directly")
-    parser.add_argument("--editor", required=True, type=Path)
-    parser.add_argument("--version", default="0.0.0-qa")
+    modes = parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--editor", type=Path)
+    modes.add_argument("--verify-evidence", type=Path, metavar="DIRECTORY",
+                       help="Offline revalidation of an existing integrated evidence directory")
+    parser.add_argument("--expected-head", help="Full reviewed Git SHA for offline verification")
+    parser.add_argument("--expected-editor-version", help="Pinned Unity version for offline verification")
+    parser.add_argument("--version")
     args = parser.parse_args()
+    if args.verify_evidence is not None:
+        if not (args.expected_head and args.expected_editor_version and args.version):
+            parser.error("--verify-evidence requires --expected-head, --expected-editor-version and --version")
+        if args.unity_cli:
+            parser.error("--unity-cli is only for execution")
+        try:
+            verify_integrated_evidence(args.verify_evidence, args.expected_head,
+                                       args.version, args.expected_editor_version)
+            print("Integrated evidence is internally consistent; release remains blocked.")
+            return 0
+        except Exception as exc:
+            print(f"Integrated evidence rejected: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return 1
+    if args.expected_head or args.expected_editor_version:
+        parser.error("Expected identity options are only for offline verification")
     try:
         windows.require(os.name == "nt", "run on a licensed Windows Unity installation")
         cli = shutil.which(args.unity_cli) if args.unity_cli else None
@@ -175,7 +240,7 @@ def main():
             windows.require(cli, "requested Unity CLI not found")
         editor = args.editor.resolve(strict=True)
         windows.require(editor.is_file(), "editor executable missing")
-        return 0 if run(unity.ROOT, cli, editor, args.version) else 1
+        return 0 if run(unity.ROOT, cli, editor, args.version or "0.0.0-qa") else 1
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"Integrated QA blocked: {exc}", file=sys.stderr)
         return 1

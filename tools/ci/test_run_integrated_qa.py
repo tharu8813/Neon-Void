@@ -59,6 +59,64 @@ class IntegratedQaTests(unittest.TestCase):
         self.assertEqual("failed", result["stages"]["unity"]["status"])
         self.assertEqual("not_run", result["stages"]["windows"]["status"])
 
+    def synthetic_success(self, tamper=False):
+        def stage(*args, evidence_dir):
+            evidence_dir.mkdir()
+            (evidence_dir / "summary.json").write_text("{}")
+            return True
+
+        def last_stage(*args, evidence_dir):
+            stage(*args, evidence_dir=evidence_dir)
+            if tamper:
+                (evidence_dir.parent / "repository/checks.log").write_text("changed later")
+            return True
+
+        with patch.object(qa.unity, "git", side_effect=self.git), patch.object(
+                qa, "repository_checks", side_effect=self.repo), patch.object(
+                qa.unity, "run_verification", side_effect=stage), patch.object(
+                qa.balance, "run", side_effect=stage), patch.object(
+                qa.windows, "run", side_effect=last_stage), patch.object(
+                qa, "verify_stage", return_value={}):
+            return qa.run(self.root, "unity", Path("Unity.exe"), "0.0.0-qa")
+
+    def test_later_stage_cannot_invalidate_earlier_evidence_and_still_pass(self):
+        self.assertFalse(self.synthetic_success(tamper=True))
+        result = self.result()
+        self.assertEqual("failed", result["automated_status"])
+        self.assertIn("digest mismatch", result["error"])
+        self.assertEqual("blocked", result["release_status"])
+
+    def test_offline_verifier_rejects_wrong_identity_and_changed_stage_summary(self):
+        self.assertTrue(self.synthetic_success())
+        directory = next(self.root.glob("unity/Logs/integrated-qa/*/*/summary.json")).parent
+        with patch.object(qa, "verify_stage", return_value={}):
+            result = qa.verify_integrated_evidence(directory, self.head, "0.0.0-qa", "6000.3.24f1")
+            self.assertEqual("blocked", result["release_status"])
+            for head, version, editor in (
+                    ("b" * 40, "0.0.0-qa", "6000.3.24f1"),
+                    (self.head, "0.0.0-other", "6000.3.24f1"),
+                    (self.head, "0.0.0-qa", "6000.6.10f1")):
+                with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                    qa.verify_integrated_evidence(directory, head, version, editor)
+            (directory / "unity/summary.json").write_text('{"changed":true}')
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                qa.verify_integrated_evidence(directory, self.head, "0.0.0-qa", "6000.3.24f1")
+
+    def test_offline_verifier_rejects_forged_approval_and_missing_stage(self):
+        self.assertTrue(self.synthetic_success())
+        directory = next(self.root.glob("unity/Logs/integrated-qa/*/*/summary.json")).parent
+        summary_path = directory / "summary.json"
+        original = self.result()
+        for change, message in (
+                ({"release_status": "approved"}, "must not approve"),
+                ({"manual_gates": {}}, "must not approve"),
+                ({"stages": {"repository": original["stages"]["repository"]}}, "stage set mismatch"),
+                ({"automated_status": "failed"}, "not passed")):
+            summary_path.write_text(json.dumps({**original, **change}))
+            with patch.object(qa, "verify_stage", return_value={}):
+                with self.assertRaisesRegex(ValueError, message):
+                    qa.verify_integrated_evidence(directory, self.head, "0.0.0-qa", "6000.3.24f1")
+
     def test_wrong_head_rejected(self):
         (self.root / "summary.json").write_text(json.dumps({"head": "b" * 40, "status": "passed"}))
         with self.assertRaisesRegex(ValueError, "wrong commit"):

@@ -48,3 +48,13 @@ User-supplied integrated QA run `run-oes7g1g6`, pinned project version 6000.3.24
 ## Native test feedback for d2f24ac (2026-11-30)
 
 User-supplied integrated QA `run-fji3olsa`, exact head `d2f24ac1f7fdbc110e6c85cfa0695d249d486e4c`, Unity project version 6000.3.24f1: repository passed; EditMode 1500/1500 passed; PlayMode 351 passed, 3 failed, 2 skipped (356 total). All three failures are the growth terminal fixture's active UIDocument missing its real UXML/panel settings, logged by HudController.Bind. The new fixture loads both shipped assets using the same editor-only approach as HudPlayModeTests; direct inactive HUD models remain unchanged. Added non-vacuous purchased-row assertions. No runtime gameplay changes. The three asset-dependent tests are Editor PlayMode cases, not standalone player tests. Balance/Windows stages were not run. Repeat the native run on the corrected head; do not carry forward the earlier pass as current-head evidence.
+
+## H7 — offline integrated evidence revalidation
+
+The integrated runner now checks the entire completed stage set again before publishing automated success. An earlier stage whose recorded log, summary or native report changes during a later stage invalidates the aggregate. A transferred evidence directory may also be revalidated on any machine with Python, without launching Unity or installing a license:
+
+```powershell
+python tools/ci/run_integrated_qa.py --verify-evidence "<run directory>" --expected-head "<full reviewed SHA>" --expected-editor-version 6000.3.24f1 --version 0.0.0-qa.1
+```
+
+Use identity from the reviewed checkout, not merely the supplied summary. The offline check rejects incomplete or mismatched stage records, changed digests, inconsistent native counts, balance report or Windows archive mismatches, and claims of manual/release approval. It checks internal consistency, not authenticity or proof of which executable ran; the expected editor version is checked against recorded identity, not independently attested by this change. Retain original evidence and review actual gameplay. Repository-only CI is not a substitute for exact-head native tests.
