@@ -215,7 +215,7 @@ namespace NeonVoid.Tests
         [Test]
         public void EverySweptSeedPlacesTheEnemyBudgetItWasGiven()
         {
-            // GDD v1 section 5.4 pacing budgets 24 일반 and 3 정예 per area. A map quietly short of them
+            // G3 reduces the nominal budget to 16 normal and 2 elite enemies. A map quietly short of them
             // is an area whose XP table cannot be reached, and nothing else would say so.
             for (uint seed = 1; seed <= SweptSeeds; ++seed)
             {
@@ -234,11 +234,40 @@ namespace NeonVoid.Tests
         {
             AreaSpec spec = Spec(1u);
 
-            Assert.AreEqual(24, AreaGenerator.NormalEnemiesFor(spec));
-            Assert.AreEqual(3, AreaGenerator.ElitesFor(spec));
+            Assert.AreEqual(16, AreaGenerator.NormalEnemiesFor(spec));
+            Assert.AreEqual(2, AreaGenerator.ElitesFor(spec));
             Assert.Less(
-                AreaGenerator.NormalEnemiesFor(spec.AtSize(AreaSpec.DraftMinSizeModifierPercent)), 24,
+                AreaGenerator.NormalEnemiesFor(spec.AtSize(AreaSpec.DraftMinSizeModifierPercent)), 16,
                 "a 60% area holds as many enemies as a full one");
+        }
+
+        [Test]
+        public void OlderGenerationKeysKeepTheirPopulationBudget()
+        {
+            var old = new AreaSpec(HardwareId.Cpu, 1u, 3, generatorVersion: 2);
+            Assert.AreEqual(24, AreaGenerator.NormalEnemiesFor(old));
+            Assert.AreEqual(3, AreaGenerator.ElitesFor(old));
+            Assert.AreNotEqual(old.GenerationKey, Spec(1u).GenerationKey);
+        }
+
+        [Test]
+        public void NominalRoomsDistributeTheReducedBudgetAcrossAllHardware()
+        {
+            foreach (HardwareId hardware in HardwareIds.All)
+            for (uint seed = 1; seed <= 20; seed++)
+            {
+                var layout = Generate(new AreaSpec(hardware, seed, 3));
+                var counts = new Dictionary<int, int>();
+                foreach (var enemy in layout.Enemies)
+                {
+                    counts.TryGetValue(enemy.RoomIndex, out int count);
+                    counts[enemy.RoomIndex] = count + 1;
+                }
+                Assert.AreEqual(18, layout.Enemies.Count, $"{hardware} seed {seed}");
+                Assert.AreEqual(5, counts.Count, $"{hardware} seed {seed}: combat rooms");
+                foreach (int count in counts.Values)
+                    Assert.That(count, Is.InRange(3, 4), $"{hardware} seed {seed}: room density");
+            }
         }
 
         [Test]

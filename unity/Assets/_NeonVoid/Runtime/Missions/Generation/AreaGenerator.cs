@@ -68,17 +68,18 @@ namespace NeonVoid.Missions.Generation
         public const int MaxAttempts = 12;
 
         /// <summary>
-        /// Normal enemies this area is budgeted for. GDD v1 section 5.4 counts 일반 적 처치
-        /// 예상 횟수 24 at nominal size, scaled with the map so a 60% area is not a crowd.
+        /// Normal enemies this area is budgeted for. G3 reduces the nominal population
+        /// to 16; older generation keys retain the previous placement budget.
         /// </summary>
         public static int NormalEnemiesFor(in AreaSpec spec) =>
             AreaLayoutValidator.Scale(
                 AreaLayoutValidator.Scale(
-                    MissionXpBudget.DraftNormalKillsPerArea, spec.SizeModifierPercent),
+                    spec.GeneratorVersion < 3 ? 24 : MissionXpBudget.DraftNormalKillsPerArea,
+                    spec.SizeModifierPercent),
                 spec.EnemyPercent);
 
         /// <summary>
-        /// 정예 this area is budgeted for. GDD v1 section 5.4 counts 3.
+        /// 정예 this area is budgeted for. G3 reduces the nominal count from 3 to 2.
         /// <para>
         /// 스택오버플로우 raises this with the rest. 적 증가 does not say 일반 적만, and an area
         /// that doubled its fodder while keeping three elites would be easier per enemy rather
@@ -88,7 +89,8 @@ namespace NeonVoid.Missions.Generation
         public static int ElitesFor(in AreaSpec spec) =>
             AreaLayoutValidator.Scale(
                 AreaLayoutValidator.Scale(
-                    MissionXpBudget.DraftElitesPerArea, spec.SizeModifierPercent),
+                    spec.GeneratorVersion < 3 ? 3 : MissionXpBudget.DraftElitesPerArea,
+                    spec.SizeModifierPercent),
                 spec.EnemyPercent);
 
         /// <summary>
@@ -300,6 +302,11 @@ namespace NeonVoid.Missions.Generation
                 taken.Add(objectives[i]);
 
             List<AreaEnemySpawn> enemies = PlaceEnemies(spec, rng, grid, rooms, field, bossRoom, taken);
+            if (spec.GeneratorVersion >= 3 && enemies.Count != NormalEnemiesFor(spec) + ElitesFor(spec))
+            {
+                refusal = "could not place the full enemy budget";
+                return null;
+            }
             List<AreaCell> hazards = PlaceHazards(spec, rng, grid, rooms, bossRoom, taken, enemies);
 
             refusal = string.Empty;

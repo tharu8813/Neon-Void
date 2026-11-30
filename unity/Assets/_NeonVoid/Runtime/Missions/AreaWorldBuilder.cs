@@ -544,14 +544,16 @@ namespace NeonVoid.Missions
             AreaNavigation navigation, NeonVoid.Presentation.EnemyHardwareVisual visuals, int purified)
         {
             EnemyArchetype archetype = EnemyArchetypeCatalog.Of(spawn.Archetype);
-            float introduction = Mathf.Lerp(0.70f, 1f, purified / 3f);
+            // G3 onboarding: learn the hardware's attacks before facing its full stat block.
+            // Keep the later-area baseline and the existing mutation/environment multipliers.
+            float introduction = Mathf.Lerp(0.60f, 1f, purified / 3f);
             archetype.MaxHealth *= introduction;
-            archetype.AttackDamage *= Mathf.Lerp(0.8f, 1f, purified / 3f);
+            archetype.AttackDamage *= Mathf.Lerp(0.70f, 1f, purified / 3f);
             archetype.Brain.RequiresLineOfSight = true;
             if (spawn.IsElite)
             {
                 archetype.DocumentId = $"enemy.elite({archetype.DocumentId})";
-                archetype.MaxHealth *= Mathf.Lerp(1.65f, draftEliteHealthMultiplier, purified / 3f);
+                archetype.MaxHealth *= Mathf.Lerp(1.45f, draftEliteHealthMultiplier, purified / 3f);
                 archetype.AttackDamage *= draftEliteDamageMultiplier;
             }
 

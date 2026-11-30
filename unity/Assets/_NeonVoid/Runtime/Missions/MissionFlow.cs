@@ -270,16 +270,19 @@ namespace NeonVoid.Missions
         /// </para>
         /// </summary>
         /// <param name="elite">
-        /// Whether it counted as a 정예. GDD v1 section 5.4 pays 32 for one and 8 for a normal.
+        /// Whether it counted as a 정예. The G3 draft pays twice the normal kill reward.
         /// </param>
         public bool NotifyEnemyKilled(bool elite)
         {
             if (Phase != MissionFlowPhase.InArea)
                 return Refuse($"an enemy died outside an area ({Phase}), so nothing was paid for it");
 
+            // A survivor killed after purification still belongs to the same area.
+            // In particular, the fifth area's last survivor must not request a sixth-area rate.
+            int areaIndex = _purified.Count - (AreaPhase == AreaProgressPhase.Purified ? 1 : 0);
             long xp = elite
-                ? MissionXpBudget.XpForEliteKill(_purified.Count)
-                : MissionXpBudget.XpForNormalKill(_purified.Count);
+                ? MissionXpBudget.XpForEliteKill(areaIndex)
+                : MissionXpBudget.XpForNormalKill(areaIndex);
 
             if (!_run.TryAwardMissionXp(xp))
                 return Refuse("the mission is not running, so the kill paid nothing");

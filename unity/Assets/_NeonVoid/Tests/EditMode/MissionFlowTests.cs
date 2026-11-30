@@ -388,6 +388,23 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void SurvivorsAfterPurificationKeepTheirOriginalAreaRewardEvenInTheLastArea()
+        {
+            Begin();
+            for (int i = 0; i < HardwareIds.All.Length; i++)
+            {
+                ClearArea(HardwareIds.All[i]);
+                long before = _run.MissionXp;
+                Assert.IsTrue(_flow.NotifyEnemyKilled(elite: false), _flow.LastRefusal);
+                Assert.IsTrue(_flow.NotifyEnemyKilled(elite: true), _flow.LastRefusal);
+                Assert.AreEqual(MissionXpBudget.XpForNormalKill(i) + MissionXpBudget.XpForEliteKill(i),
+                    _run.MissionXp - before);
+                if (i + 1 < HardwareIds.All.Length)
+                    Assert.IsTrue(_flow.TryReturnToMotherboard(), _flow.LastRefusal);
+            }
+        }
+
+        [Test]
         public void AKillOutsideAnAreaPaysNothing()
         {
             // Not refusing the kill - it happened - but refusing to pay for it. A mission that
