@@ -57,3 +57,8 @@ User-reported runtime defects take precedence over feature expansion. Existing c
 - Show actual positive HP restored through a presentation-only actor event; buffer recovery separately from damage, split mixed shield/HP loss into distinct entries, preserve bounded grouping and suppress stale damage labels while modal UI covers combat.
 - Fix overhead fill flex growth, add separate shield bar, player HP/MP numeric values, capsule-top positioning, attack-warning border, control-priority status chips with remaining duration and stack counts, maximum four visible effects plus overflow. Existing LOS checks retained. Accessibility styles included.
 - Added two pure buffer tests and one actual-heal event PlayMode regression. No combat arithmetic or save changes; runtime rendering and performance verification pending.
+
+## G5 first terminal pass (skills)
+- Skill browser search by display name, key or role, attack/movement/survival filters, compact actual mana/effective cooldown summaries and result count. Preserve range and damage detail.
+- Show exact before/after slot changes using SkillSlots.Equip without applying the result; keep equip/swap action outside the scroll view; disable actions when unavailable, already equipped or filtered out. Slot selection resets preview, and reopening resets search/filter. No new equip rules or save changes.
+- Added pure filter/summary regression. Real UI interaction, layout and Unity tests remain pending.

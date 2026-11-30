@@ -122,9 +122,18 @@
         </ui:VisualElement>
         <ui:Label name="skillSubtitle" class="skills-screen__subtitle" text="" picking-mode="Ignore" />
         <ui:VisualElement name="skillSlotRow" class="skills-screen__slots" />
+        <ui:VisualElement class="terminal-toolbar skill-toolbar">
+          <ui:TextField name="skillSearch" label="검색" class="terminal-search" />
+          <ui:DropdownField name="skillFilter" label="역할" class="skill-filter" />
+          <ui:Label name="skillCount" class="skill-row__detail" picking-mode="Ignore" />
+        </ui:VisualElement>
         <ui:VisualElement class="terminal-skill-body">
           <ui:ScrollView name="skillPool" class="terminal-browser" />
           <ui:ScrollView name="skillPreview" class="terminal-preview" />
+        </ui:VisualElement>
+        <ui:VisualElement class="skill-confirm-row">
+          <ui:Label name="skillChange" class="skill-change" picking-mode="Ignore" />
+          <ui:Button name="skillEquipSelected" class="reward-slot__take skill-confirm-button" text="선택 없음" />
         </ui:VisualElement>
         <ui:Label name="skillMessage" class="terminal-feedback hidden" text="" picking-mode="Ignore" />
       </ui:VisualElement>

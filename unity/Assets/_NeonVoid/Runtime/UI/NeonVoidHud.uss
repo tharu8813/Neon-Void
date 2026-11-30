@@ -1752,3 +1752,15 @@
 .terminal-feedback { color: rgb(135, 237, 196); white-space: normal; font-size: 13px; margin-top: 5px; }
 .terminal-search { min-width: 180px; margin-left: 4px; }
 .terminal-search .unity-base-field__label { min-width: 42px; color: rgb(198, 219, 235); }
+
+/* G5 skill terminal: keep the commit action outside the scrolling detail. */
+.skill-toolbar { justify-content: flex-start; }
+.skill-filter { min-width: 120px; margin-left: 8px; margin-right: 8px; }
+.skill-filter .unity-base-field__label { min-width: 34px; color: rgb(198, 219, 235); }
+.skill-browser-item { min-height: 46px; white-space: normal; margin-bottom: 3px; }
+.skill-preview-heading { flex-shrink: 1; min-width: 0; }
+.skill-preview-caption { color: rgb(144, 199, 216); font-size: 11px; margin-bottom: 8px; white-space: normal; }
+.skill-confirm-row { flex-direction: row; align-items: center; flex-shrink: 0; padding: 8px; margin-top: 7px; background-color: rgb(18, 30, 48); }
+.skill-change { flex-grow: 1; flex-shrink: 1; white-space: normal; font-size: 13px; color: rgb(205, 233, 245); }
+.skill-confirm-button { min-width: 140px; min-height: 34px; flex-shrink: 0; margin-left: 8px; }
+.skill-confirm-button:disabled { opacity: 0.45; }
