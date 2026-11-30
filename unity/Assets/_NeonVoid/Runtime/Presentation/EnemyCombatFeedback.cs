@@ -12,6 +12,8 @@ namespace NeonVoid.Presentation
     {
         private const int RingSegments = 32;
         private const int ShieldSegments = 8;
+        private const int CriticalSegments = 16;
+        public const float CriticalHitSeconds = 0.26f;
         public const float ShieldHitSeconds = 0.22f;
         public const float HitSeconds = 0.18f;
         private EnemyAgent _agent;
@@ -38,6 +40,7 @@ namespace NeonVoid.Presentation
         private float _shieldHitUntil = float.NegativeInfinity;
         private float _floorY;
         private float _hitUntil = float.NegativeInfinity;
+        private float _criticalHitUntil = float.NegativeInfinity;
 
         public bool WarningVisible => _warning != null && _warning.enabled;
         public bool HitVisible => _hit != null && _hit.enabled;
@@ -68,7 +71,7 @@ namespace NeonVoid.Presentation
 
         private void ClearHits()
         {
-            _hitUntil = _shieldHitUntil = float.NegativeInfinity;
+            _hitUntil = _shieldHitUntil = _criticalHitUntil = float.NegativeInfinity;
             Hide(_hit);
             Hide(_shieldHit);
         }
@@ -85,7 +88,14 @@ namespace NeonVoid.Presentation
                 return;
             float now = Time.time;
             if (outcome.HealthRemoved > 0f)
-                _hitUntil = now + HitSeconds;
+            {
+                // Separate windows keep rapid ordinary hits from immediately replacing
+                // a confirmed critical. Only actual HP loss may start either window.
+                if (outcome.Resolution.IsCritical)
+                    _criticalHitUntil = now + CriticalHitSeconds;
+                else
+                    _hitUntil = now + HitSeconds;
+            }
             if (outcome.ShieldAbsorbed > 0f)
                 _shieldHitUntil = now + ShieldHitSeconds;
         }
@@ -107,7 +117,8 @@ namespace NeonVoid.Presentation
             float now = Time.time;
             // Do not replay an old impact when optional effects are re-enabled.
             if (!PresentationOptions.HitRings) ClearHits();
-            bool showHit = now < _hitUntil;
+            bool showCritical = now < _criticalHitUntil;
+            bool showHit = showCritical || now < _hitUntil;
             bool showShield = now < _shieldHitUntil;
             if (!showWarning && !showHit && !showShield)
             {
@@ -192,13 +203,32 @@ namespace NeonVoid.Presentation
             {
                 if (EnsureLine(ref _hit, "Confirmed health loss ring", RingSegments, true))
                 {
-                    float remaining = Mathf.Clamp01((_hitUntil - now) / HitSeconds);
-                    float reach = radius + Mathf.Lerp(0.48f, 0.18f, remaining);
+                    float remaining = Mathf.Clamp01(showCritical
+                        ? (_criticalHitUntil - now) / CriticalHitSeconds
+                        : (_hitUntil - now) / HitSeconds);
                     Vector3 ringCenter = center + Vector3.up * 0.075f;
-                    for (int i = 0; i < RingSegments; i++)
-                        _hit.SetPosition(i, ringCenter + RingDirections[i] * reach);
-                    _hit.widthMultiplier = 0.13f;
-                    _hit.startColor = _hit.endColor = new Color(1f, 0.82f, 0.75f, remaining);
+                    int count = showCritical ? CriticalSegments : RingSegments;
+                    if (_hit.positionCount != count) _hit.positionCount = count;
+                    if (showCritical)
+                    {
+                        // Eight-point impact silhouette, not a damage or collision radius.
+                        // Its tips remain inside the independent shield octagon.
+                        float outer = radius + Mathf.Lerp(0.55f, 0.34f, remaining);
+                        float inner = radius + Mathf.Lerp(0.30f, 0.12f, remaining);
+                        for (int i = 0; i < count; i++)
+                            _hit.SetPosition(i, ringCenter +
+                                RingDirections[i * (RingSegments / CriticalSegments)] * ((i & 1) == 0 ? outer : inner));
+                        _hit.widthMultiplier = 0.20f;
+                        _hit.startColor = _hit.endColor = new Color(1f, 0.80f, 0.30f, remaining);
+                    }
+                    else
+                    {
+                        float reach = radius + Mathf.Lerp(0.48f, 0.18f, remaining);
+                        for (int i = 0; i < count; i++)
+                            _hit.SetPosition(i, ringCenter + RingDirections[i] * reach);
+                        _hit.widthMultiplier = 0.13f;
+                        _hit.startColor = _hit.endColor = new Color(1f, 0.82f, 0.75f, remaining);
+                    }
                     _hit.enabled = true;
                 }
             }

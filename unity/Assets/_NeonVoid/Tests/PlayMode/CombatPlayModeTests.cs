@@ -1628,6 +1628,90 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator CriticalImpactUsesResolvedHealthLossAndReusesOrdinaryRenderer()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            CombatActor enemy = _arena.Enemies[0];
+            PrototypeArena.MakeChaser(enemy);
+            var feedback = enemy.gameObject.AddComponent<EnemyCombatFeedback>();
+            yield return _arena.Tick(1);
+            var hit = new DamageRequest { Flat = 1f, Type = DamageType.True, CanCrit = true };
+
+            enemy.ReceiveDamage(hit, _arena.Player.Stats);
+            feedback.Refresh();
+            var ring = enemy.transform.Find("Confirmed health loss ring").GetComponent<LineRenderer>();
+            Assert.AreEqual(32, ring.positionCount);
+            float ordinaryWidth = ring.widthMultiplier;
+
+            DamageOutcome crit = enemy.ReceiveDamage(hit, _arena.Player.Stats, critRolled: true);
+            Assert.IsTrue(crit.Resolution.IsCritical);
+            Assert.Greater(crit.HealthRemoved, 0f);
+            feedback.Refresh();
+            Assert.AreSame(ring, enemy.transform.Find("Confirmed health loss ring").GetComponent<LineRenderer>());
+            Assert.AreEqual(16, ring.positionCount);
+            Assert.Greater(ring.widthMultiplier, ordinaryWidth);
+            Vector3 center = (ring.GetPosition(0) + ring.GetPosition(8)) * 0.5f;
+            Assert.Greater(Vector3.Distance(center, ring.GetPosition(0)),
+                Vector3.Distance(center, ring.GetPosition(1)));
+            Assert.IsEmpty(ring.GetComponentsInChildren<Collider>());
+
+            enemy.ReceiveDamage(hit, _arena.Player.Stats);
+            feedback.Refresh();
+            Assert.AreEqual(16, ring.positionCount, "ordinary hits must not erase a live critical cue");
+            yield return _arena.Tick(30);
+            feedback.Refresh();
+            Assert.IsFalse(feedback.HitVisible);
+
+            enemy.ReceiveDamage(hit, _arena.Player.Stats);
+            feedback.Refresh();
+            Assert.AreEqual(32, ring.positionCount);
+            Assert.AreEqual(ordinaryWidth, ring.widthMultiplier);
+            enemy.ReceiveDamage(hit, _arena.Player.Stats, critRolled: true);
+            feedback.Refresh();
+            Assert.AreEqual(16, ring.positionCount);
+            feedback.enabled = false;
+            feedback.enabled = true;
+            feedback.Refresh();
+            Assert.IsFalse(feedback.HitVisible);
+        }
+
+        [UnityTest]
+        public IEnumerator CriticalImpactRequiresAllowedCritAndActualHealthDamage()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            CombatActor enemy = _arena.Enemies[0];
+            PrototypeArena.MakeChaser(enemy);
+            var feedback = enemy.gameObject.AddComponent<EnemyCombatFeedback>();
+            yield return _arena.Tick(1);
+            var hit = new DamageRequest { Flat = 1f, Type = DamageType.True, CanCrit = true };
+            enemy.Shields.Grant("crit-cue-test", 10f, _arena.Runner.TickIndex, 120);
+            DamageOutcome absorbed = enemy.ReceiveDamage(hit, _arena.Player.Stats, critRolled: true);
+            Assert.IsTrue(absorbed.Resolution.IsCritical);
+            Assert.AreEqual(0f, absorbed.HealthRemoved);
+            feedback.Refresh();
+            Assert.IsTrue(feedback.ShieldHitVisible);
+            Assert.IsFalse(feedback.HitVisible);
+            Assert.IsNull(enemy.transform.Find("Confirmed health loss ring"));
+
+            enemy.ApplyStatus(StatusEffectId.Invulnerable, 1f, durationTicksOverride: 60);
+            DamageOutcome blocked = enemy.ReceiveDamage(hit, _arena.Player.Stats, critRolled: true);
+            Assert.IsTrue(blocked.Nullified);
+            feedback.Refresh();
+            Assert.IsFalse(feedback.HitVisible);
+            yield return _arena.Tick(130);
+            hit.CanCrit = false;
+            DamageOutcome ordinary = enemy.ReceiveDamage(hit, _arena.Player.Stats, critRolled: true);
+            Assert.IsFalse(ordinary.Resolution.IsCritical);
+            Assert.Greater(ordinary.HealthRemoved, 0f);
+            feedback.Refresh();
+            Assert.AreEqual(32, enemy.transform.Find("Confirmed health loss ring").GetComponent<LineRenderer>().positionCount);
+        }
+
+        [UnityTest]
         public IEnumerator ShieldImpactCueDistinguishesAbsorbedMixedAndNullifiedHits()
         {
             _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
