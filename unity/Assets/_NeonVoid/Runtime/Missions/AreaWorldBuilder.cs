@@ -143,13 +143,16 @@ namespace NeonVoid.Missions
         [Tooltip("Enemy prefab. A Prototype primitive with an EnemyAgent is built when empty.")]
         [SerializeField] private GameObject enemyPrefab;
 
+        public const float DefaultEliteHealthMultiplier = 2.5f;
+        public const float DefaultEliteDamageMultiplier = 1.5f;
+
         [Tooltip(
             "[초안] a 정예's health, as a multiple of its archetype's. docs/01 calls enemy.elite " +
             "환경 변이·강인함 and neither exists, so this stands in for it.")]
-        [SerializeField, Min(1f)] private float draftEliteHealthMultiplier = 2.5f;
+        [SerializeField, Min(1f)] private float draftEliteHealthMultiplier = DefaultEliteHealthMultiplier;
 
         [Tooltip("[초안] a 정예's attack damage, as a multiple of its archetype's.")]
-        [SerializeField, Min(1f)] private float draftEliteDamageMultiplier = 1.5f;
+        [SerializeField, Min(1f)] private float draftEliteDamageMultiplier = DefaultEliteDamageMultiplier;
 
         [Tooltip("Team the devices and the boss belong to, so the player's fire can reach them.")]
         [SerializeField] private int hostileTeamId = 1;
@@ -543,32 +546,10 @@ namespace NeonVoid.Missions
         private CombatActor SpawnEnemy(in AreaEnemySpawn spawn, AreaLayout layout, Transform parent, int index,
             AreaNavigation navigation, NeonVoid.Presentation.EnemyHardwareVisual visuals, int purified)
         {
-            EnemyArchetype archetype = EnemyArchetypeCatalog.ForHardware(
-                layout.Spec.Hardware, spawn.Archetype, purified);
-            // G3 onboarding: learn the hardware's attacks before facing its full stat block.
-            // Keep the later-area baseline and the existing mutation/environment multipliers.
-            float introduction = Mathf.Lerp(0.60f, 1f, purified / 3f);
-            archetype.MaxHealth *= introduction;
-            archetype.AttackDamage *= Mathf.Lerp(0.70f, 1f, purified / 3f);
-            archetype.Brain.RequiresLineOfSight = true;
-            if (spawn.IsElite)
-            {
-                archetype.DocumentId = $"enemy.elite({archetype.DocumentId})";
-                archetype.MaxHealth *= Mathf.Lerp(1.45f, draftEliteHealthMultiplier, purified / 3f);
-                archetype.AttackDamage *= draftEliteDamageMultiplier;
-            }
-
-            // [확정] docs/01 section 5: 변이발생 - 일부 개체 능력 상승. Applied to the archetype
-            // for the same reason the elite multiplier is: EnemyAgent writes the archetype's
-            // stats onto the actor again in its own Start, so boosting the actor would be
-            // silently undone on the frame the room opens.
             bool mutated = _mutated != null && index < _mutated.Length && _mutated[index];
-            if (mutated)
-            {
-                archetype.DocumentId = $"enemy.mutated{_mutationLevel}({archetype.DocumentId})";
-                archetype.MaxHealth *= AreaMutation.HealthMultiplier(_mutationLevel);
-                archetype.AttackDamage *= AreaMutation.DamageMultiplier(_mutationLevel);
-            }
+            EnemyArchetype archetype = GeneratedEnemyArchetype(layout.Spec.Hardware, spawn.Archetype,
+                purified, spawn.IsElite, mutated ? _mutationLevel : AreaMutation.NoMutation,
+                draftEliteHealthMultiplier, draftEliteDamageMultiplier);
 
             string name =
                 $"{(spawn.IsElite ? "정예 " : string.Empty)}{(mutated ? $"변이{_mutationLevel} " : string.Empty)}" +
@@ -625,6 +606,32 @@ namespace NeonVoid.Missions
         /// exactly on the surface starts the frame intersecting it and is pushed somewhere.
         /// </summary>
         public const float PlayerStandingLiftUnits = 1.1f;
+
+        /// <summary>Shared generated-enemy tuning for runtime and analytical QA.
+        /// Scene-specific elite overrides are passed by the builder; the report uses defaults.</summary>
+        public static EnemyArchetype GeneratedEnemyArchetype(HardwareId hardware, EnemyArchetypeId role,
+            int purified, bool elite, int mutationLevel = AreaMutation.NoMutation,
+            float eliteHealth = DefaultEliteHealthMultiplier, float eliteDamage = DefaultEliteDamageMultiplier)
+        {
+            EnemyArchetype archetype = EnemyArchetypeCatalog.ForHardware(hardware, role, purified);
+            float progress = purified / 3f;
+            archetype.MaxHealth *= Mathf.Lerp(0.60f, 1f, progress);
+            archetype.AttackDamage *= Mathf.Lerp(0.70f, 1f, progress);
+            archetype.Brain.RequiresLineOfSight = true;
+            if (elite)
+            {
+                archetype.DocumentId = $"enemy.elite({archetype.DocumentId})";
+                archetype.MaxHealth *= Mathf.Lerp(1.45f, eliteHealth, progress);
+                archetype.AttackDamage *= eliteDamage;
+            }
+            if (mutationLevel > AreaMutation.NoMutation)
+            {
+                archetype.DocumentId = $"enemy.mutated{mutationLevel}({archetype.DocumentId})";
+                archetype.MaxHealth *= AreaMutation.HealthMultiplier(mutationLevel);
+                archetype.AttackDamage *= AreaMutation.DamageMultiplier(mutationLevel);
+            }
+            return archetype;
+        }
 
         /// <summary>
         /// Puts the player at the entrance, <b>through the motion simulation</b> when there is

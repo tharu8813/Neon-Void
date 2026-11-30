@@ -20,7 +20,6 @@ namespace NeonVoid.EditorTools
     public static class BalanceReportExporter
     {
         private const float BaseRate=2f; // AutoAttacker prototype serialized default
-        private const float EliteHealthMultiplier=2.5f; // AreaWorldBuilder serialized default
         private const uint Seed=20261130u;
         private const int Screens=10000;
         private static readonly DamageRequest Basic=new DamageRequest {AdRatio=1f,Type=DamageType.Physical,CanCrit=true};
@@ -89,7 +88,8 @@ namespace NeonVoid.EditorTools
             float cap=StatCaps.Draft().MaxAttacksPerSecond;
             var hits=new StringBuilder("build,investment_points,target,hp,armor,magic_resistance,expected_hit,interval_ticks,dps_full_uptime,ttk_seconds\n");
             var bosses=new StringBuilder("hardware,boss,pattern,warning_ticks,recovery_ticks,damage_type,damage_vs_base\n");
-            var areas=new StringBuilder("build,hardware,seed,effective_seed,normal,elite,objectives,dwell_seconds,combat_seconds_full_uptime,fast_scenario_seconds,slow_scenario_seconds,fast_vs_target,slow_vs_target\n");
+            var areas=new StringBuilder("build,hardware,seed,effective_seed,normal,elite,objectives,dwell_seconds,combat_seconds_full_uptime,fast_scenario_seconds,slow_scenario_seconds,fast_vs_target,slow_vs_target,purified_before,actual_full_clear_xp,generator_version\n");
+            var encounters=new StringBuilder("hardware,role,purified_before,elite,hp,attack_damage,attack_mode,projectiles,warning_ticks,recovery_ticks,attack_interval_ticks,damage_per_projectile_vs_base,all_projectiles_damage_vs_base,base_basic_dps,base_ttk_seconds,kill_xp\n");
             var growth=new StringBuilder("areas,nominal_mission_xp,nominal_mission_level,vaccine_xp_success,starting_vaccine_level,earned_points\n");
             var rewards=new StringBuilder("difficulty,purified,luck,missed,common_weight_fraction,rare_weight_fraction,legendary_weight_fraction,mythic_weight_fraction\n");
             var rolls=new StringBuilder("difficulty,purified,luck,screens,common,rare,legendary,mythic,empty,high_tier_screens,fallback_cards,mean_completed_drought,max_completed_drought,trailing_drought\n");
@@ -107,6 +107,26 @@ namespace NeonVoid.EditorTools
                 var boss=AreaWorldBuilder.PrototypeBossStats();
                 for(int i=0;i<cycle.PatternCount;i++) WritePattern(bosses,hardware,cycle.PatternAt(i),boss);
                 WritePattern(bosses,hardware,cycle.Gimmick,boss);
+                var roles=new HashSet<EnemyArchetypeId>(AreaGenerator.DraftArchetypeMixFor(hardware));
+                foreach(EnemyArchetypeId role in Enum.GetValues(typeof(EnemyArchetypeId)))
+                {
+                    if(!roles.Contains(role)) continue;
+                    for(int stage=0;stage<HardwareIds.All.Length;stage++)
+                    foreach(bool isElite in new[]{false,true})
+                    {
+                        var profile=AreaWorldBuilder.GeneratedEnemyArchetype(hardware,role,stage,isElite);
+                        var stats=profile.Stats();
+                        int shots=profile.EffectiveProjectileCount;
+                        var request=new DamageRequest { AdRatio=profile.AdRatio/shots,Type=DamageType.Physical };
+                        double perHit=BalanceAnalysis.ExpectedHit(request,stats,CombatStats.StartingVaccine());
+                        double dps=BalanceAnalysis.Dps(Basic,builds[0].Stats,stats,BaseRate,builds[0].RateFraction,cap,1);
+                        Row(encounters,hardware,role,stage,isElite,N(stats.MaxHealth),N(stats.AttackDamage),
+                            profile.AttackMode,shots,profile.Brain.UsesCharge?profile.Brain.ChargeTelegraphTicks:profile.WindupTicks,
+                            profile.Brain.UsesCharge?profile.Brain.ChargeRecoverTicks:0,profile.Brain.AttackIntervalTicks,
+                            N(perHit),N(perHit*shots),N(dps),N(BalanceAnalysis.SecondsToKill(stats.MaxHealth,dps)),
+                            isElite?MissionXpBudget.XpForEliteKill(stage):MissionXpBudget.XpForNormalKill(stage));
+                    }
+                }
                 for(uint offset=0;offset<3;offset++)
                 {
                     var spec=new AreaSpec(hardware,Seed+offset,3);
@@ -116,14 +136,15 @@ namespace NeonVoid.EditorTools
                         continue;
                     }
                     var objectives=AreaObjectives.For(hardware,layout.Objectives.Count);
+                    for(int stage=0;stage<HardwareIds.All.Length;stage++)
                     foreach(var build in builds)
                     {
                         double combat=0,dwell=0;
                         int normal=0,elite=0;
                         foreach(var spawn in layout.Enemies)
                         {
-                            var stats=EnemyArchetypeCatalog.Of(spawn.Archetype).Stats();
-                            if(spawn.IsElite){stats.MaxHealth*=EliteHealthMultiplier;elite++;}
+                            var stats=AreaWorldBuilder.GeneratedEnemyArchetype(hardware,spawn.Archetype,stage,spawn.IsElite).Stats();
+                            if(spawn.IsElite)elite++;
                             else normal++;
                             combat=SumTime(combat,Ttk(build,stats,cap));
                         }
@@ -138,8 +159,11 @@ namespace NeonVoid.EditorTools
                         dwell+=BossPatternCycle.DraftEntranceTicks/60.0;
                         double fast=BalanceAnalysis.AreaSeconds(combat,dwell,0.8,90);
                         double slow=BalanceAnalysis.AreaSeconds(combat,dwell,0.5,180);
+                        long actualXp=normal*MissionXpBudget.XpForNormalKill(stage)+elite*MissionXpBudget.XpForEliteKill(stage)+
+                            objectives.Length*MissionXpBudget.XpForObjective(stage)+MissionXpBudget.XpForBoss(stage);
+                        // Single-area estimates are not whole-mission clear times.
                         Row(areas,build.Name,hardware,spec.Seed,layout.EffectiveSeed,normal,elite,objectives.Length,
-                            N(dwell),N(combat),N(fast),N(slow),Target(fast),Target(slow));
+                            N(dwell),N(combat),N(fast),N(slow),"not_evaluated","not_evaluated",stage,actualXp,spec.GeneratorVersion);
                     }
                 }
             }
@@ -187,6 +211,7 @@ namespace NeonVoid.EditorTools
             File.WriteAllText(Path.Combine(output,"dps.csv"),hits.ToString());
             File.WriteAllText(Path.Combine(output,"boss-patterns.csv"),bosses.ToString());
             File.WriteAllText(Path.Combine(output,"area-scenarios.csv"),areas.ToString());
+            File.WriteAllText(Path.Combine(output,"generated-encounters.csv"),encounters.ToString());
             File.WriteAllText(Path.Combine(output,"growth.csv"),growth.ToString());
             File.WriteAllText(Path.Combine(output,"reward-weights.csv"),rewards.ToString());
             File.WriteAllText(Path.Combine(output,"reward-screens.csv"),rolls.ToString());
@@ -194,7 +219,10 @@ namespace NeonVoid.EditorTools
                 "Draft / analytical comparisons only\nUnity="+Application.unityVersion+
                 "\nSeed="+Seed+"\nNo skills, procs, misses, shields, regen, mutation, aim/travel, or multi-target DPS in damage model."+
                 "\nArea estimates assume sequential kills; uptime 80% + 90s or 50% + 180s overhead."+
-                "\nShared prototype boss/device stats, default elite x2.5, no scene overrides."+
+                "\nShared prototype boss/device stats; generated enemies use runtime hardware and stage scaling, default elite values, no scene overrides."+
+                "\nGenerated encounters report theoretical single-projectile and all-projectile damage, not hit probability or observed damage."+
+                "\nArea estimates compare one area at a time; whole-mission 8-12 minute target is not evaluated by this report."+
+                "\nActual full-clear XP sums per-event rounded awards; growth.csv remains the nominal curve reference."+
                 "\nReward weights are before availability fallback. Screen trials use fixed conditions, pity, no ownership or rerolls."+
                 "\nNo playtime or balance target has been validated.\nGeneration failures:\n"+warnings);
             EffectBalanceExporter.Export(output);
@@ -202,7 +230,6 @@ namespace NeonVoid.EditorTools
         }
 
         private static double SumTime(double a,double b)=>a<0||b<0?-1:a+b;
-        private static string Target(double seconds)=>seconds<0?"unattainable":seconds<480?"under":seconds>720?"over":"within";
         private static double Ttk(Build build,CombatStats defender,float cap)=>
             BalanceAnalysis.SecondsToKill(defender.MaxHealth,
                 BalanceAnalysis.Dps(Basic,build.Stats,defender,BaseRate,build.RateFraction,cap,1));

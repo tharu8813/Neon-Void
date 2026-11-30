@@ -152,6 +152,39 @@ namespace NeonVoid.Tests.PlayModeTests
         /// the only revive this project has, and it is what the combat tests use.
         /// </summary>
         [UnityTest]
+        public IEnumerator FiveGeneratedNormalDeathsReachFirstMissionLevelWithoutPermanentXp()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            AreaBuildResult area = BuildArea();
+            yield return _arena.Tick(1);
+            Assert.AreEqual(0L, Flow.Run.MissionXp);
+            long permanent = _store.Snapshot.vaccine.permanentXp;
+            int count = 0;
+            foreach (var gate in area.RoomGates)
+            {
+                for (int i = 0; i < gate.HeldCount && count < 5; i++)
+                {
+                    var occupant = gate.OccupantAt(i);
+                    if (occupant.IsElite || !occupant.Actor.IsAlive) continue;
+                    Assert.IsNotNull(occupant.Agent);
+                    Assert.AreEqual(occupant.Agent.Archetype.MaxHealth, occupant.Actor.Health.Max, 0.001f);
+                    PrototypeArena.Kill(occupant.Actor);
+                    count++;
+                    Assert.AreEqual(count * MissionXpBudget.XpForNormalKill(0), Flow.Run.MissionXp);
+                    Assert.AreEqual(count < 5 ? 1 : 2, Flow.Run.MissionLevel);
+                }
+                if (count == 5) break;
+            }
+            Assert.AreEqual(5, count);
+            Assert.AreEqual(5, Flow.EnemiesKilledInMission);
+            Assert.AreEqual(0, Flow.ElitesKilledInMission);
+            Assert.AreEqual(permanent, _store.Snapshot.vaccine.permanentXp);
+        }
+
+        [UnityTest]
         public IEnumerator AnEliteKillIsPaidAndCountedAsAnElite()
         {
             // GDD v1 section 5.4 pays 정예 처치 32 XP against 일반 처치 16, and MissionFlow keeps

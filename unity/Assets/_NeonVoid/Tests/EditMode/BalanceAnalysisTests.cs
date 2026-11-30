@@ -1,5 +1,7 @@
 using System.Linq;
 using NeonVoid.Combat;
+using NeonVoid.Combat.AI;
+using NeonVoid.Missions;
 using NeonVoid.Plugins;
 using NeonVoid.Progression;
 using NUnit.Framework;
@@ -35,6 +37,33 @@ namespace NeonVoid.Tests
             Assert.Greater(luck[2],baseline[2]);
             Assert.Greater(pity[2],luck[2]);
             Assert.AreEqual(0,pity[3]);
+        }
+
+        [Test]
+        public void GeneratedEnemyTuningMatchesOnboardingAndLateStageRules()
+        {
+            foreach (var hardware in HardwareIds.All)
+            foreach (EnemyArchetypeId role in System.Enum.GetValues(typeof(EnemyArchetypeId)))
+            {
+                var baseline = EnemyArchetypeCatalog.Of(role);
+                var first = AreaWorldBuilder.GeneratedEnemyArchetype(hardware, role, 0, false);
+                var late = AreaWorldBuilder.GeneratedEnemyArchetype(hardware, role, 4, false);
+                var elite = AreaWorldBuilder.GeneratedEnemyArchetype(hardware, role, 0, true);
+                Assert.AreEqual(baseline.MaxHealth * 0.6f, first.MaxHealth, 0.001f);
+                Assert.AreEqual(baseline.AttackDamage * 0.7f, first.AttackDamage, 0.001f);
+                Assert.AreEqual(baseline.MaxHealth, late.MaxHealth, 0.001f);
+                Assert.AreEqual(baseline.AttackDamage, late.AttackDamage, 0.001f);
+                Assert.AreEqual(first.MaxHealth * 1.45f, elite.MaxHealth, 0.001f);
+                Assert.AreEqual(first.AttackDamage * AreaWorldBuilder.DefaultEliteDamageMultiplier, elite.AttackDamage, 0.001f);
+                Assert.IsTrue(first.Brain.RequiresLineOfSight);
+                first.Validate(); late.Validate(); elite.Validate();
+                var middle = AreaWorldBuilder.GeneratedEnemyArchetype(hardware, role, 2, true, 1, 3f, 2f);
+                var clear = AreaWorldBuilder.GeneratedEnemyArchetype(hardware, role, 2, true, 0, 3f, 2f);
+                Assert.AreEqual(clear.MaxHealth * AreaMutation.HealthMultiplier(1), middle.MaxHealth, 0.001f);
+                Assert.AreEqual(clear.AttackDamage * AreaMutation.DamageMultiplier(1), middle.AttackDamage, 0.001f);
+            }
+            Assert.AreEqual(3, AreaWorldBuilder.GeneratedEnemyArchetype(HardwareId.Gpu, EnemyArchetypeId.Ranged, 0, false).EffectiveProjectileCount);
+            Assert.AreEqual(5, AreaWorldBuilder.GeneratedEnemyArchetype(HardwareId.Gpu, EnemyArchetypeId.Ranged, 2, false).EffectiveProjectileCount);
         }
 
         [Test]
