@@ -51,8 +51,10 @@ namespace NeonVoid.Core
         private readonly TickReceiverSet _receivers = new TickReceiverSet();
         private SimulationClock _clock;
 
-        /// <summary>Ticks run so far.</summary>
-        public long TickIndex => _clock?.TickIndex ?? 0L;
+        /// <summary>Currently executing tick, or last completed tick outside dispatch.
+        /// The clock reserves a whole frame's catch-up budget in Advance; receivers must
+        /// not observe its future index while an earlier tick is executing.</summary>
+        public long TickIndex { get; private set; }
 
         /// <summary>Ticks abandoned because a frame exceeded the catch-up budget.</summary>
         public long DroppedTicks => _clock?.DroppedTicks ?? 0L;
@@ -97,7 +99,10 @@ namespace NeonVoid.Core
 
             long started = PerformanceCounters.StartTiming();
             for (int t = 0; t < ticks; ++t)
-                _receivers.Step(_clock.TickIndex - ticks + t + 1);
+            {
+                TickIndex = _clock.TickIndex - ticks + t + 1;
+                _receivers.Step(TickIndex);
+            }
             PerformanceCounters.RecordSimulation(started);
         }
     }

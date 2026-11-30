@@ -503,6 +503,64 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator ActorExpiresShieldsWithoutTakingDamage()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var actor = _arena.Player;
+            long start = _arena.Runner.TickIndex;
+            actor.Shields.Grant("expiry-test", 10f, start, 3);
+            var receiver = (NeonVoid.Core.ISimulationTickReceiver)actor;
+            receiver.OnSimulationTick(start + 3);
+            Assert.AreEqual(10f, actor.Shields.Total, "approved expiry tick is inclusive");
+            receiver.OnSimulationTick(start + 4);
+            Assert.AreEqual(0, actor.Shields.LayerCount);
+            Assert.AreEqual(actor.Health.Max, actor.Health.Current);
+        }
+
+        private sealed class TickIndexProbe : NeonVoid.Core.ISimulationTickReceiver
+        {
+            private readonly NeonVoid.Core.SimulationRunner _runner;
+            public int Calls;
+            public bool Mismatch;
+            public TickIndexProbe(NeonVoid.Core.SimulationRunner runner) => _runner = runner;
+            public int TickOrder => NeonVoid.Core.SimulationRunner.Order.Input;
+            public void OnSimulationTick(long tickIndex)
+            {
+                Calls++;
+                Mismatch |= _runner.TickIndex != tickIndex;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator CatchUpFrameExposesEachExecutingTickInsteadOfTheReservedEnd()
+        {
+            _arena = PrototypeArena.Build();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var runner = _arena.Runner;
+            var probe = new TickIndexProbe(runner);
+            runner.Register(probe);
+            float previous = Time.captureDeltaTime;
+            try
+            {
+                Time.captureDeltaTime = (float)(NeonVoid.Core.SimulationClock.TickDeltaSeconds * 4.1);
+                yield return null;
+                yield return null;
+                Assert.GreaterOrEqual(probe.Calls, 4, "no catch-up batch was exercised");
+                Assert.IsFalse(probe.Mismatch, "a receiver observed another tick's time");
+            }
+            finally
+            {
+                Time.captureDeltaTime = previous;
+                runner.Unregister(probe);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator ReviveRestoresOnlyCollidersThatWereEnabledBeforeDeath()
         {
             _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));

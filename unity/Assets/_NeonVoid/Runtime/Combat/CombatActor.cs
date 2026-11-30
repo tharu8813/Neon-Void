@@ -316,6 +316,10 @@ namespace NeonVoid.Combat
             if (!IsAlive)
                 return;
 
+            // A shield's final tick is inclusive under the approved policy. Expire
+            // even when nobody attacks so the HUD and the next hit see the same layers.
+            Shields.Expire(tickIndex);
+
             // An expiry changes what the stat snapshot should say, so the next read recomputes.
             _periodicEvents.Clear();
             IReadOnlyList<StatusEffectId> expired = _status.Tick(_periodicEvents);
@@ -607,6 +611,7 @@ namespace NeonVoid.Combat
             _health = HealthPool.Full(_baseStats.MaxHealth);
             _mana = ManaPool.ForStats(_baseStats);
             _status.Clear();
+            Shields.Clear();
             _statsDirty = true;
 
             Revived?.Invoke(this);
