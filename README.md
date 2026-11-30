@@ -1,6 +1,6 @@
 # NEON VOID · Unity Rework
 
-**새 프로젝트 선언 (2026-11-20):** 과거 Godot 프로젝트는 폐기되었고, 여기에는 존재하지 않습니다. `unity/`는 Unity 6.3 LTS 기반의 **신규 개발 출발점**, `python/`은 **절대 수정·삭제하지 않는 레퍼런스 게임**입니다. 현재 Unity 구현은 P5(5개 하드웨어 콘텐츠)까지 진행 중이며, 아래 진행 현황과 검증 한계를 함께 확인하세요.
+**새 프로젝트 선언 (2026-11-20):** 과거 Godot 프로젝트는 폐기되었고, 여기에는 존재하지 않습니다. `unity/`는 Unity 6.3 LTS 기반의 **신규 개발 출발점**, `python/`은 **절대 수정·삭제하지 않는 레퍼런스 게임**입니다. 현재 위치와 다음 작업은 [`docs/ROADMAP.md`](docs/ROADMAP.md)에 있습니다. 타이틀(`Title`) 씬에서 시작해 세이브 파일을 고르면 루프 씬으로 들어갑니다.
 
 ## 60초 온보딩
 
@@ -8,7 +8,7 @@
 2. 이 저장소의 **`unity/` 폴더**를 Unity Hub에서 프로젝트로 추가해 엽니다. 저장소 루트가 아닌 `unity/`를 선택하세요.
 3. 최초 패키지 임포트 완료 후 `Tools > Neon Void > Generate Prototype Scene` 선택. 생성되는 씬 `Assets/_NeonVoid/Scenes/Prototype_Bootstrap.unity`를 엽니다.
 4. Play로 임시 그레이박스 이동·카메라 테스트를 확인합니다. **실제 게임 완성이나 Unity 기기 검수 완료를 뜻하지 않습니다.**
-5. Claude Code를 **저장소 루트**에서 실행하고 `CLAUDE.md` → `docs/00_MASTER_GDD.md` → `docs/10_FIRST_TASK.md` 순서로 읽게 하세요.
+5. Claude Code를 **저장소 루트**에서 실행하고 `CLAUDE.md` → `docs/00_MASTER_GDD.md` → `docs/ROADMAP.md` 순서로 읽게 하세요.
 
 > Unity Editor는 이 결과물을 만든 환경에서 실행할 수 없어, 에디터 컴파일·씬 생성·실기기 플레이는 미검증입니다. 첫 작업은 반드시 패키지 복원, 컴파일, EditMode/PlayMode 검증을 수행해야 합니다.
 
@@ -24,10 +24,10 @@
 | [`docs/04_PROGRESSION_AND_SAVE.md`](docs/04_PROGRESSION_AND_SAVE.md) | 복제 3회·4번째 사망·DB·영수증·저장 트랜잭션 |
 | [`docs/05_UI_VISUAL_AUDIO.md`](docs/05_UI_VISUAL_AUDIO.md) | UI/UX·연출·아트/사운드 지침 |
 | [`docs/06_UNITY_ARCHITECTURE.md`](docs/06_UNITY_ARCHITECTURE.md) | Unity 기술 선택·모듈/폴더 경계·패키지 |
-| [`docs/07_ROADMAP_QA.md`](docs/07_ROADMAP_QA.md) | 단계별 개발과 자동/실기기 검수 |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | **현재 위치와 다음 마일스톤** (빠진 기능·리워크·결정 대기) |
+| [`docs/07_ROADMAP_QA.md`](docs/07_ROADMAP_QA.md) | 단계(P0~P9) 게이트와 구현·검증 기록 |
 | [`docs/08_DECISIONS_AND_CONFLICTS.md`](docs/08_DECISIONS_AND_CONFLICTS.md) | 확정·초안·미확정, 이전 기획과의 충돌 관리 |
 | [`docs/09_EXTERNAL_ASSETS.md`](docs/09_EXTERNAL_ASSETS.md) | **외부 에셋·라이브러리 사용 허용 정책**, 검증·라이선스 |
-| [`docs/10_FIRST_TASK.md`](docs/10_FIRST_TASK.md) | 클로드 코드가 바로 수행할 첫 개발 단위 |
 | [`docs/NEON_VOID_GDD_V1.md`](docs/NEON_VOID_GDD_V1.md) | 역사적 원문 보관. **새 명세와 충돌하면 00~10 우선** |
 
 ## 핵심 규칙 요약

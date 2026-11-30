@@ -5,7 +5,7 @@ Unity 6.3 LTS 기반의 신규 3D 탑다운 싱글플레이 로그라이트 게�
 
 1. `docs/00_MASTER_GDD.md` (우선 기획), `docs/08_DECISIONS_AND_CONFLICTS.md` (미결정·충돌)
 2. 해당 작업에 관련된 전문 문서 (`01`~`06`)
-3. `docs/07_ROADMAP_QA.md`와 `docs/10_FIRST_TASK.md`
+3. `docs/ROADMAP.md` (다음에 할 일과 순서), `docs/07_ROADMAP_QA.md` (단계 게이트와 검증 기록)
 4. 근거 확인이 필요할 때만 역사적 `docs/NEON_VOID_GDD_V1.md`와 `python/`을 **읽기 전용** 조사한다.
 
 ## Non-negotiable rules
@@ -40,5 +40,5 @@ Unity 6.3 LTS 기반의 신규 3D 탑다운 싱글플레이 로그라이트 게�
 4. 완료 보고: 변경 파일, 의도, 실제 실행 명령, 성공/실패/미실행, 남은 위험, 다음 단계, 스크린샷/로그 경로.
 5. 미확정 정책은 결정을 기다릴 수 있는 인터페이스로 분리한다. 임시 모의 구현은 `Prototype` 표기를 붙이고 상용 동작으로 혼동하지 않는다.
 
-## First job
-`docs/10_FIRST_TASK.md`의 **P0 프로젝트 부트스트랩·컴파일·입력·카메라 증명**을 먼저 끝낸다. 지금 포함된 Editor-generated 프로토타입 코드는 실제 Unity 실행 검증 전까지 시범 자료이다. 이후에 저장·보상·게임 루프 순서로 진행한다.
+## Next job
+`docs/ROADMAP.md`의 마일스톤을 위에서부터 진행한다. P0 부트스트랩(`docs/archive/10_FIRST_TASK.md`)은 완료되어 보관했다. 항목을 끝내면 ROADMAP의 상태를 갱신한다.
