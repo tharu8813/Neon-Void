@@ -10,6 +10,8 @@ namespace NeonVoid.Combat
     public sealed class CombatPhysicsQuery : IDisposable
     {
         public const int Capacity=16;
+        // Retention limit only, never a hit/actor limit.
+        public const int MaxBufferCapacity=128;
         public const int MaxRetained=16;
         private static readonly Stack<CombatPhysicsQuery> Idle=new Stack<CombatPhysicsQuery>();
         private static readonly IComparer<RaycastHit> DistanceOrder=new DistanceComparer();
@@ -17,6 +19,7 @@ namespace NeonVoid.Combat
         private RaycastHit[] _sweepBuffer, _hits;
         private ProjectileHitLedger _ledger;
         private bool _rented;
+        private int _overlapWritten, _sweepWritten;
         public int Count {get;private set;}
         public bool UsedFullQuery {get;private set;}
         private sealed class DistanceComparer : IComparer<RaycastHit>
@@ -48,11 +51,20 @@ namespace NeonVoid.Combat
                 if(q._overlapBuffer==null) q._overlapBuffer=new Collider[Capacity];
                 q._overlaps=q._overlapBuffer;
                 q.Count=Physics.OverlapSphereNonAlloc(center,radius,q._overlaps,~0,QueryTriggerInteraction.Ignore);
-                if(q.Count==Capacity)
+                q._overlapWritten=q.Count;
+                if(q.Count==q._overlapBuffer.Length)
                 {
                     q._overlaps=Physics.OverlapSphere(center,radius,~0,QueryTriggerInteraction.Ignore);
                     q.Count=q._overlaps.Length;
                     q.UsedFullQuery=true;
+                    // Learn the density for the next lease. The current full query is
+                    // authoritative; a saturated non-alloc query may have omitted hits.
+                    int next=CapacityFor(q._overlapBuffer.Length,q.Count);
+                    if(next>q._overlapBuffer.Length)
+                    {
+                        q._overlapBuffer=new Collider[next];
+                        q._overlapWritten=0;
+                    }
                 }
                 return q;
             }
@@ -70,18 +82,40 @@ namespace NeonVoid.Combat
                     if(q._sweepBuffer==null) q._sweepBuffer=new RaycastHit[Capacity];
                     q._hits=q._sweepBuffer;
                     q.Count=Physics.SphereCastNonAlloc(origin,radius,direction,q._hits,distance,~0,QueryTriggerInteraction.Ignore);
+                    q._sweepWritten=q.Count;
                 }
-                if(q._hits==null || q.Count==Capacity)
+                bool saturated=q._hits!=null && q.Count==q._sweepBuffer.Length;
+                if(q._hits==null || saturated)
                 {
                     q._hits=Physics.SphereCastAll(origin,radius,direction,distance,~0,QueryTriggerInteraction.Ignore);
                     q.Count=q._hits.Length;
                     q.UsedFullQuery=true;
+                    // Initial overlap still requires SphereCastAll; only non-alloc
+                    // saturation teaches the next lease a larger buffer size.
+                    if(saturated)
+                    {
+                        int next=CapacityFor(q._sweepBuffer.Length,q.Count);
+                        if(next>q._sweepBuffer.Length)
+                        {
+                            q._sweepBuffer=new RaycastHit[next];
+                            q._sweepWritten=0;
+                        }
+                    }
                 }
                 Array.Sort(q._hits,0,q.Count,DistanceOrder);
                 return q;
             }
             catch {q.Dispose();throw;}
         }
+        private static int CapacityFor(int current,int fullCount)
+        {
+            // Reserve one spare slot so an exactly full buffer never masquerades as
+            // a complete result. Bound retained memory; huge queries still use full results.
+            while(current<=fullCount && current<MaxBufferCapacity)
+                current*=2;
+            return current;
+        }
+
         /// <summary>Tests solid scenery between actors using the same filtering as shots.</summary>
         public static bool HasClearPath(Vector3 from, Vector3 to, float radius = 0.05f)
         {
@@ -120,8 +154,9 @@ namespace NeonVoid.Combat
         {
             if(!_rented) return;
             _rented=false;
-            if(_overlapBuffer!=null) Array.Clear(_overlapBuffer,0,_overlapBuffer.Length);
-            if(_sweepBuffer!=null) Array.Clear(_sweepBuffer,0,_sweepBuffer.Length);
+            if(_overlapWritten>0) Array.Clear(_overlapBuffer,0,_overlapWritten);
+            if(_sweepWritten>0) Array.Clear(_sweepBuffer,0,_sweepWritten);
+            _overlapWritten=0; _sweepWritten=0;
             _overlaps=null; _hits=null; _ledger?.ResetForReuse();
             Count=0; UsedFullQuery=false;
             if(Idle.Count<MaxRetained) Idle.Push(this);

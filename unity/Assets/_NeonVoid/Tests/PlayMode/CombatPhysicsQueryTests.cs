@@ -38,7 +38,6 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(CombatPhysicsQuery.Capacity+5,expected.Length);
             using(var outer=CombatPhysicsQuery.Overlap(center,8f))
             {
-                Assert.IsTrue(outer.UsedFullQuery);
                 var actual=new List<Collider>();
                 for(int i=0;i<outer.Count;i++) actual.Add(outer.ColliderAt(i));
                 CollectionAssert.AreEquivalent(expected,actual);
@@ -49,6 +48,13 @@ namespace NeonVoid.Tests.PlayModeTests
                     Assert.IsFalse(inner.UsedFullQuery);
                     for(int i=0;i<outer.Count;i++) Assert.AreSame(actual[i],outer.ColliderAt(i));
                 }
+            }
+            using(var warm=CombatPhysicsQuery.Overlap(center,8f))
+            {
+                Assert.IsFalse(warm.UsedFullQuery, "dense overlap should reuse its learned buffer");
+                var actual=new List<Collider>();
+                for(int i=0;i<warm.Count;i++) actual.Add(warm.ColliderAt(i));
+                CollectionAssert.AreEquivalent(expected,actual);
             }
             using(var empty=CombatPhysicsQuery.Overlap(other+Vector3.up*30f,1f))
                 Assert.AreEqual(0,empty.Count);
@@ -82,8 +88,35 @@ namespace NeonVoid.Tests.PlayModeTests
             }
             using(var dense=CombatPhysicsQuery.Sweep(origin-Vector3.right*2f,0.25f,Vector3.right,35f))
             {
-                Assert.IsTrue(dense.UsedFullQuery);
                 Assert.AreEqual(CombatPhysicsQuery.Capacity+6,dense.Count);
+            }
+            using(var warm=CombatPhysicsQuery.Sweep(origin-Vector3.right*2f,0.25f,Vector3.right,35f))
+            {
+                Assert.IsFalse(warm.UsedFullQuery, "dense sweep should reuse its learned buffer");
+                Assert.AreEqual(CombatPhysicsQuery.Capacity+6,warm.Count);
+                for(int i=1;i<warm.Count;i++)
+                    Assert.GreaterOrEqual(warm.HitAt(i).distance,warm.HitAt(i-1).distance);
+            }
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator BeyondRetentionLimitStillReturnsEveryCollider()
+        {
+            Vector3 center=new Vector3(3000f,3000f,3000f);
+            int count=CombatPhysicsQuery.MaxBufferCapacity+3;
+            for(int i=0;i<count;i++) Place(center+Vector3.right*(i*0.25f));
+            Physics.SyncTransforms();
+            for(int pass=0;pass<2;pass++)
+            {
+                using(var query=CombatPhysicsQuery.Overlap(center,40f))
+                {
+                    Assert.IsTrue(query.UsedFullQuery);
+                    Assert.AreEqual(count,query.Count);
+                    var unique=new HashSet<Collider>();
+                    for(int i=0;i<query.Count;i++) unique.Add(query.ColliderAt(i));
+                    Assert.AreEqual(count,unique.Count);
+                }
             }
             yield return null;
         }
