@@ -73,6 +73,40 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void BatchPreviewUsesActualAllocationAndExactPointShortfall()
+        {
+            var allocation = new[] { new VaccineStatInvestment(InvestableStat.Tenacity, 2, 3) };
+            var sheet = GrowthSheet.Build(Base(), allocation, 12, 3, true, "", 5);
+            var row = RowFor(sheet, InvestableStat.Tenacity);
+            Assert.AreEqual(5, row.RequestedSteps);
+            Assert.AreEqual(10, row.Cost);
+            Assert.AreEqual(3, row.InvestedPoints);
+            Assert.IsTrue(row.Affordable);
+            var expected = StatInvestments.Apply(Base(), new[] { new VaccineStatInvestment(InvestableStat.Tenacity, 7, 13) });
+            Assert.AreEqual(StatInvestments.Format(row.Stat, StatInvestments.ValueOf(expected, row.Stat)), row.Preview);
+            Assert.AreEqual(2, allocation[0].Steps);
+            var poor = RowFor(GrowthSheet.Build(Base(), allocation, 7, 3, true, "", 5), row.Stat);
+            Assert.AreEqual(3, poor.MissingPoints);
+            Assert.AreEqual("3p 부족", poor.PurchaseState(true));
+            Assert.IsFalse(poor.HasPreview);
+            StringAssert.Contains("90%", row.CapLabel);
+        }
+
+        [Test]
+        public void CacheInvalidatesWhenBatchChangesWithoutChangingCommittedState()
+        {
+            var cache = new GrowthSheetCache();
+            var vaccine = new VaccineSaveState { unusedStatPoints = 20 };
+            var basis = Base();
+            var single = cache.Read(basis, vaccine, true, "", 1);
+            var five = cache.Read(basis, vaccine, true, "", 5);
+            Assert.AreNotSame(single.Rows, five.Rows);
+            Assert.AreSame(five.Rows, cache.Read(basis, vaccine, true, "", 5).Rows);
+            Assert.AreEqual(RowFor(single, InvestableStat.AttackDamage).Current, RowFor(five, InvestableStat.AttackDamage).Current);
+            Assert.AreEqual(20, vaccine.unusedStatPoints);
+        }
+
+        [Test]
         public void TheClosedSheetDrawsNothing()
         {
             Assert.IsFalse(GrowthSheet.Closed.Shown);

@@ -66,3 +66,7 @@ User-reported runtime defects take precedence over feature expansion. Existing c
 ## G5 second terminal pass (plugin database)
 - Split owned-instance browser and detail pane; combine ownership, grade (including unknown), key/name/effect search and deterministic sorting. Render up to 30 rows per page without imposing any ownership limit. Show saved level, current catalogue ceiling and level multiplier, separate same-definition counts by holding, current and proposed destination/risk, and instance ID. Base effect text is explicitly labelled; no claim of exact runtime stacking or rerolled stats.
 - Move only the selected instance via existing acknowledged save command; guard action by terminal reach and current availability. No changes to ownership or level rules. Added combined filter/sort/identity regression. Native UI and commit verification remain pending.
+
+## G5 third terminal pass (vaccine growth)
+- Add 1/5/10-step atomic investment choices, actual allocation-based multi-step previews, exact costs/shortfalls and historical spent points. Show point allocation progress, affordable/invested filters, and draft combat caps where known. Clearly label permanent values before combat modifiers/caps; no new cap enforcement or growth rules.
+- Confirm free redistribution before committing; cancel/close clears confirmation. Guard purchase and reset with fresh hub/terminal/availability checks; existing acknowledged transaction remains authoritative. Added batch preview/shortfall and cache invalidation tests. Unity execution and final layout testing pending.

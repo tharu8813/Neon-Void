@@ -94,6 +94,12 @@ namespace NeonVoid.UI
         private readonly ActorVitalsOverlay _actorVitals = new ActorVitalsOverlay();
         private AreaMinimap _areaMap;
         private bool _growthOpen;
+        private int _growthBatch = 1, _growthCategory;
+        private bool _growthResetPending;
+        private DropdownField _growthQuantity, _growthFilter;
+        private Button _growthResetCancel;
+        private Label _growthSummary;
+        private ProgressBar _growthBudget;
         private string _previewSkillKey;
         private TextField _skillSearch;
         private DropdownField _skillFilter;
@@ -2164,6 +2170,12 @@ namespace NeonVoid.UI
         {
             if (!InHub || !hub.IsInReach(HubTerminalKind.Growth)) return;
             _growthOpen = true;
+            _growthBatch = 1;
+            _growthCategory = 0;
+            _growthResetPending = false;
+            _growthQuantity?.SetValueWithoutNotify("1단계");
+            _growthFilter?.SetValueWithoutNotify("전체");
+            _drawnGrowthRows = null;
             if (_growthRows != null) _growthRows.scrollOffset = Vector2.zero;
             Sound(AudioCue.UiClick);
             SuspendCombatInput(true);
@@ -2172,6 +2184,7 @@ namespace NeonVoid.UI
         public void CloseGrowthScreen()
         {
             _growthOpen = false;
+            _growthResetPending = false;
             Show(_growthPanel, false);
             SuspendCombatInput(false);
         }
@@ -2183,7 +2196,7 @@ namespace NeonVoid.UI
 
             bool inTheHub = hub.Flow == null || hub.Flow.Phase == MissionFlowPhase.Hub;
             bool atTerminal = inTheHub && hub.IsInReach(HubTerminalKind.Growth);
-            return GrowthSheet.From(hub.Growth, _growthOpen && atTerminal);
+            return _growthOpen && atTerminal ? hub.Growth.ReadSheet(_growthBatch) : GrowthSheet.Closed;
         }
 
         private void DrawGrowth(in GrowthSheet sheet)
@@ -2197,7 +2210,18 @@ namespace NeonVoid.UI
 
             bool rowsChanged=!ReferenceEquals(_drawnGrowthRows,sheet.Rows);
             if(rowsChanged)
-                SetText(_growthPoints, $"미사용 {sheet.UnusedPoints}p · 투자 {sheet.PointsSpent}p · 연결 {sheet.ConnectedCount}/{sheet.Rows.Count}");
+            {
+                SetText(_growthPoints, $"미사용 {sheet.UnusedPoints}p · 투자 {sheet.PointsSpent}p");
+                long total = (long)sheet.UnusedPoints + sheet.PointsSpent;
+                if (_growthBudget != null)
+                {
+                    _growthBudget.value = total > 0 ? (float)((double)sheet.PointsSpent / total) : 0f;
+                    _growthBudget.title = $"투자 {sheet.PointsSpent} / {total}p";
+                }
+                int affordable = 0;
+                foreach (var row in sheet.Rows) if (row.Affordable) affordable++;
+                SetText(_growthSummary, $"{_growthBatch}단계 기준 투자 가능 {affordable} / {sheet.ConnectedCount}종 · 영구 투자 수치 (전투 보정 전)");
+            }
             var vaccine = save != null && save.Store != null ? save.Store.Snapshot.vaccine : null;
             SetText(_growthPanel.Q<Label>("growthIdentity"), vaccine == null
                 ? "백신 저장 정보 없음"
@@ -2212,11 +2236,15 @@ namespace NeonVoid.UI
             Show(_growthRefusal, sheet.Refusal.Length > 0);
             SetText(_growthRefusal, sheet.Refusal);
 
-            if (_growthRedistribute != null && rowsChanged)
+            if (!sheet.CanInvest || sheet.PointsSpent <= 0) _growthResetPending = false;
+            if (_growthRedistribute != null)
             {
-                _growthRedistribute.text = $"무료 재분배 ({sheet.PointsSpent}p 회수)";
+                string text = _growthResetPending ? $"확인: 모든 투자 초기화 ({sheet.PointsSpent}p)" :
+                    $"무료 재분배 ({sheet.PointsSpent}p 회수)";
+                if (_growthRedistribute.text != text) _growthRedistribute.text = text;
                 _growthRedistribute.SetEnabled(sheet.CanInvest && sheet.PointsSpent > 0);
             }
+            Show(_growthResetCancel, _growthResetPending);
 
             // The table is twenty-two rows and changes only when a purchase lands. Rebuilding
             // it sixty times a second would be work for nothing.
@@ -2230,16 +2258,26 @@ namespace NeonVoid.UI
             if (_growthRows == null)
                 return;
 
+            Vector2 scroll = _growthRows.scrollOffset;
             _growthRows.Clear();
+            int displayed = 0;
 
             for (int pass = 0; pass < 2; pass++)
             {
                 if (pass == 1 && sheet.ConnectedCount == sheet.Rows.Count) continue;
-                _growthRows.Add(Line("growth-section", pass == 0 ? "투자 가능 능력치" : "아직 연결되지 않은 능력치"));
+                bool heading = false;
                 for (int i = 0; i < sheet.Rows.Count; ++i)
                 {
                 GrowthSheetRow row = sheet.Rows[i];
                 if (row.Connected != (pass == 0)) continue;
+                if (_growthCategory == 1 && !row.Affordable) continue;
+                if (_growthCategory == 2 && row.Steps <= 0) continue;
+                if (!heading)
+                {
+                    _growthRows.Add(Line("growth-section", pass == 0 ? "능력치" : "아직 연결되지 않은 능력치"));
+                    heading = true;
+                }
+                displayed++;
 
                 var line = new VisualElement();
                 line.AddToClassList("growth-row");
@@ -2255,6 +2293,9 @@ namespace NeonVoid.UI
                 if (row.Connected)
                 {
                     left.Add(GrowthValues(row));
+                    left.Add(Line("growth-row__remaining", $"누적 투자 {row.InvestedPoints}p · 이번 비용 {row.Cost}p"));
+                    if (row.CapLabel.Length > 0)
+                        left.Add(Line("growth-row__remaining", row.CapLabel));
                 }
                 else
                 {
@@ -2272,7 +2313,8 @@ namespace NeonVoid.UI
                 if (row.Affordable)
                 {
                     InvestableStat stat = row.Stat;
-                    var buy = new Button(() => Buy(stat)) { text = $"+1 · {row.Cost}p" };
+                    int steps = row.RequestedSteps;
+                    var buy = new Button(() => Buy(stat, steps)) { text = $"+{steps} · {row.Cost}p" };
                     left.Add(Line("growth-row__remaining", $"투자 후 잔여 {sheet.UnusedPoints - row.Cost}p"));
                     buy.AddToClassList("growth-row__buy");
                     line.Add(buy);
@@ -2291,6 +2333,8 @@ namespace NeonVoid.UI
                 _growthRows.Add(line);
                 }
             }
+            if (displayed == 0) _growthRows.Add(Line("growth-row__reason", "조건에 맞는 능력치가 없습니다."));
+            _growthRows.scrollOffset = scroll;
         }
 
         /// <summary>
@@ -2352,22 +2396,33 @@ namespace NeonVoid.UI
             }
         }
 
-        private void Buy(InvestableStat stat)
+        private void Buy(InvestableStat stat, int steps)
         {
-            if (hub == null || hub.Growth == null)
-                return;
-
-            // The sound follows the save's answer, not the click: a purchase the store refused
-            // must not be confirmed in the player's ear.
-            Sound(hub.Growth.TryInvest(stat) ? AudioCue.UiConfirm : AudioCue.UiRefuse);
+            var sheet = GatherGrowth();
+            if (!sheet.Shown || !sheet.CanInvest || steps != _growthBatch) return;
+            foreach (var row in sheet.Rows)
+                if (row.Stat == stat && row.Affordable)
+                {
+                    _growthResetPending = false;
+                    Sound(hub.Growth.TryInvest(stat, steps) ? AudioCue.UiConfirm : AudioCue.UiRefuse);
+                    DrawGrowth(GatherGrowth());
+                    return;
+                }
         }
 
         private void Redistribute()
         {
-            if (hub == null || hub.Growth == null)
+            var sheet = GatherGrowth();
+            if (!sheet.Shown || !sheet.CanInvest || sheet.PointsSpent <= 0) return;
+            if (!_growthResetPending)
+            {
+                _growthResetPending = true;
+                DrawGrowth(sheet);
                 return;
-
+            }
+            _growthResetPending = false;
             Sound(hub.Growth.TryRedistribute() ? AudioCue.UiConfirm : AudioCue.UiRefuse);
+            DrawGrowth(GatherGrowth());
         }
 
         /// <summary>
@@ -2680,6 +2735,39 @@ namespace NeonVoid.UI
             _growthRedistribute = root.Q<Button>("growthRedistribute");
             _growthRows = root.Q<ScrollView>("growthRows");
             _growthRefusal = root.Q<Label>("growthRefusal");
+            _growthBudget = root.Q<ProgressBar>("growthBudget");
+            _growthSummary = root.Q<Label>("growthSummary");
+            _growthQuantity = root.Q<DropdownField>("growthQuantity");
+            _growthFilter = root.Q<DropdownField>("growthFilter");
+            _growthResetCancel = root.Q<Button>("growthResetCancel");
+            if (_growthQuantity != null)
+            {
+                _growthQuantity.choices = new List<string> { "1단계", "5단계", "10단계" };
+                _growthQuantity.SetValueWithoutNotify("1단계");
+                _growthQuantity.RegisterValueChangedCallback(_ =>
+                {
+                    _growthBatch = _growthQuantity.index == 2 ? 10 : _growthQuantity.index == 1 ? 5 : 1;
+                    _growthResetPending = false;
+                    _drawnGrowthRows = null;
+                    DrawGrowth(GatherGrowth());
+                });
+            }
+            if (_growthFilter != null)
+            {
+                _growthFilter.choices = new List<string> { "전체", "투자 가능", "투자한 능력치" };
+                _growthFilter.SetValueWithoutNotify("전체");
+                _growthFilter.RegisterValueChangedCallback(_ =>
+                {
+                    _growthCategory = _growthFilter.index;
+                    _drawnGrowthRows = null;
+                    DrawGrowth(GatherGrowth());
+                });
+            }
+            if (_growthResetCancel != null) _growthResetCancel.clicked += () =>
+            {
+                _growthResetPending = false;
+                DrawGrowth(GatherGrowth());
+            };
 
             if (_growthRedistribute != null)
                 _growthRedistribute.clicked += Redistribute;

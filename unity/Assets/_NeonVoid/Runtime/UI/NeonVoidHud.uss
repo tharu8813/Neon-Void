@@ -1774,3 +1774,9 @@
 .database-pages Label { color: rgb(209, 226, 240); font-size: 12px; }
 #databaseMove { align-self: flex-end; margin-top: 8px; }
 .database-card .terminal-preview .database-destination { font-size: 12px; margin-bottom: 5px; }
+
+/* G5 growth planning */
+.growth-budget { height: 22px; flex-shrink: 0; margin-top: 5px; }
+.growth-budget .unity-progress-bar__progress { background-color: rgb(63, 173, 133); }
+#growthSummary { flex-grow: 1; flex-shrink: 1; white-space: normal; }
+#growthResetCancel { flex-shrink: 0; }

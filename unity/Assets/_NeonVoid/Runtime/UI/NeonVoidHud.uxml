@@ -106,6 +106,13 @@
         <ui:VisualElement class="terminal-toolbar">
           <ui:Label name="growthPoints" class="growth__points" text="" picking-mode="Ignore" />
           <ui:Button name="growthRedistribute" class="growth__redistribute" text="무료 재분배" />
+          <ui:Button name="growthResetCancel" class="settings__button hidden" text="취소" />
+        </ui:VisualElement>
+        <ui:ProgressBar name="growthBudget" low-value="0" high-value="1" class="growth-budget" picking-mode="Ignore" />
+        <ui:VisualElement class="terminal-toolbar">
+          <ui:DropdownField name="growthQuantity" label="투자 단위" class="skill-filter" />
+          <ui:DropdownField name="growthFilter" label="필터" class="skill-filter" />
+          <ui:Label name="growthSummary" class="growth-row__remaining" picking-mode="Ignore" />
         </ui:VisualElement>
         <ui:Label name="growthUnavailable" class="growth__unavailable hidden" text="" picking-mode="Ignore" />
         <ui:ScrollView name="growthRows" class="growth__rows terminal-growth-rows" />

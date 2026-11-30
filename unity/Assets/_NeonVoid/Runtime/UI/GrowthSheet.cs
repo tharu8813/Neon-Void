@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using NeonVoid.Combat.Stats;
 using NeonVoid.Combat;
 using NeonVoid.Progression;
 using NeonVoid.Progression.Save;
@@ -29,7 +31,10 @@ namespace NeonVoid.UI
             string current,
             string preview,
             string currentReduction,
-            string previewReduction)
+            string previewReduction,
+            int requestedSteps,
+            int unusedPoints,
+            int investedPoints)
         {
             Stat = stat;
             Name = name;
@@ -42,6 +47,9 @@ namespace NeonVoid.UI
             Preview = preview ?? string.Empty;
             CurrentReduction = currentReduction ?? string.Empty;
             PreviewReduction = previewReduction ?? string.Empty;
+            RequestedSteps = requestedSteps;
+            MissingPoints = Math.Max(0, cost - unusedPoints);
+            InvestedPoints = investedPoints;
         }
 
         public InvestableStat Stat { get; }
@@ -54,6 +62,27 @@ namespace NeonVoid.UI
 
         /// <summary>[초안] GDD v1 section 13.1's 소비 포인트 for one step.</summary>
         public int Cost { get; }
+        public int RequestedSteps { get; }
+        public int MissingPoints { get; }
+        public int InvestedPoints { get; }
+
+        public string CapLabel
+        {
+            get
+            {
+                var caps = StatCaps.Draft();
+                switch (Stat)
+                {
+                    case InvestableStat.CritChance: return $"전투 적용 상한 {caps.MaxCritChancePercent:0.#}%";
+                    case InvestableStat.PhysicalPenPercent:
+                    case InvestableStat.MagicPenPercent: return $"전투 적용 상한 {caps.MaxPenetrationPercent:0.#}%";
+                    case InvestableStat.Tenacity: return $"전투 적용 상한 {caps.MaxTenacityPercent:0.#}%";
+                    case InvestableStat.SkillHaste: return $"전투 적용 상한 {caps.MaxSkillHaste:0.#}";
+                    case InvestableStat.AttacksPerSecond: return $"최종 발사속도 상한 {caps.MaxAttacksPerSecond:0.##} 발/초";
+                    default: return string.Empty;
+                }
+            }
+        }
 
         /// <summary>Whether spending a point here would change anything.</summary>
         public bool Connected { get; }
@@ -82,7 +111,7 @@ namespace NeonVoid.UI
         /// <summary>Whether a 구매 후 value exists to draw beside the current one.</summary>
         public bool HasPreview => !string.IsNullOrEmpty(Preview);
         public string PurchaseState(bool canInvest) => !Connected ? "미연결" :
-            !canInvest ? "저장 불가" : Affordable ? "투자 가능" : $"{Cost}p 부족";
+            !canInvest ? "저장 불가" : Affordable ? "투자 가능" : $"{MissingPoints}p 부족";
 
         public override string ToString() =>
             $"{Name} x{Steps} · {Current}" + (HasPreview ? $" -> {Preview}" : string.Empty);
@@ -203,8 +232,11 @@ namespace NeonVoid.UI
             int unusedPoints,
             int pointsSpent,
             bool canInvest,
-            string refusal)
+            string refusal,
+            int requestedSteps = 1)
         {
+            if (requestedSteps < 1 || requestedSteps > 10)
+                throw new ArgumentOutOfRangeException(nameof(requestedSteps));
             CombatStats now = StatInvestments.Apply(uninvested, allocation);
 
             StatInvestmentStep[] table = StatInvestments.All;
@@ -214,8 +246,12 @@ namespace NeonVoid.UI
             {
                 StatInvestmentStep step = table[i];
                 int steps = StepsIn(allocation, step.Stat);
-                bool affordable =
-                    step.IsConnected && canInvest && unusedPoints >= step.DraftPointCost;
+                int cost = step.DraftPointCost * requestedSteps;
+                bool affordable = step.IsConnected && canInvest && unusedPoints >= cost;
+                int investedPoints = 0;
+                if (allocation != null)
+                    foreach (var entry in allocation)
+                        if (entry.Stat == step.Stat) investedPoints += entry.PointsSpent;
 
                 string current = step.IsConnected
                     ? StatInvestments.Format(step.Stat, StatInvestments.ValueOf(now, step.Stat))
@@ -230,7 +266,7 @@ namespace NeonVoid.UI
                     // The preview runs the real application over one more step rather than
                     // adding the table's increment to the current number.
                     CombatStats after = StatInvestments.Apply(
-                        uninvested, WithOneMoreStep(allocation, step));
+                        uninvested, WithMoreSteps(allocation, step, requestedSteps));
                     float afterValue = StatInvestments.ValueOf(after, step.Stat);
 
                     if (affordable)
@@ -251,14 +287,15 @@ namespace NeonVoid.UI
                     step.Stat,
                     step.DisplayName,
                     steps,
-                    step.DraftPointCost,
+                    cost,
                     step.IsConnected,
                     step.IsConnected ? string.Empty : StatInvestments.WhyNotConnected(step.Stat),
                     affordable,
                     current,
                     preview,
                     currentReduction,
-                    previewReduction);
+                    previewReduction,
+                    requestedSteps, unusedPoints, investedPoints);
             }
 
             return new GrowthSheet(
@@ -278,8 +315,8 @@ namespace NeonVoid.UI
         /// to <see cref="StatInvestments.Apply"/>, which reads the steps; the points matter to
         /// a refund, and nothing here is refunded.
         /// </summary>
-        private static VaccineStatInvestment[] WithOneMoreStep(
-            IReadOnlyList<VaccineStatInvestment> allocation, in StatInvestmentStep step)
+        private static VaccineStatInvestment[] WithMoreSteps(
+            IReadOnlyList<VaccineStatInvestment> allocation, in StatInvestmentStep step, int requestedSteps)
         {
             int count = allocation?.Count ?? 0;
 
@@ -293,7 +330,7 @@ namespace NeonVoid.UI
                     grown[j] = allocation[j];
 
                 grown[i] = new VaccineStatInvestment(
-                    step.Stat, allocation[i].Steps + 1, allocation[i].PointsSpent + step.DraftPointCost);
+                    step.Stat, allocation[i].Steps + requestedSteps, allocation[i].PointsSpent + step.DraftPointCost * requestedSteps);
                 return grown;
             }
 
@@ -301,7 +338,7 @@ namespace NeonVoid.UI
             for (int j = 0; j < count; ++j)
                 added[j] = allocation[j];
 
-            added[count] = new VaccineStatInvestment(step.Stat, 1, step.DraftPointCost);
+            added[count] = new VaccineStatInvestment(step.Stat, requestedSteps, step.DraftPointCost * requestedSteps);
             return added;
         }
 
@@ -328,13 +365,14 @@ namespace NeonVoid.UI
         private readonly List<StatInvestmentState> _entries=new List<StatInvestmentState>();
         private GrowthSheet _sheet;
         private bool _ready;
-        public GrowthSheet Read(in CombatStats basis,VaccineSaveState vaccine,bool canInvest,string refusal)
+        private int _requestedSteps;
+        public GrowthSheet Read(in CombatStats basis,VaccineSaveState vaccine,bool canInvest,string refusal,int requestedSteps=1)
         {
             var entries=vaccine?.permanentInvestments;
             int count=entries?.Count??0;
             int unused=vaccine?.unusedStatPoints??0;
             refusal=refusal??string.Empty;
-            bool same=_ready && unused==_sheet.UnusedPoints && canInvest==_sheet.CanInvest &&
+            bool same=_ready && _requestedSteps==requestedSteps && unused==_sheet.UnusedPoints && canInvest==_sheet.CanInvest &&
                 refusal==_sheet.Refusal && count==_entries.Count;
             for(int i=0;same && i<count;i++)
             {
@@ -343,7 +381,8 @@ namespace NeonVoid.UI
             }
             if(same) return _sheet;
             _sheet=GrowthSheet.Build(basis,VaccineInvestments.Read(vaccine),unused,
-                VaccineInvestments.PointsSpent(vaccine),canInvest,refusal);
+                VaccineInvestments.PointsSpent(vaccine),canInvest,refusal,requestedSteps);
+            _requestedSteps=requestedSteps;
             _entries.Clear();
             for(int i=0;i<count;i++) _entries.Add(entries[i]?.Clone());
             _ready=true;
