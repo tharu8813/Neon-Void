@@ -4,6 +4,7 @@ import datetime
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,22 @@ def git(root, *args):
     return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
 
 
+def verify_editor_version(log, expected):
+    """Require the engine startup identity in the native Editor log, not its filename."""
+    if not log.is_file() or log.stat().st_size == 0:
+        raise ValueError("Native Editor log missing or empty")
+    versions = set()
+    with log.open("r", encoding="utf-8-sig", errors="replace") as stream:
+        for line in stream:
+            match = re.match(r"^\s*Initialize engine version:\s+(\S+)", line)
+            if match:
+                versions.add(match.group(1))
+    if versions != {expected}:
+        raise ValueError(f"Native Editor version mismatch or missing startup identity: "
+                         f"expected {expected}, observed {sorted(versions)}")
+    return expected
+
+
 def run_verification(root, cli=None, evidence_dir=None, *, editor=None):
     if (cli is None) == (editor is None):
         raise ValueError("Select exactly one Unity runner: CLI or Editor.")
@@ -25,6 +42,13 @@ def run_verification(root, cli=None, evidence_dir=None, *, editor=None):
     sha = git(root, "rev-parse", "HEAD")
     if git(root, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("Commit/stash changes first; evidence must identify a clean checkout.")
+
+    expected_version = None
+    if editor is not None:
+        expected_version = (root / "unity/ProjectSettings/ProjectVersion.txt").read_text(
+            encoding="utf-8").splitlines()[0].split(":", 1)[1].strip()
+        if not expected_version:
+            raise ValueError("Project Editor version is empty")
 
     parent = root / "unity" / "Logs" / "verification" / sha
     parent.mkdir(parents=True, exist_ok=True)
@@ -66,8 +90,7 @@ def run_verification(root, cli=None, evidence_dir=None, *, editor=None):
                 record["counts"] = verify(native)
                 record["report_sha256"] = hashlib.sha256(native.read_bytes()).hexdigest()
                 if editor is not None:
-                    if not engine_log.is_file() or engine_log.stat().st_size == 0:
-                        raise ValueError("Native Editor log missing or empty")
+                    record["actual_editor_version"] = verify_editor_version(engine_log, expected_version)
                     record["editor_log_sha256"] = hashlib.sha256(engine_log.read_bytes()).hexdigest()
                 else:
                     if not junit.is_file() or junit.stat().st_size == 0:

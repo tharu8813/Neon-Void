@@ -217,9 +217,10 @@ class IntegratedQaTests(unittest.TestCase):
             native = self.root / (prefix + "-results.xml")
             log = self.root / (prefix + "-editor.log")
             native.write_bytes(report(["Passed"]))
-            log.write_text("synthetic log")
+            log.write_text("Initialize engine version: 6000.3.24f1 (fixture)\n")
             modes[mode] = dict(status="passed", exit_code=0, counts=qa.verify(native),
                                report_sha256=qa.windows.digest(native),
+                               actual_editor_version="6000.3.24f1",
                                editor_log_sha256=qa.windows.digest(log))
         (self.root / "summary.json").write_text(json.dumps(
             dict(head=self.head, status="passed", runner="editor", modes=modes)))
@@ -228,4 +229,22 @@ class IntegratedQaTests(unittest.TestCase):
         self.assertEqual(1, result["counts"]["EditMode"]["passed"])
         (self.root / "playmode-editor.log").write_text("different log")
         with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            qa.verify_stage("unity", self.root, self.head, "0.0.0-qa", "6000.3.24f1")
+
+    def test_editor_log_version_must_match_even_if_digest_and_summary_are_updated(self):
+        modes = {}
+        for mode in ("EditMode", "PlayMode"):
+            prefix = mode.lower()
+            native = self.root / (prefix + "-results.xml")
+            log = self.root / (prefix + "-editor.log")
+            native.write_bytes(report(["Passed"]))
+            version = "6000.3.24f1" if mode == "EditMode" else "6000.6.10f1"
+            log.write_text(f"Initialize engine version: {version} (fixture)\n")
+            modes[mode] = dict(status="passed", exit_code=0, counts=qa.verify(native),
+                               report_sha256=qa.windows.digest(native),
+                               actual_editor_version="6000.3.24f1",
+                               editor_log_sha256=qa.windows.digest(log))
+        (self.root / "summary.json").write_text(json.dumps(
+            dict(head=self.head, status="passed", runner="editor", modes=modes)))
+        with self.assertRaisesRegex(ValueError, "version mismatch"):
             qa.verify_stage("unity", self.root, self.head, "0.0.0-qa", "6000.3.24f1")

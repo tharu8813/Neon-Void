@@ -61,3 +61,15 @@ Use identity from the reviewed checkout, not merely the supplied summary. The of
 
 ### Integrated evidence cross-checks
 The native NUnit verifier rejects embedded failure records and failed/inconclusive suites even if the root claims Passed. Integrated balance verification reconstructs the comparison CSV rows from the eight validated JSON reports, so a matching file hash alone is insufficient. Integrated Windows verification requires a non-null, valid SHA-256 before inspecting the archive. These are internal consistency checks, not proof of origin or execution. Existing skipped-test review and release gates remain mandatory.
+
+## H7 final candidate acceptance checklist (pending)
+
+- [ ] Record exact PR #167 SHA; clean worktree, pinned Editor 6000.3.24f1, Windows Build Support. Direct Editor mode now checks the native startup log's actual engine version for each suite, and integrated revalidation checks it again. Missing, conflicting or wrong startup identity fails closed. Older direct-Editor summaries without this field need fresh evidence; optional CLI reports do not establish actual Editor identity by this check.
+- [ ] Full EditMode and PlayMode tests, including all H6/H7 regressions. Review all skips; separately run opt-in controlled combat and stress tests.
+- [ ] In a disposable QA slot: 4 deaths including permanent loss, dismiss result, revive and retry, refused/committed save, duplicate receipt, new mission reset; no personal save access.
+- [ ] Inspect each hardware area: room markers/minimap, diverse hostile attacks, objective chain, boss warning/phase/defeat feedback, purification, extraction and rewards. Verify UI card identity across rerolls, queued level-up rewards and reset.
+- [ ] Record actual playtime and damage/sustain data for each difficulty; export analytical area-difficulty scenarios and plugin pair audit separately. Estimates are not actual playtime. Compare 8–12 min per hardware, do not tune solely from estimates.
+- [ ] Repeated area transitions and 100/500/1000-enemy stress; capture FPS/frame-time/GC, retained pool counts and boss subscription counts; inspect reduced motion, audio limits, high contrast, UI scaling and input.
+- [ ] Independently verify exact-head Windows QA ZIP, run it on target hardware and review all release gates. Review older PR #162 separately and obtain explicit main merge approval.
+
+This checklist is an acceptance plan, not executed evidence. Keep the candidate stable for native verification rather than treating repository-only CI as release readiness.

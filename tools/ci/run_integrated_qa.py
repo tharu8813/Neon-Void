@@ -56,9 +56,10 @@ def verify_stage(stage, directory, head, version, editor_version):
             match_hash(native, result["report_sha256"])
             if runner == "editor":
                 log = directory / (mode.lower() + "-editor.log")
-                if log.stat().st_size == 0:
-                    raise ValueError("Native Editor log is empty")
                 match_hash(log, result["editor_log_sha256"])
+                actual_version = unity.verify_editor_version(log, editor_version)
+                if result.get("actual_editor_version") != actual_version:
+                    raise ValueError("Native Editor version summary mismatch")
             else:
                 if junit.stat().st_size == 0:
                     raise ValueError("JUnit report is empty")
