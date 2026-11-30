@@ -39,20 +39,9 @@ namespace NeonVoid.UI
         private VisualElement _deleteDialog;
         private Label _deleteMessage;
         private Button _cancelDelete;
-        private ISaveFileSystem _files = new DiskSaveFileSystem();
-        private string _rootOverride;
+        private readonly ISaveFileSystem _files = new DiskSaveFileSystem();
 
-        /// <summary>Explicit storage for isolated sessions and tests; set before opening slots.</summary>
-        public void UseStorage(ISaveFileSystem files, string root)
-        {
-            if (files == null) throw new ArgumentNullException(nameof(files));
-            if (string.IsNullOrWhiteSpace(root)) throw new ArgumentException("A save root is required.", nameof(root));
-            if (SlotsOpen || _loading) throw new InvalidOperationException("Cannot change storage while choosing a slot.");
-            _files = files;
-            _rootOverride = root;
-        }
-
-        private string SaveRoot() => _rootOverride ?? VaccineSaveDirector.RootFor(writeToRealSaveDirectory);
+        private string SaveRoot() => VaccineSaveDirector.RootFor(writeToRealSaveDirectory);
 
         /// <summary>Which screen is showing. Read by tests.</summary>
         public bool SlotsOpen => _slots != null && _slots.style.display == DisplayStyle.Flex;
