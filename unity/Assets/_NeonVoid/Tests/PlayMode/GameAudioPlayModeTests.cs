@@ -196,6 +196,12 @@ namespace NeonVoid.Tests.PlayModeTests
             foreach(Transform child in _audioObject.transform)
                 if(child.name.StartsWith("Voice ")) voices++;
             Assert.AreEqual(audio.Voices,voices,"a landed hit grew the voice pool");
+            var sources = _audioObject.GetComponentsInChildren<AudioSource>(true);
+            Assert.AreEqual(audio.Voices + 1, sources.Length);
+            int ambienceSources = 0;
+            foreach (var voice in sources)
+                if (voice.loop) ambienceSources++;
+            Assert.AreEqual(1, ambienceSources, "only hardware ambience may loop");
         }
 
         // --- the volumes --------------------------------------------------------------------

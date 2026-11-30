@@ -54,9 +54,11 @@ namespace NeonVoid.Presentation
             {
                 _console = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 _console.name = "Console";
-                Destroy(_console.GetComponent<Collider>());
+                CombatSurfaceVisual.RemovePrimitiveCollider(_console);
                 _console.transform.SetParent(transform, false);
                 _consoleRenderer = _console.GetComponent<MeshRenderer>();
+                var consoleMaterial = Resources.Load<Material>("NV_Wall");
+                if (consoleMaterial != null) _consoleRenderer.sharedMaterial = consoleMaterial;
                 _consoleRenderer.shadowCastingMode = ShadowCastingMode.Off;
                 _block = new MaterialPropertyBlock();
             }

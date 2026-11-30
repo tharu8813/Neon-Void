@@ -113,6 +113,7 @@ namespace NeonVoid.Tests.PlayModeTests
             var enemy = _arena.Enemies[0];
             var agent = PrototypeArena.MakeChaser(enemy);
             yield return _arena.Tick(2);
+            Assert.AreEqual(_arena.Player.ActorId, agent.LastIntent.TargetActorId);
             var newTarget = _arena.SpawnEnemyNear(enemy, "late hostile", 3f);
             newTarget.Configure(PrototypeArena.PlayerTeam, PrototypeArena.PlayerStats());
             // The existing player is farther away. Removing it also rules out target stickiness.

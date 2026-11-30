@@ -320,13 +320,25 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsFalse(Flow.Run.IsRunning);
             Assert.IsNull(_motherboard.CurrentArea);
 
-            // All four, including the three with nothing behind them: the set is [확정] and a
-            // hub with three posts in it would look finished.
-            for (int i = 0; i < HubTerminals.All.Length; ++i)
-            {
-                HubTerminalKind kind = HubTerminals.All[i];
-                Assert.IsNotNull(_hub.Terminal(kind), $"{kind} was not placed");
-            }
+            var material = Resources.Load<Material>("NV_Wall");
+            Assert.IsNotNull(material, "the runtime console material must be shipped");
+            Assert.IsNotNull(Resources.Load<Material>("NV_Floor"), "the deck material must be shipped");
+            foreach (HubTerminalKind kind in HubTerminals.All)
+                AssertBeacon(_hub.Terminal(kind), material, kind.ToString());
+            foreach (HardwareId hardware in HardwareIds.All)
+                AssertBeacon(_motherboard.Portal(hardware), material, hardware.ToString());
+        }
+
+        private static void AssertBeacon(Transform anchor, Material material, string name)
+        {
+            Assert.IsNotNull(anchor, name + " is missing");
+            Assert.IsNotNull(anchor.GetComponent<NeonVoid.Presentation.FloorBeacon>(), name);
+            Transform console = anchor.Find("Console");
+            Assert.IsNotNull(console, name + " has no console");
+            Assert.AreSame(material, console.GetComponent<Renderer>().sharedMaterial, name);
+            Assert.GreaterOrEqual(anchor.GetComponentsInChildren<LineRenderer>(true).Length, 4, name);
+            foreach (var collider in anchor.GetComponentsInChildren<Collider>(true))
+                Assert.IsFalse(collider.enabled, name + " has a blocking decoration");
         }
 
         [UnityTest]

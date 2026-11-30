@@ -335,3 +335,12 @@ Windows 실기기: 완료 / 미실행 / 실패 (증거 경로)
 - **카메라 맵 경계:** `CameraPlaceBounds`에 허브·메인보드 바닥과 생성된 구역 범위를 등록하고, 룩어헤드 카메라는 플레이어가 서 있는 장소의 범위로 초점을 제한한다. 장소 밖에서는 기존 직렬화 범위.
 - **일시정지:** `SimulationRunner.SetPaused(owner, bool)`. 정지 중에는 시계에 시간을 넣지 않으므로 틱이 돌지 않고 재개 후 따라잡기도 없다. HUD가 설정 화면이 열린 동안 정지를 요청하고, 정지 중에는 스스로 다시 그린다. HUD 비활성화 시 정지 해제.
 - **검증 (배치, 에디터 종료 상태):** EditMode 1449/1449, PlayMode 323/325(2개 opt-in 건너뜀), 실패 0. 신규 PlayMode 3개(정지·이중 소유·카메라 경계). `EnemyAcquiresNewHostile…`는 에디터 전체 실행에서 첫 단언이 실패한 적이 있어 실행 순서 의존 가능성이 남아 있다. 실제 플레이에서 일시정지 체감과 구역 경계 화면은 미확인.
+
+
+## P9 네이티브 Unity 및 Windows QA (2026-11-30)
+
+- 검증 대상 `d2b3b8917f21943de54e646279bd3b1d1d1180de`에서 Unity 6000.3.24f1 C# 컴파일, EditMode 1,430건, 두 옵트인을 포함한 PlayMode 322건, 전투 밸런스 시나리오 8개가 통과했다. 저장소 검증과 Python 도구 테스트 43건도 통과했다.
+- Windows x64 내부 QA 빌드와 ZIP 독립 SHA-256 검증을 완료했다. 실행 파일에서 시작, 허브, 마우스 조준·자동사격, 한국어 UI, 음량·접근성 설정, 창 해상도 변경·복원, 샌드박스 다시 열기를 확인했다.
+- 1280×720 허브·설정 화면 60초에서 평균 299.50 FPS, P95 3.63 ms, P99 4.31 ms, 측정 중 누락 틱 0을 기록했다. 물리 키보드 조작, 5개 구역의 전투·정화·철수, 영구 성장·DB, 복제·최종 파기 및 전투 성능 수동 게이트는 남아 있다. 세부 범위와 증거 경로는 [통합 QA 기록](INTEGRATION_QA.md)에 있다.
+
+**Evidence scope:** imported historical QA record from PR #162. This is not a result for the current gameplay-polish candidate; raw local artifacts were not retrieved in this session.
