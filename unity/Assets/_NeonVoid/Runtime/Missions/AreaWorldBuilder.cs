@@ -185,6 +185,7 @@ namespace NeonVoid.Missions
         private int _mutationLevel = AreaMutation.NoMutation;
         private bool[] _mutated;
         private int _mutatedThisBuild;
+        private Material _prototypeBodyMaterial;
 
         /// <summary>Where the area's cell (0,0) begins in world space.</summary>
         public Vector3 WorldOrigin
@@ -234,6 +235,8 @@ namespace NeonVoid.Missions
             }
 
             _mutationLevel = AreaMutation.LevelOf(conditions);
+            if (_prototypeBodyMaterial == null)
+                _prototypeBodyMaterial = Resources.Load<Material>("NV_Wall");
 
             // A map that has not passed cannot be built: docs/01 section 6's checks exist so a
             // player is never handed an area they cannot finish, and building one anyway would
@@ -566,6 +569,7 @@ namespace NeonVoid.Missions
             else
             {
                 body = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                body.GetComponent<Renderer>().sharedMaterial = _prototypeBodyMaterial;
                 body.name = $"{name} (Prototype)";
                 body.transform.SetParent(parent, worldPositionStays: false);
                 body.transform.position = position + (Vector3.up * 0.7f);
@@ -710,6 +714,7 @@ namespace NeonVoid.Missions
         private Transform SpawnStation(string name, AreaLayout layout, AreaCell cell, Transform parent)
         {
             GameObject plate = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            plate.GetComponent<Renderer>().sharedMaterial = _prototypeBodyMaterial;
             plate.name = $"{name} (Prototype)";
             plate.transform.SetParent(parent, worldPositionStays: false);
             plate.transform.position = PositionOf(layout, cell);
@@ -769,6 +774,7 @@ namespace NeonVoid.Missions
             }
 
             GameObject body = GameObject.CreatePrimitive(prototypeShape);
+            body.GetComponent<Renderer>().sharedMaterial = _prototypeBodyMaterial;
             body.name = $"{name} (Prototype)";
             body.transform.SetParent(parent, worldPositionStays: false);
             body.transform.position = position + (Vector3.up * (prototypeBodyWidthUnits * 0.5f));
@@ -797,6 +803,17 @@ namespace NeonVoid.Missions
             configure(component);
             host.SetActive(true);
             return component;
+        }
+
+        internal static void AddPrototypeMarker(Transform anchor, PrimitiveType shape)
+        {
+            GameObject marker = GameObject.CreatePrimitive(shape);
+            marker.name = "Marker";
+            marker.transform.SetParent(anchor, false);
+            marker.transform.localPosition = Vector3.up * 0.35f;
+            marker.transform.localScale = new Vector3(1.6f, 0.35f, 1.6f);
+            marker.GetComponent<Renderer>().sharedMaterial = Resources.Load<Material>("NV_Wall");
+            Presentation.CombatSurfaceVisual.RemovePrimitiveCollider(marker);
         }
 
         private Vector3 PositionOf(AreaLayout layout, AreaCell cell) => worldOrigin + layout.WorldPositionOf(cell);

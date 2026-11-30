@@ -315,13 +315,24 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsFalse(Flow.Run.IsRunning);
             Assert.IsNull(_motherboard.CurrentArea);
 
-            // All four, including the three with nothing behind them: the set is [확정] and a
-            // hub with three posts in it would look finished.
+            var markerMaterial = Resources.Load<Material>("NV_Wall");
+            Assert.IsNotNull(markerMaterial, "the prototype world material must ship in Resources");
             for (int i = 0; i < HubTerminals.All.Length; ++i)
             {
                 HubTerminalKind kind = HubTerminals.All[i];
-                Assert.IsNotNull(_hub.Terminal(kind), $"{kind} was not placed");
+                AssertPrototypeMarker(_hub.Terminal(kind), markerMaterial, kind.ToString());
             }
+            foreach (HardwareId hardware in HardwareIds.All)
+                AssertPrototypeMarker(_motherboard.Portal(hardware), markerMaterial, hardware.ToString());
+        }
+
+        private static void AssertPrototypeMarker(Transform anchor, Material material, string name)
+        {
+            Assert.IsNotNull(anchor, $"{name} was not placed");
+            var marker = anchor.GetComponentInChildren<Renderer>();
+            Assert.IsNotNull(marker, $"{name} has no visible marker");
+            Assert.AreSame(material, marker.sharedMaterial);
+            Assert.IsEmpty(anchor.GetComponentsInChildren<Collider>(), $"{name} marker obstructs play");
         }
 
         [UnityTest]

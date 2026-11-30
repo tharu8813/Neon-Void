@@ -395,6 +395,8 @@ namespace NeonVoid.Missions
                         _prototypeRoot != null ? _prototypeRoot.transform : transform, false);
                     terminal = created.transform;
                     _terminals[kind] = terminal;
+                    if (buildPrototypeFloor)
+                        AreaWorldBuilder.AddPrototypeMarker(terminal, PrimitiveType.Cube);
                 }
 
                 terminal.position = at;
@@ -413,6 +415,7 @@ namespace NeonVoid.Missions
             _prototypeRoot.transform.SetParent(transform, worldPositionStays: false);
 
             GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.GetComponent<Renderer>().sharedMaterial = Resources.Load<Material>("NV_Floor");
             floor.name = "Hub Floor";
             floor.transform.SetParent(_prototypeRoot.transform, worldPositionStays: false);
             floor.transform.position = transform.position + (Vector3.down * 0.25f);
