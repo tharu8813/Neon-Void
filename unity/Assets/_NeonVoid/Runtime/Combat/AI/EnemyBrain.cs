@@ -133,6 +133,15 @@ namespace NeonVoid.Combat.AI
             SupportIntervalTicks = 180,      // every 3 s
         };
 
+        /// <summary>Every generated area attack and every charge must respect solid cover.
+        /// Legacy standalone contact dummies keep their original pure-brain contract.</summary>
+        public EnemyBrainConfig ForScene(bool generatedArea)
+        {
+            EnemyBrainConfig effective = this;
+            effective.RequiresLineOfSight |= generatedArea || UsesCharge;
+            return effective;
+        }
+
         public void Validate()
         {
             if (AggroRadius <= 0f)

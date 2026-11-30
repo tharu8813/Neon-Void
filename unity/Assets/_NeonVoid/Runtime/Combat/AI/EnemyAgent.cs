@@ -187,15 +187,17 @@ namespace NeonVoid.Combat.AI
                 return;
             }
 
-            EnemyPerception perception = BuildPerception();
+            EnemyBrainConfig brain = _archetype.Brain.ForScene(_navigation != null);
+            EnemyPerception perception = BuildPerception(brain);
             bool winding = _windupRemaining > 0;
-            EnemyIntent intent = EnemyBrain.Decide(ref _state, perception, _archetype.Brain, winding);
+            EnemyIntent intent = EnemyBrain.Decide(ref _state, perception, brain, winding);
             LastIntent = intent;
 
             if (winding)
             {
                 if (perception.Stunned || !perception.TryGet(_windupTarget, out PerceivedActor warned) ||
-                    !warned.IsAlive || intent.TargetActorId != _windupTarget)
+                    !warned.IsAlive || intent.TargetActorId != _windupTarget ||
+                    (brain.RequiresLineOfSight && !warned.HasLineOfSight))
                 {
                     _windupRemaining = 0;
                     _windupTarget = 0;
@@ -330,7 +332,7 @@ namespace NeonVoid.Combat.AI
             }
         }
 
-        private EnemyPerception BuildPerception()
+        private EnemyPerception BuildPerception(in EnemyBrainConfig brain)
         {
             EnsureKnownActors();
             int written=0;
@@ -348,9 +350,9 @@ namespace NeonVoid.Combat.AI
                 stunned:status.Has(StatusEffectId.Stun),rooted:status.Has(StatusEffectId.Root),
                 speedMultiplier:_self.MoveSpeedMultiplier,candidateCount:written);
             // Target selection does not depend on LOS. Only the selected living target needs a ray.
-            if((_archetype.Brain.RequiresLineOfSight || _navigation != null) && !perception.Stunned)
+            if(brain.RequiresLineOfSight && !perception.Stunned)
             {
-                int id=EnemyBrain.ResolveTarget(_state,perception,_archetype.Brain);
+                int id=EnemyBrain.ResolveTarget(_state,perception,brain);
                 for(int i=0;i<written;i++)
                 {
                     var candidate=_perceptionBuffer[i];

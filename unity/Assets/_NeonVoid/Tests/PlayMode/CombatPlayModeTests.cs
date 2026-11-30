@@ -1403,6 +1403,25 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator SolidCoverInterruptsARealChargerWarning()
+        {
+            _arena = PrototypeArena.Build(new Vector3(6f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            var agent = PrototypeArena.MakeCharger(_arena.Enemies[0]);
+            yield return _arena.Tick(1);
+            ((NeonVoid.Core.ISimulationTickReceiver)agent).OnSimulationTick(1);
+            Assert.AreEqual(EnemyChargePhase.Telegraph, agent.LastIntent.ChargePhase);
+            _arena.Wall(new Vector3(3f, 1f, 0f), new Vector3(0.5f, 4f, 20f));
+            float before = _arena.Player.Health.Current;
+            ((NeonVoid.Core.ISimulationTickReceiver)agent).OnSimulationTick(2);
+            Assert.AreEqual(EnemyChargePhase.None, agent.LastIntent.ChargePhase);
+            Assert.IsFalse(agent.LastIntent.WantsAttack);
+            yield return _arena.Tick(120);
+            Assert.AreEqual(before, _arena.Player.Health.Current, 0.001f);
+        }
+
+        [UnityTest]
         public IEnumerator DisabledChargerCannotResumeAStaleWarning()
         {
             _arena = PrototypeArena.Build(new Vector3(5f, 0.7f, 0f));
@@ -1425,6 +1444,8 @@ namespace NeonVoid.Tests.PlayModeTests
         public IEnumerator GpuEnemyActuallyFiresThreeDistinctProjectiles()
         {
             _arena = PrototypeArena.Build(new Vector3(8f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
             yield return _arena.Tick(1);
             CombatActor enemy = _arena.Enemies[0];
             var agent = PrototypeArena.MakeRanged(enemy);
@@ -1446,6 +1467,8 @@ namespace NeonVoid.Tests.PlayModeTests
         public IEnumerator RamSupportGrantsRegenerationOnlyToAllies()
         {
             _arena = PrototypeArena.Build(new Vector3(6f, 0.7f, 0f), new Vector3(8f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
             yield return _arena.Tick(1);
             CombatActor support = _arena.Enemies[0], ally = _arena.Enemies[1];
             var agent = PrototypeArena.MakeSupport(support);

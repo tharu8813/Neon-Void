@@ -185,6 +185,38 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void SceneContactPolicyApproachesCoverRatherThanAttackingThroughIt()
+        {
+            var original = EnemyBrainConfig.Chaser();
+            var config = original.ForScene(true);
+            var state = EnemyBrainState.Fresh();
+            var perception = See(Vector2.zero, new PerceivedActor(Player, new Vector2(1.8f, 0f), true, false));
+            var intent = EnemyBrain.Decide(ref state, perception, config);
+            Assert.IsFalse(intent.WantsAttack);
+            Assert.Greater(intent.MoveXZ.x, 0f);
+            Assert.AreEqual(0, state.AttackCooldownTicks);
+            Assert.IsFalse(original.RequiresLineOfSight);
+            Assert.IsFalse(original.ForScene(false).RequiresLineOfSight);
+        }
+
+        [Test]
+        public void ChargePolicyAlwaysRequiresClearSightEvenOutsideGeneratedArea()
+        {
+            var config = EnemyBrainConfig.Charger().ForScene(false);
+            Assert.IsTrue(config.RequiresLineOfSight);
+            var state = EnemyBrainState.Fresh();
+            var blocked = See(Vector2.zero, new PerceivedActor(Player, new Vector2(6f, 0f), true, false));
+            var clear = See(Vector2.zero, Alive(Player, 6f, 0f));
+            var first = EnemyBrain.Decide(ref state, blocked, config);
+            Assert.AreEqual(EnemyChargePhase.None, first.ChargePhase);
+            Assert.IsFalse(first.WantsAttack);
+            Assert.Greater(first.MoveXZ.x, 0f);
+            Assert.AreEqual(EnemyChargePhase.Telegraph, EnemyBrain.Decide(ref state, clear, config).ChargePhase);
+            Assert.AreEqual(EnemyChargePhase.None, EnemyBrain.Decide(ref state, blocked, config).ChargePhase);
+            Assert.Greater(state.AttackCooldownTicks, 0);
+        }
+
+        [Test]
         public void AContactArchetypeIgnoresLineOfSightEntirely()
         {
             // A chaser is already limited by having to reach its target; casting a ray for it

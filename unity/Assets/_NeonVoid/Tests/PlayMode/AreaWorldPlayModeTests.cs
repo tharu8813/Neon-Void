@@ -896,7 +896,7 @@ namespace NeonVoid.Tests.PlayModeTests
             StringAssert.EndsWith(gate.AliveCount.ToString(), marker.text);
             Assert.IsTrue(marker.ClassListContains("area-minimap__marker--current"));
             for (int index = 0; index < gate.HeldCount; index++)
-                _arena.Kill(gate.OccupantAt(index).Actor);
+                PrototypeArena.Kill(gate.OccupantAt(index).Actor);
             map.Render(area, _arena.PlayerObject.transform, false);
             Assert.IsTrue(marker.ClassListContains("area-minimap__marker--clear"));
             StringAssert.Contains("✓", marker.text);
