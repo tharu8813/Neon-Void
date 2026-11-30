@@ -5,12 +5,14 @@ using UnityEngine.Rendering;
 
 namespace NeonVoid.Presentation
 {
-    /// <summary>Directional charge cue and confirmed health-loss ring. Purely presentational.</summary>
+    /// <summary>Directional attack cue and separate confirmed health-loss and shield-absorption cues. Purely presentational.</summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(EnemyAgent))]
     public sealed class EnemyCombatFeedback : MonoBehaviour
     {
         private const int RingSegments = 32;
+        private const int ShieldSegments = 8;
+        public const float ShieldHitSeconds = 0.22f;
         public const float HitSeconds = 0.18f;
         private EnemyAgent _agent;
         private CombatActor _actor;
@@ -32,11 +34,14 @@ namespace NeonVoid.Presentation
         }
         private LineRenderer _warning;
         private LineRenderer _hit;
+        private LineRenderer _shieldHit;
+        private float _shieldHitUntil = float.NegativeInfinity;
         private float _floorY;
         private float _hitUntil = float.NegativeInfinity;
 
         public bool WarningVisible => _warning != null && _warning.enabled;
         public bool HitVisible => _hit != null && _hit.enabled;
+        public bool ShieldHitVisible => _shieldHit != null && _shieldHit.enabled;
 
         public void Configure(float floorY) => _floorY = floorY;
 
@@ -57,16 +62,32 @@ namespace NeonVoid.Presentation
         {
             if (_actor != null)
                 _actor.DamageTaken -= OnDamage;
-            _hitUntil = float.NegativeInfinity;
+            ClearHits();
             Hide(_warning);
+        }
+
+        private void ClearHits()
+        {
+            _hitUntil = _shieldHitUntil = float.NegativeInfinity;
             Hide(_hit);
+            Hide(_shieldHit);
         }
 
         private void OnDamage(CombatActor actor, DamageOutcome outcome)
         {
-            // A nullified or fully shielded hit must not pretend health was lost.
-            if (!outcome.Nullified && outcome.HealthRemoved > 0f && !outcome.Killed)
-                _hitUntil = Time.time + HitSeconds;
+            // A shield impact is not health damage. Both may occur on the same hit.
+            if (outcome.Killed)
+            {
+                ClearHits();
+                return;
+            }
+            if (outcome.Nullified || !PresentationOptions.HitRings)
+                return;
+            float now = Time.time;
+            if (outcome.HealthRemoved > 0f)
+                _hitUntil = now + HitSeconds;
+            if (outcome.ShieldAbsorbed > 0f)
+                _shieldHitUntil = now + ShieldHitSeconds;
         }
 
         private void LateUpdate() => Refresh();
@@ -75,9 +96,8 @@ namespace NeonVoid.Presentation
         {
             if (!isActiveAndEnabled || _actor == null || !_actor.IsAlive)
             {
-                _hitUntil = float.NegativeInfinity;
+                ClearHits();
                 Hide(_warning);
-                Hide(_hit);
                 return;
             }
 
@@ -85,11 +105,15 @@ namespace NeonVoid.Presentation
             bool charging = intent.ChargePhase == EnemyChargePhase.Telegraph;
             bool showWarning = _agent.isActiveAndEnabled && (charging || _agent.AttackWarning);
             float now = Time.time;
-            bool showHit = PresentationOptions.HitRings && now < _hitUntil;
-            if (!showWarning && !showHit)
+            // Do not replay an old impact when optional effects are re-enabled.
+            if (!PresentationOptions.HitRings) ClearHits();
+            bool showHit = now < _hitUntil;
+            bool showShield = now < _shieldHitUntil;
+            if (!showWarning && !showHit && !showShield)
             {
                 Hide(_warning);
                 Hide(_hit);
+                Hide(_shieldHit);
                 return;
             }
 
@@ -180,6 +204,25 @@ namespace NeonVoid.Presentation
             }
             else
                 Hide(_hit);
+
+            if (showShield)
+            {
+                if (EnsureLine(ref _shieldHit, "Confirmed shield absorption ring", ShieldSegments, true))
+                {
+                    float remaining = Mathf.Clamp01((_shieldHitUntil - now) / ShieldHitSeconds);
+                    // An outer octagon is distinguishable from the inner HP circle even
+                    // without colour perception. Both can coexist for a mixed hit.
+                    float reach = radius + Mathf.Lerp(0.82f, 0.60f, remaining);
+                    Vector3 ringCenter = center + Vector3.up * 0.095f;
+                    for (int i = 0; i < ShieldSegments; i++)
+                        _shieldHit.SetPosition(i, ringCenter + RingDirections[i * (RingSegments / ShieldSegments)] * reach);
+                    _shieldHit.widthMultiplier = 0.18f;
+                    _shieldHit.startColor = _shieldHit.endColor = new Color(0.42f, 0.89f, 1f, remaining);
+                    _shieldHit.enabled = true;
+                }
+            }
+            else
+                Hide(_shieldHit);
         }
 
         private bool EnsureLine(ref LineRenderer line, string label, int count, bool loop)
@@ -229,6 +272,7 @@ namespace NeonVoid.Presentation
         {
             if (_warning != null) Destroy(_warning.gameObject);
             if (_hit != null) Destroy(_hit.gameObject);
+            if (_shieldHit != null) Destroy(_shieldHit.gameObject);
             // A feedback component owns one lease, not one per line. Destroy the
             // shared material only when its final owner goes away.
             if (_material != null && ReferenceEquals(_material, _sharedMaterial))

@@ -1628,6 +1628,82 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator ShieldImpactCueDistinguishesAbsorbedMixedAndNullifiedHits()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            CombatActor enemy = _arena.Enemies[0];
+            PrototypeArena.MakeChaser(enemy);
+            var feedback = enemy.gameObject.AddComponent<EnemyCombatFeedback>();
+            yield return _arena.Tick(1);
+            enemy.Shields.Grant("cue-test", 5f, _arena.Runner.TickIndex, 120);
+            var hit = new DamageRequest { Flat = 3f, Type = DamageType.True };
+
+            DamageOutcome absorbed = enemy.ReceiveDamage(hit, _arena.Player.Stats);
+            Assert.AreEqual(3f, absorbed.ShieldAbsorbed, 0.001f);
+            Assert.AreEqual(0f, absorbed.HealthRemoved);
+            feedback.Refresh();
+            Assert.IsTrue(feedback.ShieldHitVisible);
+            Assert.IsFalse(feedback.HitVisible);
+            Assert.IsNull(enemy.transform.Find("Confirmed health loss ring"));
+            var shield = enemy.transform.Find("Confirmed shield absorption ring").GetComponent<LineRenderer>();
+            Assert.AreEqual(8, shield.positionCount);
+            Assert.IsTrue(shield.loop);
+            Assert.IsEmpty(shield.GetComponentsInChildren<Collider>());
+
+            DamageOutcome mixed = enemy.ReceiveDamage(hit, _arena.Player.Stats);
+            Assert.AreEqual(2f, mixed.ShieldAbsorbed, 0.001f);
+            Assert.AreEqual(1f, mixed.HealthRemoved, 0.001f);
+            feedback.Refresh();
+            Assert.IsTrue(feedback.ShieldHitVisible);
+            Assert.IsTrue(feedback.HitVisible);
+            var hp = enemy.transform.Find("Confirmed health loss ring").GetComponent<LineRenderer>();
+            Assert.AreSame(hp.sharedMaterial, shield.sharedMaterial);
+            Assert.AreEqual(32, hp.positionCount);
+            Assert.Greater(Vector3.Distance(shield.GetPosition(0), shield.GetPosition(4)),
+                Vector3.Distance(hp.GetPosition(0), hp.GetPosition(16)));
+            yield return _arena.Tick(30);
+            feedback.Refresh();
+            Assert.IsFalse(feedback.ShieldHitVisible);
+            Assert.IsFalse(feedback.HitVisible);
+
+            enemy.Shields.Grant("blocked-cue-test", 5f, _arena.Runner.TickIndex, 120);
+            enemy.ApplyStatus(StatusEffectId.Invulnerable, 1f, durationTicksOverride: 60);
+            DamageOutcome blocked = enemy.ReceiveDamage(hit, _arena.Player.Stats);
+            Assert.IsTrue(blocked.Nullified);
+            feedback.Refresh();
+            Assert.IsFalse(feedback.ShieldHitVisible);
+            Assert.IsFalse(feedback.HitVisible);
+        }
+
+        [UnityTest]
+        public IEnumerator ShieldImpactCueIsReusedAndClearedOnDisable()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            CombatActor enemy = _arena.Enemies[0];
+            PrototypeArena.MakeChaser(enemy);
+            var feedback = enemy.gameObject.AddComponent<EnemyCombatFeedback>();
+            yield return _arena.Tick(1);
+            enemy.Shields.Grant("cue-test", 10f, _arena.Runner.TickIndex, 120);
+            var hit = new DamageRequest { Flat = 1f, Type = DamageType.True };
+            enemy.ReceiveDamage(hit, _arena.Player.Stats);
+            feedback.Refresh();
+            var shield = enemy.transform.Find("Confirmed shield absorption ring").GetComponent<LineRenderer>();
+            Assert.IsTrue(shield.enabled);
+            enemy.ReceiveDamage(hit, _arena.Player.Stats);
+            feedback.Refresh();
+            Assert.AreSame(shield, enemy.transform.Find("Confirmed shield absorption ring").GetComponent<LineRenderer>());
+            feedback.enabled = false;
+            Assert.IsFalse(shield.enabled);
+            feedback.enabled = true;
+            feedback.Refresh();
+            Assert.IsFalse(feedback.ShieldHitVisible, "a retired shield impact must not replay");
+        }
+
+        [UnityTest]
         public IEnumerator HitCueUsesActualHealthLossAndClearsWhenDisabled()
         {
             _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
