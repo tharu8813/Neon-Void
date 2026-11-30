@@ -72,15 +72,22 @@ namespace NeonVoid.Tests.PlayModeTests
             var first = _arena.SpawnEnemyNear(_arena.Player, "first", 30f);
             var second = _arena.SpawnEnemyNear(_arena.Player, "second", 32f);
             var list = new List<CombatActor>();
+            var shared = CombatActor.ActiveHostileSnapshot(PrototypeArena.PlayerTeam);
+            Assert.AreSame(shared, CombatActor.ActiveHostileSnapshot(PrototypeArena.PlayerTeam));
             CombatActor.CopyActiveHostiles(PrototypeArena.PlayerTeam, list);
             Assert.Contains(first, list);
             Assert.Contains(second, list);
+            list.Clear();
+            Assert.That(shared, Does.Contain(first));
+            CombatActor.CopyActiveHostiles(PrototypeArena.PlayerTeam, list);
             Assert.Less(list.IndexOf(first), list.IndexOf(second));
             Assert.IsTrue(CombatActor.TryFindActive(first.ActorId, out var found));
             Assert.AreSame(first, found);
             long revision = CombatActor.ActiveRosterRevision;
             first.gameObject.SetActive(false);
             Assert.Greater(CombatActor.ActiveRosterRevision, revision);
+            Assert.AreNotSame(shared, CombatActor.ActiveHostileSnapshot(PrototypeArena.PlayerTeam));
+            Assert.That(CombatActor.ActiveHostileSnapshot(PrototypeArena.PlayerTeam), Does.Not.Contain(first));
             Assert.IsFalse(CombatActor.TryFindActive(first.ActorId, out _));
             CombatActor.CopyActiveHostiles(PrototypeArena.PlayerTeam, list);
             Assert.IsFalse(list.Contains(first));
@@ -99,6 +106,33 @@ namespace NeonVoid.Tests.PlayModeTests
             Object.Destroy(second.gameObject);
             yield return _arena.Tick(2);
             Assert.IsFalse(CombatActor.TryFindActive(removedId, out _));
+        }
+
+        [UnityTest]
+        public IEnumerator DeadEnemyClearsWarningAndReacquiresAfterRevive()
+        {
+            _arena = PrototypeArena.Build(new Vector3(5f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            var enemy = _arena.Enemies[0];
+            var agent = PrototypeArena.MakeCharger(enemy);
+            yield return _arena.Tick(1);
+            var tick = (NeonVoid.Core.ISimulationTickReceiver)agent;
+            tick.OnSimulationTick(1);
+            Assert.AreEqual(EnemyChargePhase.Telegraph, agent.LastIntent.ChargePhase);
+            enemy.ReceiveDamage(new DamageRequest { Flat = enemy.Health.Max * 2f, Type = DamageType.True },
+                _arena.Player.Stats);
+            Assert.IsFalse(enemy.IsAlive);
+            tick.OnSimulationTick(2);
+            tick.OnSimulationTick(3);
+            Assert.AreEqual(EnemyChargePhase.None, agent.LastIntent.ChargePhase);
+            Assert.IsFalse(agent.LastIntent.HasTarget);
+            Assert.IsFalse(agent.AttackWarning);
+            Assert.IsTrue(enemy.Revive());
+            tick.OnSimulationTick(4);
+            Assert.AreEqual(_arena.Player.ActorId, agent.LastIntent.TargetActorId);
+            Assert.AreEqual(EnemyChargePhase.Telegraph, agent.LastIntent.ChargePhase);
+            Assert.Less(agent.ChargeWarningProgress, 0.1f);
         }
 
         [UnityTest]

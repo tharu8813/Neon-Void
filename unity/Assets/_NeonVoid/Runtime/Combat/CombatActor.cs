@@ -30,7 +30,7 @@ namespace NeonVoid.Combat
         // the domain reload between play sessions.
         private static ActorIdAllocator _allocator = new ActorIdAllocator();
         private static readonly Dictionary<int, CombatActor> ActiveActors = new Dictionary<int, CombatActor>();
-        private static readonly Dictionary<int, CombatActor[]> HostilesByTeam = new Dictionary<int, CombatActor[]>();
+        private static readonly Dictionary<int, IReadOnlyList<CombatActor>> HostilesByTeam = new Dictionary<int, IReadOnlyList<CombatActor>>();
         public static long ActiveRosterRevision { get; private set; }
 
         private static void InvalidateRoster()
@@ -49,22 +49,28 @@ namespace NeonVoid.Combat
             return false;
         }
 
-        /// <summary>Build one sorted hostile snapshot per team and roster revision.
-        /// Callers own their destination; no mutable shared collection escapes.</summary>
-        public static void CopyActiveHostiles(int team, List<CombatActor> destination)
+        /// <summary>Read-only membership shared by all consumers of a team until the
+        /// roster changes. Actor positions and health remain live; dead actors stay registered.</summary>
+        public static IReadOnlyList<CombatActor> ActiveHostileSnapshot(int team)
         {
-            if (!HostilesByTeam.TryGetValue(team, out CombatActor[] snapshot))
+            if (!HostilesByTeam.TryGetValue(team, out var snapshot))
             {
                 var candidates = new List<CombatActor>();
                 foreach (var actor in ActiveActors.Values)
                     if (actor != null && actor.isActiveAndEnabled && actor.TeamId != team)
                         candidates.Add(actor);
                 candidates.Sort((a,b) => a.ActorId.CompareTo(b.ActorId));
-                snapshot = candidates.ToArray();
+                snapshot = candidates.AsReadOnly();
                 HostilesByTeam.Add(team, snapshot);
             }
+            return snapshot;
+        }
+
+        /// <summary>Independent copy for callers that need mutable membership.</summary>
+        public static void CopyActiveHostiles(int team, List<CombatActor> destination)
+        {
             destination.Clear();
-            destination.AddRange(snapshot);
+            destination.AddRange(ActiveHostileSnapshot(team));
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

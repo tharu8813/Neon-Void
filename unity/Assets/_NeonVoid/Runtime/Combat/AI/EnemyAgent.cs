@@ -58,8 +58,10 @@ namespace NeonVoid.Combat.AI
         public float AttackWarningProgress => AttackWarning
             ? 1f - _windupRemaining / (float)_archetype.WindupTicks : 0f;
         public Vector2 AttackWarningFacing => _windupFacing;
-        private readonly List<CombatActor> _knownActors = new List<CombatActor>();
+        private IReadOnlyList<CombatActor> _knownActors = System.Array.Empty<CombatActor>();
         private long _knownRevision = -1;
+        private int _knownTeam;
+        private bool _idleWhileDead;
         private PerceivedActor[] _perceptionBuffer = System.Array.Empty<PerceivedActor>();
         private readonly HashSet<int> _supportedThisRound = new HashSet<int>();
 
@@ -148,6 +150,7 @@ namespace NeonVoid.Combat.AI
         private void OnEnable()
         {
             _knownRevision = -1;
+            _idleWhileDead = false;
 
             _runner = _runner != null ? _runner : FindFirstObjectByType<SimulationRunner>();
             if (_runner == null)
@@ -170,8 +173,9 @@ namespace NeonVoid.Combat.AI
         private void OnDisable()
         {
             ResetAttackState();
-            _knownActors.Clear();
+            _knownActors = System.Array.Empty<CombatActor>();
             _knownRevision = -1;
+            _idleWhileDead = false;
             if (_runner != null)
                 _runner.Unregister(this);
         }
@@ -182,8 +186,9 @@ namespace NeonVoid.Combat.AI
 
         private void EnsureKnownActors()
         {
-            if (_knownRevision == CombatActor.ActiveRosterRevision) return;
-            CombatActor.CopyActiveHostiles(_self.TeamId, _knownActors);
+            if (_knownRevision == CombatActor.ActiveRosterRevision && _knownTeam == _self.TeamId) return;
+            _knownTeam = _self.TeamId;
+            _knownActors = CombatActor.ActiveHostileSnapshot(_knownTeam);
             _knownRevision = CombatActor.ActiveRosterRevision;
             if (_perceptionBuffer.Length < _knownActors.Count)
                 _perceptionBuffer = new PerceivedActor[_knownActors.Count];
@@ -193,9 +198,17 @@ namespace NeonVoid.Combat.AI
         {
             if (_self == null || !_self.IsAlive)
             {
-                ResetAttackState();
+                if (!_idleWhileDead)
+                {
+                    ResetAttackState();
+                    _knownActors = System.Array.Empty<CombatActor>();
+                    _knownRevision = -1;
+                    _supportedThisRound.Clear();
+                    _idleWhileDead = true;
+                }
                 return;
             }
+            _idleWhileDead = false;
 
             EnemyBrainConfig brain = _archetype.Brain.ForScene(_navigation != null);
             EnemyPerception perception = BuildPerception(brain);
@@ -346,11 +359,11 @@ namespace NeonVoid.Combat.AI
         {
             EnsureKnownActors();
             int written=0;
-            // Compact dead Unity object references without allocating a sliced array each tick.
-            for(int i=_knownActors.Count-1;i>=0;i--)
-                if(_knownActors[i]==null) _knownActors.RemoveAt(i);
-            foreach(var actor in _knownActors)
+            // Do not mutate shared membership. Keep reading live positions in actor-id order.
+            for (int i=0;i<_knownActors.Count;i++)
             {
+                var actor=_knownActors[i];
+                if (actor==null) continue;
                 Vector3 p=actor.transform.position;
                 _perceptionBuffer[written++]=new PerceivedActor(actor.ActorId,new Vector2(p.x,p.z),actor.IsAlive);
             }
@@ -367,8 +380,9 @@ namespace NeonVoid.Combat.AI
                 {
                     var candidate=_perceptionBuffer[i];
                     if(candidate.ActorId!=id) continue;
-                    _perceptionBuffer[i]=new PerceivedActor(id,candidate.PositionXZ,candidate.IsAlive,
-                        HasLineOfSight(_knownActors[i]));
+                    bool visible = CombatActor.TryFindActive(id, out var selected) &&
+                        HasLineOfSight(selected);
+                    _perceptionBuffer[i]=new PerceivedActor(id,candidate.PositionXZ,candidate.IsAlive,visible);
                     break;
                 }
             }
@@ -384,41 +398,35 @@ namespace NeonVoid.Combat.AI
         /// </summary>
         private void ExecuteAttack(int targetActorId)
         {
-            for (int i = 0; i < _knownActors.Count; ++i)
-            {
-                CombatActor target = _knownActors[i];
-                if (target == null || target.ActorId != targetActorId || !target.IsAlive ||
-                    !target.isActiveAndEnabled || !_self.IsHostileTo(target))
-                    continue;
-
-                if (_navigation != null || _archetype.Brain.RequiresLineOfSight || _archetype.Brain.UsesCharge)
-                {
-                    Vector3 delta = target.transform.position - transform.position;
-                    var planar = new Vector2(delta.x, delta.z);
-                    if (planar.sqrMagnitude > _archetype.Brain.AttackRange * _archetype.Brain.AttackRange ||
-                        !HasLineOfSight(target))
-                        return;
-                    if (_navigation != null && _archetype.WindupTicks > 0 &&
-                        _archetype.AttackMode == EnemyAttackMode.Contact &&
-                        planar.sqrMagnitude > 0.01f &&
-                        Vector2.Dot(planar.normalized, _windupFacing) < _archetype.ContactFacingDot)
-                        return;
-                }
-
-                var request = new DamageRequest
-                {
-                    AdRatio = _archetype.AdRatio,
-                    Type = DamageType.Physical,
-                    CanCrit = false,
-                };
-
-                if (_archetype.AttackMode == EnemyAttackMode.Projectile)
-                    Fire(target, request);
-                else
-                    Strike(target, request);
-
+            if (!CombatActor.TryFindActive(targetActorId, out CombatActor target) ||
+                !target.IsAlive || !_self.IsHostileTo(target))
                 return;
+
+            if (_navigation != null || _archetype.Brain.RequiresLineOfSight || _archetype.Brain.UsesCharge)
+            {
+                Vector3 delta = target.transform.position - transform.position;
+                var planar = new Vector2(delta.x, delta.z);
+                if (planar.sqrMagnitude > _archetype.Brain.AttackRange * _archetype.Brain.AttackRange ||
+                    !HasLineOfSight(target))
+                    return;
+                if (_navigation != null && _archetype.WindupTicks > 0 &&
+                    _archetype.AttackMode == EnemyAttackMode.Contact &&
+                    planar.sqrMagnitude > 0.01f &&
+                    Vector2.Dot(planar.normalized, _windupFacing) < _archetype.ContactFacingDot)
+                    return;
             }
+
+            var request = new DamageRequest
+            {
+                AdRatio = _archetype.AdRatio,
+                Type = DamageType.Physical,
+                CanCrit = false,
+            };
+
+            if (_archetype.AttackMode == EnemyAttackMode.Projectile)
+                Fire(target, request);
+            else
+                Strike(target, request);
         }
 
         private void Strike(CombatActor target, in DamageRequest request)
