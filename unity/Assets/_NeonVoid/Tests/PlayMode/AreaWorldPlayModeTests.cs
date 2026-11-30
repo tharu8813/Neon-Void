@@ -904,6 +904,61 @@ namespace NeonVoid.Tests.PlayModeTests
         // --- 적 배치 -----------------------------------------------------------------------
 
         [UnityTest]
+        public IEnumerator SupplyRoomHealsOnceAfterItsEnemiesAreCleared()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            // Find a seed with a populated optional supply room, not an assumed spawn.
+            uint seed = 1;
+            for (; seed <= 40; ++seed)
+            {
+                var layout = LayoutFor(seed);
+                if (!layout.SupplyCell.HasValue) continue;
+                int room = -1;
+                for (int i = 0; i < layout.Rooms.Count; i++)
+                    if (layout.Rooms[i].Contains(layout.SupplyCell.Value)) room = i;
+                if (System.Linq.Enumerable.Any(layout.Enemies, e => e.RoomIndex == room)) break;
+            }
+            Assert.LessOrEqual(seed, 40u);
+            var area = BuildArea(seed);
+            yield return _arena.Tick(1);
+            var cell = area.Layout.SupplyCell.Value;
+            var gate = Array.Find(area.RoomGates, g => g.Contains(WorldOf(cell)));
+            Assert.IsNotNull(gate);
+            Assert.Greater(gate.AliveCount, 0);
+            var map = new NeonVoid.UI.AreaMinimap();
+            map.Render(area, _arena.PlayerObject.transform, false);
+            int supplyRoom = -1;
+            for (int i = 0; i < area.Layout.Rooms.Count; i++)
+                if (area.Layout.Rooms[i].Contains(cell)) supplyRoom = i;
+            var marker = map.Q<Label>($"mapRoom{supplyRoom}");
+            StringAssert.StartsWith("?◇", marker.text);
+            _arena.MakePlayerUnkillable();
+            _arena.Player.ReceiveDamage(new DamageRequest { Flat = 500000f, Type = DamageType.True },
+                CombatStats.StartingVaccine());
+            StandOn(cell);
+            yield return _arena.Tick(1);
+            Assert.IsFalse(area.Runtime.SupplyConsumed);
+            foreach (var roomGate in area.RoomGates)
+                for (int i = 0; i < roomGate.HeldCount; i++)
+                    if (roomGate.OccupantAt(i).Actor.IsAlive)
+                        PrototypeArena.Kill(roomGate.OccupantAt(i).Actor);
+            float before = _arena.Player.Health.Current;
+            yield return _arena.Tick(1);
+            Assert.IsTrue(area.Runtime.SupplyConsumed);
+            Assert.Greater(_arena.Player.Health.Current, before);
+            map.Render(area, _arena.PlayerObject.transform, false);
+            StringAssert.DoesNotContain("◇", marker.text);
+            _arena.Player.ReceiveDamage(new DamageRequest { Flat = 100000f, Type = DamageType.True },
+                CombatStats.StartingVaccine());
+            float afterDamage = _arena.Player.Health.Current;
+            yield return _arena.Tick(3);
+            Assert.LessOrEqual(_arena.Player.Health.Current, afterDamage);
+        }
+
+        [UnityTest]
         public IEnumerator MinimapTracksExplorationAndActualRoomSurvivors()
         {
             ConnectSave();

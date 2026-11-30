@@ -484,6 +484,37 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void SupplyStationsAreDeterministicOptionalAndDoNotMoveLegacySpawns()
+        {
+            foreach (HardwareId hardware in HardwareIds.All)
+            {
+                int found = 0;
+                for (uint seed = 1; seed <= 24; seed++)
+                {
+                    var old = Generate(new AreaSpec(hardware, seed, 3, generatorVersion: 4));
+                    var spec = new AreaSpec(hardware, seed, 3);
+                    var current = Generate(spec);
+                    var replay = Generate(spec);
+                    Assert.IsFalse(old.SupplyCell.HasValue);
+                    Assert.AreEqual(old.EffectiveSeed, current.EffectiveSeed);
+                    Assert.AreEqual(old.Grid.WalkableCount, current.Grid.WalkableCount);
+                    Assert.AreEqual(old.Objectives, current.Objectives);
+                    Assert.AreEqual(old.Enemies, current.Enemies);
+                    Assert.AreEqual(old.Hazards, current.Hazards);
+                    Assert.AreEqual(current.SupplyCell, replay.SupplyCell);
+                    if (!current.SupplyCell.HasValue) continue;
+                    found++;
+                    AreaCell supply = current.SupplyCell.Value;
+                    Assert.IsTrue(current.Grid.IsWalkable(supply));
+                    Assert.IsTrue(current.Grid.PathExists(current.Start, supply));
+                    Assert.IsTrue(AreaLayoutValidator.Validate(current).IsValid);
+                    StringAssert.Contains("supply=" + supply, current.ReceiptLine());
+                }
+                Assert.Greater(found, 0, hardware + " never placed a supply station");
+            }
+        }
+
+        [Test]
         public void DifferentSeedsBuildDifferentMaps()
         {
             // The other half of determinism. A generator that ignored its seed would pass the

@@ -119,6 +119,29 @@ namespace NeonVoid.Missions.Generation
             if (!verdict.IsValid)
                 return verdict;
 
+            if (layout.SupplyCell.HasValue)
+            {
+                AreaCell supply = layout.SupplyCell.Value;
+                if (layout.Spec.GeneratorVersion < 5)
+                    return AreaLayoutVerdict.Invalid("legacy maps cannot contain a supply station");
+                bool optionalRoom = false;
+                foreach (AreaRoom room in layout.Rooms)
+                {
+                    if (!room.Contains(supply)) continue;
+                    if (room.Contains(layout.Start) || room.Contains(layout.Boss)) break;
+                    bool required = false;
+                    foreach (AreaCell objective in layout.Objectives)
+                        if (room.Contains(objective)) { required = true; break; }
+                    optionalRoom = !required;
+                    break;
+                }
+                if (!optionalRoom)
+                    return AreaLayoutVerdict.Invalid("supply station is not in an optional room");
+                foreach (AreaCell hazard in layout.Hazards)
+                    if (supply.Equals(hazard))
+                        return AreaLayoutVerdict.Invalid("supply station overlaps a hazard");
+            }
+
             return CheckSizeBudget(layout);
         }
 

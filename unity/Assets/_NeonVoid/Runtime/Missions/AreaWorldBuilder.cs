@@ -349,6 +349,12 @@ namespace NeonVoid.Missions
             var enemyVisuals = root.AddComponent<NeonVoid.Presentation.EnemyHardwareVisual>();
             enemyVisuals.Configure(hardware);
             AreaRoomGate[] roomGates = BuildEnemies(layout, root.transform, navigation, enemyVisuals, purified);
+            Transform supply = layout.SupplyCell.HasValue
+                ? SpawnStation("복구 보급소", layout, layout.SupplyCell.Value, root.transform) : null;
+            AreaRoomGate supplyGate = null;
+            if (supply != null)
+                foreach (AreaRoomGate gate in roomGates)
+                    if (gate.Contains(supply.position)) { supplyGate = gate; break; }
             AreaHazard[] hazards = BuildHazards(layout, root.transform);
             int mutated = _mutatedThisBuild;
             _mutationLevel = AreaMutation.NoMutation;
@@ -371,6 +377,7 @@ namespace NeonVoid.Missions
                     // Before it wakes: 터널감염 lands when the player enters, and an area that
                     // learned its 환경 a tick later would infect them a tick into the fight.
                     r.UseConditions(areaConditions);
+                    r.ConfigureSupply(supply, supplyGate);
                 });
 
             Debug.Log(

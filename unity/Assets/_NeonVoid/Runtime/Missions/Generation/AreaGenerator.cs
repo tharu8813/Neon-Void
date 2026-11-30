@@ -313,10 +313,16 @@ namespace NeonVoid.Missions.Generation
             }
             List<AreaCell> hazards = PlaceHazards(spec, rng, grid, rooms, bossRoom, taken, enemies);
 
+            // Separate RNG stream, after all original placements: v4 terrain, enemies and
+            // hazards remain unchanged. An optional station must never force a fallback seed.
+            AreaCell? supply = spec.GeneratorVersion >= 5
+                ? PickSupplyCell(seed, grid, rooms, bossRoom, objectiveRooms, taken, enemies, hazards, spec.Hardware)
+                : null;
+
             refusal = string.Empty;
             return new AreaLayout(
                 spec, seed, attempt, DraftCellSizeUnits, grid, rooms, start, objectives,
-                boss.Centre, purification, extraction, enemies, hazards);
+                boss.Centre, purification, extraction, enemies, hazards, supply);
         }
 
         /// <summary>
@@ -422,6 +428,33 @@ namespace NeonVoid.Missions.Generation
             }
 
             return placed;
+        }
+
+        private static AreaCell? PickSupplyCell(uint seed, AreaGrid grid, List<AreaRoom> rooms,
+            int bossRoom, List<int> objectiveRooms, HashSet<AreaCell> fixtures,
+            List<AreaEnemySpawn> enemies, List<AreaCell> hazards, HardwareId hardware)
+        {
+            var occupied = new HashSet<AreaCell>(fixtures);
+            foreach (var enemy in enemies) occupied.Add(enemy.Cell);
+            int hazardClearance = AreaHazards.CellsFromFixturesFor(AreaHazards.For(hardware), DraftCellSizeUnits);
+            var candidates = new List<AreaCell>();
+            for (int i = 1; i < rooms.Count; i++)
+            {
+                if (i == bossRoom || objectiveRooms.Contains(i)) continue;
+                AreaRoom room = rooms[i];
+                for (int y = room.MinY + 1; y < room.MaxY; y++)
+                for (int x = room.MinX + 1; x < room.MaxX; x++)
+                {
+                    var cell = new AreaCell(x, y);
+                    if (grid.IsWalkable(cell) && !occupied.Contains(cell) &&
+                        !IsWithin(cell, hazards, hazardClearance))
+                        candidates.Add(cell);
+                }
+            }
+
+            if (candidates.Count == 0) return null;
+            var eventRng = new DeterministicRng(seed ^ 0xA17E5EEDu);
+            return candidates[eventRng.NextInt(0, candidates.Count)];
         }
 
         /// <summary>Whether any of <paramref name="of"/> is within <paramref name="cells"/> of it.</summary>

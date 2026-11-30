@@ -110,6 +110,34 @@ namespace NeonVoid.Missions
         /// <summary>Whether <see cref="MissionFlow.TryEnterArea"/> accepted this area.</summary>
         public bool HasEntered => _entered;
 
+        public const float DraftSupplyHealFraction = 0.25f;
+        public const float DraftSupplyReachUnits = 1.5f;
+        private Transform _supply;
+        private AreaRoomGate _supplyGate;
+        public bool SupplyConsumed { get; private set; }
+
+        public void ConfigureSupply(Transform station, AreaRoomGate gate)
+        {
+            _supply = station;
+            _supplyGate = gate;
+        }
+
+        private void TickSupply(MissionFlow flow)
+        {
+            if (SupplyConsumed || _supply == null || player == null ||
+                flow.Phase != MissionFlowPhase.InArea ||
+                (_supplyGate != null && _supplyGate.AliveCount > 0) ||
+                DistanceToPlayer(_supply) > DraftSupplyReachUnits)
+                return;
+            var actor = player.GetComponent<NeonVoid.Combat.CombatActor>();
+            if (actor == null || !actor.IsAlive || actor.Health.Current >= actor.Health.Max) return;
+
+            // Mark before healing: callbacks cannot consume the same station twice.
+            SupplyConsumed = true;
+            _supply.gameObject.SetActive(false);
+            actor.Heal(actor.Health.Max * DraftSupplyHealFraction);
+        }
+
         /// <summary>소목표 still outstanding in this room.</summary>
         public int ObjectivesOutstanding
         {
@@ -377,6 +405,7 @@ namespace NeonVoid.Missions
                 return;
 
             WakeNearbyRooms();
+            TickSupply(flow);
             TickObjectives(flow);
             SyncBossGate(flow);
             TickPurificationConsole(flow);
