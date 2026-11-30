@@ -93,6 +93,9 @@ namespace NeonVoid.Combat.AI
         /// <summary>Raised when the fight changes phase, for an announcement.</summary>
         public event Action<BossPhase> PhaseChanged;
 
+        /// <summary>Presentation consumers release their subscriptions when this brain leaves play.</summary>
+        public event Action<AreaBossBrain> Deactivated;
+
         /// <summary>The fight's clock, or null before it is given one.</summary>
         public BossPatternCycle Cycle => _cycle;
 
@@ -163,6 +166,7 @@ namespace NeonVoid.Combat.AI
             _hostileRevision = -1;
             if (_runner != null)
                 _runner.Unregister(this);
+            Deactivated?.Invoke(this);
         }
 
         /// <summary>Compatibility hook: refresh the shared roster on the next use.</summary>
