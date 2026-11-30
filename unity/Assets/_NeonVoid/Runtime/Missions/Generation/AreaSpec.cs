@@ -24,7 +24,7 @@ namespace NeonVoid.Missions.Generation
         /// section 6 check 4 makes <c>(seed, hardwareId, generatorVersion)</c> the key that must
         /// reproduce a map, so the version is what lets a receipt say which generator built it.
         /// </summary>
-        public const int CurrentGeneratorVersion = 7;
+        public const int CurrentGeneratorVersion = 8;
 
         /// <summary>100 is the nominal size. docs/01 allows 맵 크기 축소·확대 as an environment.</summary>
         public const int NominalSizeModifierPercent = 100;

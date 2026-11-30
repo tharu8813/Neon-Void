@@ -954,6 +954,7 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.Greater(_arena.Player.Health.Current, before);
             Assert.IsFalse(area.Runtime.TryClaimSupplyHeal());
             Assert.IsFalse(area.Runtime.TryClaimSupplyReroll());
+            Assert.IsFalse(area.Runtime.TryClaimSupplySkill(0, "skill.test_field"));
             map.Render(area, _arena.PlayerObject.transform, false);
             StringAssert.DoesNotContain("◇", marker.text);
             _arena.Player.ReceiveDamage(new DamageRequest { Flat = 100000f, Type = DamageType.True },

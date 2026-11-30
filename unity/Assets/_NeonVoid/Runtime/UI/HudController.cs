@@ -235,6 +235,10 @@ namespace NeonVoid.UI
         private ProgressBar _promptBar;
         private VisualElement _supplyChoices;
         private Button _supplyHeal, _supplyReroll;
+        private VisualElement _supplySkillPanel;
+        private Label _supplySkillName;
+        private readonly Button[] _supplySkillSlots = new Button[Core.DesignConstants.ActiveSkillSlots];
+        private string _shownSupplySkill;
         private VisualElement _onboardingPanel;
         private Label _onboardingTitle, _onboardingDetail, _sessionControls;
         private KeyBindingTable _sessionControlTable;
@@ -785,6 +789,16 @@ namespace NeonVoid.UI
                 !SessionMenuOpen && !SettingsOpen && !SkillScreenOpen && !DatabaseOpen &&
                 !Growth.Shown && !Death.Shown && !RewardOpen && !ExtractOpen;
             Show(_supplyChoices, choices);
+            var fieldOffer = choices ? standing.SupplySkillOffer : null;
+            _shownSupplySkill = fieldOffer != null ? fieldOffer.DocumentKey : null;
+            Show(_supplySkillPanel, fieldOffer != null);
+            if (fieldOffer != null)
+            {
+                SetText(_supplySkillName, $"임시 스킬 획득: {fieldOffer.DisplayName} · 교체할 슬롯 선택");
+                for (int i = 0; i < _supplySkillSlots.Length; i++)
+                    if (_supplySkillSlots[i] != null)
+                        _supplySkillSlots[i].text = $"[{SkillKey(i)}] {caster?.SlotAsset(i)?.DisplayName ?? "빈 슬롯"} 교체";
+            }
             if (choices)
             {
                 _supplyHeal?.SetEnabled(standing.CanClaimSupplyHeal);
@@ -810,6 +824,15 @@ namespace NeonVoid.UI
             if (standing == null || !standing.SupplyChoiceAvailable) return;
             if (reroll) standing.TryClaimSupplyReroll();
             else standing.TryClaimSupplyHeal();
+            Redraw();
+        }
+
+        private void ClaimSupplySkill(int slot)
+        {
+            if (SessionMenuOpen || SettingsOpen || SkillScreenOpen || DatabaseOpen ||
+                Growth.Shown || Death.Shown || RewardOpen || ExtractOpen ||
+                string.IsNullOrEmpty(_shownSupplySkill)) return;
+            CurrentArea()?.TryClaimSupplySkill(slot, _shownSupplySkill);
             Redraw();
         }
 
@@ -2846,6 +2869,15 @@ namespace NeonVoid.UI
             _supplyReroll = root.Q<Button>("supplyReroll");
             if (_supplyHeal != null) _supplyHeal.clicked += () => ClaimSupply(false);
             if (_supplyReroll != null) _supplyReroll.clicked += () => ClaimSupply(true);
+            _supplySkillPanel = root.Q("supplySkillPanel");
+            _supplySkillName = root.Q<Label>("supplySkillName");
+            for (int i = 0; i < _supplySkillSlots.Length; i++)
+            {
+                int slot = i;
+                _supplySkillSlots[i] = root.Q<Button>($"supplySkill{slot}");
+                if (_supplySkillSlots[i] != null)
+                    _supplySkillSlots[i].clicked += () => ClaimSupplySkill(slot);
+            }
             _onboardingPanel = root.Q<VisualElement>("onboardingPanel");
             _onboardingTitle = root.Q<Label>("onboardingTitle");
             _onboardingDetail = root.Q<Label>("onboardingDetail");

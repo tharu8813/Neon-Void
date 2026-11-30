@@ -125,6 +125,7 @@ namespace NeonVoid.Missions.Generation
 
         /// <summary>Version 7 offers a choice instead of automatically consuming healing.</summary>
         public bool SelectableSupply => Spec.GeneratorVersion >= 7 && SupplyCell.HasValue;
+        public bool FieldSkillSupply => Spec.GeneratorVersion >= 8 && SupplyCell.HasValue;
 
         /// <summary>Optional elite-room reward terminal. Uses existing enemy population.</summary>
         public AreaCell? ChallengeCell { get; }

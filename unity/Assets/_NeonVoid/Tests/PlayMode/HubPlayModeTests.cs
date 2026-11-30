@@ -1571,6 +1571,40 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator NewlyAcquiredFieldSkillCannotRepeatAndRestoresHubSlotsOnFailure()
+        {
+            yield return Hub();
+            var first = PrototypeArena.SkillFrom("skill.test_original",
+                new SkillDefinition { SkillId = 9901, BaseCooldownTicks = 120 },
+                new SkillShape { Kind = SkillEffectKind.None }, default);
+            var second = PrototypeArena.SkillFrom("skill.test_field",
+                new SkillDefinition { SkillId = 9902, BaseCooldownTicks = 120 },
+                new SkillShape { Kind = SkillEffectKind.None }, default);
+            try
+            {
+                _arena.Caster.Equip(0, first);
+                Assert.IsFalse(_arena.Caster.TryAcquireFieldSkill(_arena.Mission, second, 0));
+                Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+                yield return EnterArea(HardwareId.Cpu);
+                Assert.IsFalse(_arena.Caster.TryAcquireFieldSkill(_arena.Mission, first, 1));
+                Assert.IsFalse(_arena.Caster.TryAcquireFieldSkill(_arena.Mission, second, -1));
+                Assert.IsTrue(_arena.Caster.TryAcquireFieldSkill(_arena.Mission, second, 0));
+                Assert.AreSame(second, _arena.Caster.SlotAsset(0));
+                Assert.AreEqual(9902, _arena.Player.Skills.SlotAt(0).SkillId);
+                Assert.IsFalse(_arena.Caster.TryAcquireFieldSkill(_arena.Mission, second, 1));
+                Assert.IsFalse(_arena.Caster.TryAcquireFieldSkill(_arena.Mission, first, 1));
+                Assert.IsTrue(Flow.TryFail());
+                Assert.AreSame(first, _arena.Caster.SlotAsset(0));
+                Assert.AreEqual(9901, _arena.Player.Skills.SlotAt(0).SkillId);
+            }
+            finally
+            {
+                UnityEngine.Object.Destroy(first);
+                UnityEngine.Object.Destroy(second);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator MultiLevelXpQueuesEveryRewardBeforePurification()
         {
             yield return Hub();

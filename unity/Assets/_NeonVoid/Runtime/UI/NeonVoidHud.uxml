@@ -33,6 +33,14 @@
           <ui:Button name="supplyHeal" class="reward-slot__take" text="체력 25% 복구" />
           <ui:Button name="supplyReroll" class="reward-slot__take" text="리롤 +1" />
         </ui:VisualElement>
+        <ui:VisualElement name="supplySkillPanel" class="supply-skill-panel hidden">
+          <ui:Label name="supplySkillName" class="prompt__detail" />
+          <ui:VisualElement class="supply-choices">
+            <ui:Button name="supplySkill0" class="reward-slot__take" />
+            <ui:Button name="supplySkill1" class="reward-slot__take" />
+            <ui:Button name="supplySkill2" class="reward-slot__take" />
+          </ui:VisualElement>
+        </ui:VisualElement>
       </ui:VisualElement>
     </ui:VisualElement>
 

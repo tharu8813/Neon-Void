@@ -954,6 +954,10 @@
     border-bottom-color: rgba(120, 230, 255, 0.45);
 }
 
+.supply-skill-panel {
+    align-items: center;
+    margin-top: 6px;
+}
 .supply-choices {
     flex-direction: row;
     margin-top: 6px;

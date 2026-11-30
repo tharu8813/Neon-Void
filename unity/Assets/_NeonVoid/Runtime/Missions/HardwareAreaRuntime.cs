@@ -115,14 +115,22 @@ namespace NeonVoid.Missions
         private Transform _supply;
         private AreaRoomGate _supplyGate;
         private bool _selectableSupply;
+        private bool _fieldSkillSupply;
+        private uint _fieldSkillSeed;
+        private bool _skillOfferResolved;
+        private NeonVoid.Combat.Skills.SkillAsset _skillOffer;
+        private NeonVoid.Combat.Skills.PlayerSkillCaster _fieldCaster;
         private Plugins.RewardDirector _supplyRewards;
         public bool SupplyConsumed { get; private set; }
 
-        public void ConfigureSupply(Transform station, AreaRoomGate gate, bool selectable = false)
+        public void ConfigureSupply(Transform station, AreaRoomGate gate, bool selectable = false,
+            bool fieldSkill = false, uint seed = 0)
         {
             _supply = station;
             _supplyGate = gate;
             _selectableSupply = selectable;
+            _fieldSkillSupply = fieldSkill;
+            _fieldSkillSeed = seed;
         }
 
         private NeonVoid.Combat.CombatActor EligibleSupplyActor()
@@ -167,6 +175,47 @@ namespace NeonVoid.Missions
                     _supplyRewards = FindFirstObjectByType<Plugins.RewardDirector>();
                 return _supplyRewards != null && _supplyRewards.CanGrantSupplyReroll(area);
             }
+        }
+
+        /// <summary>One deterministic unowned-in-this-run skill from the existing scene
+        /// library, resolved when the cleared station first becomes available.</summary>
+        public NeonVoid.Combat.Skills.SkillAsset SupplySkillOffer
+        {
+            get
+            {
+                if (!_fieldSkillSupply || !SupplyChoiceAvailable) return null;
+                if (_fieldCaster == null)
+                    _fieldCaster = player.GetComponent<NeonVoid.Combat.Skills.PlayerSkillCaster>();
+                if (_fieldCaster == null) return null;
+                if (!_skillOfferResolved)
+                {
+                    var library = FindFirstObjectByType<NeonVoid.Combat.Skills.SkillLibrary>();
+                    if (library == null) return null;
+                    var candidates = new List<NeonVoid.Combat.Skills.SkillAsset>();
+                    foreach (var asset in library.All)
+                        if (_fieldCaster.CanAcquireFieldSkill(mission, asset))
+                            candidates.Add(asset);
+                    candidates.Sort((a, b) => string.CompareOrdinal(a.DocumentKey, b.DocumentKey));
+                    if (candidates.Count > 0)
+                    {
+                        var rng = new DeterministicRng(_fieldSkillSeed ^ 0x51A117E5u);
+                        _skillOffer = candidates[rng.NextInt(0, candidates.Count)];
+                    }
+                    _skillOfferResolved = true;
+                }
+
+                return _fieldCaster.CanAcquireFieldSkill(mission, _skillOffer) ? _skillOffer : null;
+            }
+        }
+
+        public bool TryClaimSupplySkill(int slot, string expectedKey)
+        {
+            if (HasOutstandingRewards()) return false;
+            var offer = SupplySkillOffer;
+            if (offer == null || offer.DocumentKey != expectedKey ||
+                !_fieldCaster.TryAcquireFieldSkill(mission, offer, slot)) return false;
+            ConsumeSupply();
+            return true;
         }
 
         public bool TryClaimSupplyHeal()
