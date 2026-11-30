@@ -178,6 +178,80 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(1, store.Snapshot.vaccine.deathCount);
         }
 
+        // Real store write followed by a fault at the delivery boundary. No fabricated success.
+        private sealed class ThrowingDeathDelivery : IDeathCommitService
+        {
+            private readonly SaveDeathCommitService _service;
+            private DeathCommitAck _ack;
+            public bool ThrowBeforeWrite;
+            public bool ThrowAfterWrite;
+
+            public ThrowingDeathDelivery(SaveStore store)
+            {
+                _service = new SaveDeathCommitService(store);
+                _service.CommitCompleted += ack => _ack = ack;
+            }
+
+            public event Action<DeathCommitAck> CommitCompleted;
+            public SaveCommitResult LastCommit => _service.LastCommit;
+            public void RequestDeathCommit(in DeathReport report)
+            {
+                if (ThrowBeforeWrite) throw new IOException("before receipt");
+                _service.RequestDeathCommit(report);
+                if (ThrowAfterWrite) throw new IOException("after receipt");
+                DeliverAgain();
+            }
+
+            public void DeliverAgain() => CommitCompleted?.Invoke(_ack);
+        }
+
+        [UnityTest]
+        public IEnumerator FailedDeathDeliveryCanRetryTheSameReceiptWithoutASecondCloneCharge()
+        {
+            _arena = PrototypeArena.Build();
+            SaveStore store = NewStore();
+            AddDirector(true, store);
+            var director = _arena.DeathDirector;
+            var service = new ThrowingDeathDelivery(store) { ThrowBeforeWrite = true };
+            director.RegisterCommitService(service);
+            int revivals = 0;
+            _arena.Player.Revived += actor => revivals++;
+
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("save service threw: before receipt"));
+            PrototypeArena.Kill(_arena.Player);
+            DeathId identity = director.Ledger.RegisteredDeathId;
+            Assert.AreEqual(RunDeathPhase.CommitFailed, director.Ledger.Phase);
+            Assert.IsFalse(director.Ledger.MayReleaseResults);
+            Assert.IsFalse(_arena.Player.IsAlive);
+            Assert.AreEqual(3, store.Snapshot.vaccine.copiesRemaining);
+
+            service.ThrowBeforeWrite = false;
+            service.ThrowAfterWrite = true;
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("save service threw: after receipt"));
+            Assert.IsTrue(director.RetryCommit());
+            Assert.AreEqual(identity, director.Ledger.RegisteredDeathId);
+            Assert.AreEqual(RunDeathPhase.CommitFailed, director.Ledger.Phase);
+            Assert.IsFalse(_arena.Player.IsAlive);
+            Assert.IsFalse(director.Ledger.MayReleaseResults);
+            Assert.AreEqual(2, store.Snapshot.vaccine.copiesRemaining);
+
+            service.ThrowAfterWrite = false;
+            Assert.IsTrue(director.RetryCommit());
+            Assert.AreEqual(SaveCommitVerdict.AlreadyApplied, service.LastCommit.Verdict);
+            Assert.AreEqual(identity, director.Ledger.RegisteredDeathId);
+            Assert.AreEqual(RunDeathPhase.Committed, director.Ledger.Phase);
+            Assert.IsTrue(_arena.Player.IsAlive);
+            Assert.AreEqual(1, revivals);
+            service.DeliverAgain();
+            Assert.AreEqual(1, revivals);
+            Assert.IsFalse(director.RetryCommit());
+            var reopened = NewStore();
+            Assert.AreEqual(SaveOpenVerdict.Loaded, reopened.Open().Verdict);
+            Assert.AreEqual(1, reopened.Snapshot.vaccine.deathCount);
+            Assert.AreEqual(2, reopened.Snapshot.vaccine.copiesRemaining);
+            yield return null;
+        }
+
         [UnityTest]
         public IEnumerator TheSameDeathAfterARelaunchSpendsNoSecondClone()
         {
