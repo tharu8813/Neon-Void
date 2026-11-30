@@ -1899,7 +1899,7 @@ namespace NeonVoid.UI
             SetText(_rewardRefusal, session.LastRefusal);
 
             PluginLoadout held = session.Loadout;
-            string signature = $"{screen}|{session.ScreensThisMission}|{session.IsChallenge}|{session.RewardLevel}|{session.PendingCount}|{session.RerollsLeft}|{session.LastRefusal}|{held?.OwnedCount ?? -1}";
+            string signature = $"{session.OfferRevision}|{screen}|{session.ScreensThisMission}|{session.IsChallenge}|{session.RewardLevel}|{session.PendingCount}|{session.RerollsLeft}|{session.LastRefusal}|{held?.OwnedCount ?? -1}";
             foreach (RewardCard card in screen.Cards)
                 if (!card.IsEmpty)
                     signature += $"|{held?.LevelOf(card.Definition.ProposalId) ?? 0}:{held?.IsSuppressed(card.Definition.ProposalId) ?? false}";
@@ -1920,6 +1920,7 @@ namespace NeonVoid.UI
                 return;
 
             _rewardSlots.Clear();
+            long revision = session.OfferRevision;
 
             for (int i = 0; i < screen.Cards.Count; ++i)
             {
@@ -1937,7 +1938,7 @@ namespace NeonVoid.UI
                     panel.Add(Line("reward-slot__grade", "—"));
                     panel.Add(Line("reward-slot__name", "남은 후보 없음"));
                     panel.Add(Line("reward-slot__effect", "이 등급과 그 아래에 줄 수 있는 플러그인이 없습니다."));
-                    var rerollEmpty = new Button(() => { if (ReferenceEquals(session.Screen, screen)) RerollReward(slot); }) { name = $"rewardReroll{slot}", text = "이 카드 리롤" };
+                    var rerollEmpty = new Button(() => { if (ReferenceEquals(rewards?.Session, session) && session.IsCurrentOffer(revision)) RerollReward(slot); }) { name = $"rewardReroll{slot}", text = "이 카드 리롤" };
                     rerollEmpty.AddToClassList("reward-slot__reroll");
                     rerollEmpty.SetEnabled(session.RerollsLeft > 0);
                     panel.Add(rerollEmpty);
@@ -1974,12 +1975,12 @@ namespace NeonVoid.UI
                 var buttons = new VisualElement();
                 buttons.AddToClassList("reward-slot__buttons");
 
-                var take = new Button(() => { if (ReferenceEquals(session.Screen, screen)) TakeReward(slot); }) { name = $"rewardTake{slot}", text = preview.Owned ? "강화" : "획득" };
+                var take = new Button(() => { if (ReferenceEquals(rewards?.Session, session) && session.IsCurrentOffer(revision)) TakeReward(slot); }) { name = $"rewardTake{slot}", text = preview.Owned ? "강화" : "획득" };
                 take.AddToClassList("reward-slot__take");
                 take.SetEnabled(session.Loadout != null && !preview.AtCap);
                 buttons.Add(take);
 
-                var reroll = new Button(() => RerollReward(slot)) { name = $"rewardReroll{slot}", text = "이 카드 리롤" };
+                var reroll = new Button(() => { if (ReferenceEquals(rewards?.Session, session) && session.IsCurrentOffer(revision)) RerollReward(slot); }) { name = $"rewardReroll{slot}", text = "이 카드 리롤" };
                 reroll.AddToClassList("reward-slot__reroll");
                 reroll.SetEnabled(session.RerollsLeft > 0);
                 buttons.Add(reroll);

@@ -25,6 +25,8 @@ namespace NeonVoid.Plugins
 
         /// <summary>The loadout refused the card, and its reason is carried with this.</summary>
         LoadoutRefused = 5,
+        StaleOffer = 6,
+        GrantInProgress = 7,
     }
 
     /// <summary>The answer to a pick or a reroll, with the reason when there is one.</summary>
@@ -101,6 +103,11 @@ namespace NeonVoid.Plugins
 
         private readonly Queue<PendingReward> _pending = new Queue<PendingReward>();
         private RewardScreen _screen;
+        private bool _grantInProgress;
+
+        // Lifetime-local UI identity, separate from deterministic reward RNG keys.
+        public long OfferRevision { get; private set; }
+        public bool IsCurrentOffer(long revision) => IsOpen && OfferRevision == revision;
         private long _runId;
         private int _screenId;
         private int _rerollsSpentOnThisScreen;
@@ -163,6 +170,7 @@ namespace NeonVoid.Plugins
         {
             _pending.Clear();
             _screen = null;
+            ++OfferRevision;
             IsChallenge = false;
             RewardLevel = 0;
             LastRefusal = string.Empty;
@@ -226,6 +234,7 @@ namespace NeonVoid.Plugins
             RefreshOwned();
             _screen = _roller.Deal(runId, _screenId, conditions, sessionSeed, _owned);
             ++ScreensThisMission;
+            ++OfferRevision;
             LastRefusal = string.Empty;
 
             return _screen;
@@ -234,8 +243,14 @@ namespace NeonVoid.Plugins
         /// <summary>
         /// Takes one card and closes the screen. [확정] docs/03 section 3: one of the three.
         /// </summary>
-        public RewardResult Pick(int slot)
+        public RewardResult Pick(int slot) => Pick(slot, OfferRevision);
+
+        public RewardResult Pick(int slot, long expectedRevision)
         {
+            if (_grantInProgress)
+                return RewardResult.Refused(RewardVerdict.GrantInProgress, "보상 지급 처리 중입니다");
+            if (expectedRevision != OfferRevision)
+                return RewardResult.Refused(RewardVerdict.StaleOffer, "이미 변경된 보상입니다");
             if (_screen == null)
                 return Refuse(RewardVerdict.NoScreenOpen, "열려 있는 보상 화면이 없습니다");
 
@@ -260,23 +275,37 @@ namespace NeonVoid.Plugins
             var grantRng = RewardRoller.StreamFor(_seed ^ 0xB73D4C91u, _runId, _screenId,
                 slot, _slotRollIndices[slot]);
             string why;
-            PluginGrantVerdict granted = _grant != null
-                ? _grant(card.Definition, grantRng, out why)
-                : loadout.TryGrant(card.Definition, grantRng, out why);
+            PluginGrantVerdict granted;
+            _grantInProgress = true;
+            try
+            {
+                granted = _grant != null
+                    ? _grant(card.Definition, grantRng, out why)
+                    : loadout.TryGrant(card.Definition, grantRng, out why);
+            }
+            finally { _grantInProgress = false; }
             if (granted != PluginGrantVerdict.Granted && granted != PluginGrantVerdict.LevelledUp)
-                return Refuse(RewardVerdict.LoadoutRefused, why);
+                return IsCurrentOffer(expectedRevision) ? Refuse(RewardVerdict.LoadoutRefused, why)
+                    : RewardResult.Refused(RewardVerdict.LoadoutRefused, why);
 
-            // Only now. A card the loadout refused must not take the screen with it, or the
-            // player loses the reward and the other two choices at once.
-            Dismiss();
+            // A grant can synchronously end a mission. Never dismiss a replacement offer
+            // (or advance its queue) when returning from the earlier grant callback.
+            if (IsCurrentOffer(expectedRevision))
+                Dismiss();
             return RewardResult.Accepted(card);
         }
 
         /// <summary>
         /// Rerolls one slot. [확정] docs/03 section 3 item 3: 선택한 한 슬롯만, 나머지 2장 유지.
         /// </summary>
-        public RewardResult Reroll(int slot)
+        public RewardResult Reroll(int slot) => Reroll(slot, OfferRevision);
+
+        public RewardResult Reroll(int slot, long expectedRevision)
         {
+            if (_grantInProgress)
+                return RewardResult.Refused(RewardVerdict.GrantInProgress, "보상 지급 처리 중입니다");
+            if (expectedRevision != OfferRevision)
+                return RewardResult.Refused(RewardVerdict.StaleOffer, "이미 변경된 보상입니다");
             if (_screen == null)
                 return Refuse(RewardVerdict.NoScreenOpen, "열려 있는 보상 화면이 없습니다");
 
@@ -294,6 +323,7 @@ namespace NeonVoid.Plugins
                 _screen, slot, _runId, _screenId, _rerollsSpentOnThisScreen, _conditions, _seed, _owned);
 
             _slotRollIndices[slot] = _rerollsSpentOnThisScreen;
+            ++OfferRevision;
             LastRefusal = string.Empty;
             return RewardResult.Accepted(_screen.Cards[slot]);
         }
@@ -305,6 +335,8 @@ namespace NeonVoid.Plugins
         /// </summary>
         public void Dismiss()
         {
+            if (_grantInProgress || !IsOpen) return;
+            ++OfferRevision;
             _screen = null;
             IsChallenge = false;
             RewardLevel = 0;

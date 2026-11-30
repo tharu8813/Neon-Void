@@ -248,6 +248,88 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void StaleOfferCannotPickOrRerollTheNextQueuedReward()
+        {
+            var session = Session(out var loadout);
+            session.Enqueue(Run, Normal(), Seed, 2);
+            session.Enqueue(Run, Normal(), Seed, 3);
+            long previous = session.OfferRevision;
+            Assert.IsTrue(session.Pick(0, previous).Ok);
+            var next = session.Screen;
+            int count = loadout.Count;
+            int rerolls = session.RerollsLeft;
+            Assert.AreEqual(RewardVerdict.StaleOffer, session.Pick(0, previous).Verdict);
+            Assert.AreEqual(RewardVerdict.StaleOffer, session.Reroll(0, previous).Verdict);
+            Assert.AreSame(next, session.Screen);
+            Assert.AreEqual(3, session.RewardLevel);
+            Assert.AreEqual(count, loadout.Count);
+            Assert.AreEqual(rerolls, session.RerollsLeft);
+            Assert.IsTrue(session.Pick(0, session.OfferRevision).Ok);
+            Assert.IsFalse(session.IsOpen);
+        }
+
+        [Test]
+        public void RerollInvalidatesOldOfferEvenWhenScreenObjectIsUnchanged()
+        {
+            var session = Session(out var loadout);
+            var screen = session.Open(Run, Normal(), Seed);
+            long before = session.OfferRevision;
+            Assert.IsTrue(session.Reroll(0, before).Ok);
+            Assert.AreSame(screen, session.Screen);
+            Assert.AreNotEqual(before, session.OfferRevision);
+            Assert.AreEqual(RewardVerdict.StaleOffer, session.Pick(0, before).Verdict);
+            Assert.AreEqual(RewardVerdict.StaleOffer, session.Reroll(0, before).Verdict);
+            Assert.AreEqual(0, loadout.Count);
+            Assert.AreEqual(DesignConstants.InitialRewardRerolls - 1, session.RerollsLeft);
+            session.BeginMission();
+            session.Open(Run + 1, Normal(), Seed);
+            Assert.AreEqual(RewardVerdict.StaleOffer, session.Pick(0, before).Verdict);
+        }
+
+        [Test]
+        public void ReentrantGrantCannotConsumeAnotherCardOrReroll()
+        {
+            var loadout = new PluginLoadout();
+            RewardSession session = null;
+            int calls = 0;
+            PluginGrantVerdict Grant(in PluginDefinition card, DeterministicRng rng, out string reason)
+            {
+                calls++;
+                Assert.AreEqual(RewardVerdict.GrantInProgress, session.Pick(0).Verdict);
+                Assert.AreEqual(RewardVerdict.GrantInProgress, session.Reroll(0).Verdict);
+                session.Dismiss();
+                return loadout.TryGrant(card, rng, out reason);
+            }
+            session = RewardSession.Approved(() => loadout, Grant);
+            session.Enqueue(Run, Normal(), Seed, 2);
+            session.Enqueue(Run, Normal(), Seed, 3);
+            Assert.IsTrue(session.Pick(0).Ok);
+            Assert.AreEqual(1, calls);
+            Assert.AreEqual(3, session.RewardLevel);
+            Assert.AreEqual(DesignConstants.InitialRewardRerolls, session.RerollsLeft);
+        }
+
+        [Test]
+        public void GrantReturningAfterMissionChangeDoesNotDismissNewReward()
+        {
+            var loadout = new PluginLoadout();
+            RewardSession session = null;
+            PluginGrantVerdict Grant(in PluginDefinition card, DeterministicRng rng, out string reason)
+            {
+                var result = loadout.TryGrant(card, rng, out reason);
+                session.BeginMission();
+                session.Enqueue(Run + 1, Normal(), Seed, 2);
+                return result;
+            }
+            session = RewardSession.Approved(() => loadout, Grant);
+            session.Enqueue(Run, Normal(), Seed, 2);
+            Assert.IsTrue(session.Pick(0).Ok);
+            Assert.IsTrue(session.IsOpen);
+            Assert.AreEqual(1, session.ScreensThisMission);
+            Assert.AreEqual(2, session.RewardLevel);
+        }
+
+        [Test]
         public void EndingMissionDiscardsAllQueuedRewardsWithoutDealingThem()
         {
             var session = Session(out var loadout);
