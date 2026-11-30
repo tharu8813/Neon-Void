@@ -83,6 +83,23 @@ namespace NeonVoid.Plugins
         private readonly Func<PluginLoadout> _loadout;
         private readonly List<string> _owned = new List<string>();
 
+        private readonly struct PendingReward
+        {
+            public readonly long RunId;
+            public readonly RewardConditions Conditions;
+            public readonly uint Seed;
+            public readonly int Level;
+
+            public PendingReward(long runId, in RewardConditions conditions, uint seed, int level)
+            {
+                RunId = runId;
+                Conditions = conditions;
+                Seed = seed;
+                Level = level;
+            }
+        }
+
+        private readonly Queue<PendingReward> _pending = new Queue<PendingReward>();
         private RewardScreen _screen;
         private long _runId;
         private int _screenId;
@@ -123,6 +140,33 @@ namespace NeonVoid.Plugins
 
         public bool IsOpen => _screen != null;
         public bool IsChallenge { get; private set; }
+        public int RewardLevel { get; private set; }
+        public int PendingCount => _pending.Count;
+
+        /// <summary>Queue a mandatory reward in earn order; deal only when visible so
+        /// the previous pick can update the owned pool and the screen-based pity count.</summary>
+        public void Enqueue(long runId, in RewardConditions conditions, uint seed, int level = 0)
+        {
+            _pending.Enqueue(new PendingReward(runId, conditions, seed, level));
+            OpenNext();
+        }
+
+        private void OpenNext()
+        {
+            if (IsOpen || _pending.Count == 0) return;
+            PendingReward next = _pending.Dequeue();
+            Open(next.RunId, next.Conditions, next.Seed, rewardLevel: next.Level);
+        }
+
+        /// <summary>Mission termination is not a player dismissal: discard all unclaimed offers.</summary>
+        public void ClearOutstanding()
+        {
+            _pending.Clear();
+            _screen = null;
+            IsChallenge = false;
+            RewardLevel = 0;
+            LastRefusal = string.Empty;
+        }
 
         /// <summary>[확정] docs/03 section 3 item 4: 의뢰당 기본 리롤 3회.</summary>
         public int RerollsLeft { get; private set; }
@@ -160,18 +204,18 @@ namespace NeonVoid.Plugins
             RerollsLeft = DesignConstants.InitialRewardRerolls;
             _rerollEvents.Clear();
             ScreensThisMission = 0;
-            _screen = null;
-            IsChallenge = false;
-            LastRefusal = string.Empty;
+            ClearOutstanding();
         }
 
         /// <summary>
         /// Opens a screen. Called when an area is purified, which is what docs/01 ties a reward
         /// to. Replaces whatever was open: a player cannot be holding two screens.
         /// </summary>
-        public RewardScreen Open(long runId, in RewardConditions conditions, uint sessionSeed, bool isChallenge = false)
+        public RewardScreen Open(long runId, in RewardConditions conditions, uint sessionSeed,
+            bool isChallenge = false, int rewardLevel = 0)
         {
             IsChallenge = isChallenge;
+            RewardLevel = rewardLevel;
             _runId = runId;
             _screenId = ScreensThisMission;
             _conditions = conditions;
@@ -224,9 +268,7 @@ namespace NeonVoid.Plugins
 
             // Only now. A card the loadout refused must not take the screen with it, or the
             // player loses the reward and the other two choices at once.
-            _screen = null;
-            IsChallenge = false;
-            LastRefusal = string.Empty;
+            Dismiss();
             return RewardResult.Accepted(card);
         }
 
@@ -265,7 +307,9 @@ namespace NeonVoid.Plugins
         {
             _screen = null;
             IsChallenge = false;
+            RewardLevel = 0;
             LastRefusal = string.Empty;
+            OpenNext();
         }
 
         /// <summary>The loadout right now, or null when nothing owns one.</summary>

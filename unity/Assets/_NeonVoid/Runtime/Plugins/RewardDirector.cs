@@ -93,6 +93,7 @@ namespace NeonVoid.Plugins
             }
 
             _flow.AreaPurified += OnAreaPurified;
+            _flow.Run.MissionLevelAdvanced += OnMissionLevelAdvanced;
             _flow.MissionEnded += OnMissionEnded;
             _subscribedMission = missionDirector;
             _subscribedMission.MissionBegun += SynchronizeMission;
@@ -104,13 +105,14 @@ namespace NeonVoid.Plugins
             if (_flow != null)
             {
                 _flow.AreaPurified -= OnAreaPurified;
+                _flow.Run.MissionLevelAdvanced -= OnMissionLevelAdvanced;
                 _flow.MissionEnded -= OnMissionEnded;
             }
             if (_subscribedMission != null)
                 _subscribedMission.MissionBegun -= SynchronizeMission;
             _subscribedMission = null;
             _flow = null;
-            Session?.Dismiss();
+            Session?.ClearOutstanding();
         }
 
         private void SynchronizeMission()
@@ -150,6 +152,19 @@ namespace NeonVoid.Plugins
             return true;
         }
 
+        private void OnMissionLevelAdvanced(int previous, int reached)
+        {
+            if (Session == null || missionDirector == null || _flow == null ||
+                (_flow.Phase != MissionFlowPhase.InArea && _flow.Phase != MissionFlowPhase.Motherboard))
+                return;
+            HardwareId hardware = _flow.CurrentArea;
+            var conditions = new RewardConditions(
+                HardwareIds.IsArea(hardware) ? DifficultyOf(hardware) : RewardDifficulty.Normal,
+                _flow.PurifiedCount, EffectiveLuck);
+            for (int level = previous + 1; level <= reached; level++)
+                Session.Enqueue(missionDirector.Identity.RunId, conditions, missionDirector.Identity.Seed, level);
+        }
+
         private void OnAreaPurified(HardwareId hardware)
         {
             if (Session == null || missionDirector == null)
@@ -162,17 +177,15 @@ namespace NeonVoid.Plugins
             var conditions = new RewardConditions(
                 DifficultyOf(hardware), purified, EffectiveLuck);
 
-            RewardScreen screen = Session.Open(
-                missionDirector.Identity.RunId, conditions, missionDirector.Identity.Seed);
-
-            Debug.Log($"보상 화면: {hardware} 정화 · {conditions} · {screen}", this);
+            Session.Enqueue(missionDirector.Identity.RunId, conditions, missionDirector.Identity.Seed);
+            Debug.Log($"보상 등록: {hardware} 정화 · {conditions}", this);
         }
 
         private void OnMissionEnded()
         {
             // A mission that ended takes its screen with it. A card picked from a screen that
             // outlived its mission would be a reward for a run that is over.
-            Session?.Dismiss();
+            Session?.ClearOutstanding();
         }
 
         private RewardDifficulty DifficultyOf(HardwareId hardware)

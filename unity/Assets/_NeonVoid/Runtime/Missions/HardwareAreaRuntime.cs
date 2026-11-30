@@ -466,6 +466,8 @@ namespace NeonVoid.Missions
             if (flow == null)
                 return false;
 
+            if (HasOutstandingRewards()) return false;
+
             if (!_extractionArmed)
             {
                 Debug.LogWarning(
@@ -592,6 +594,15 @@ namespace NeonVoid.Missions
                 return;
             }
 
+            // A late kill can level the mission while the pad is armed. Do not snapshot
+            // learning candidates until all card offers have been resolved.
+            if (HasOutstandingRewards())
+            {
+                _extractionRequested = false;
+                _learningOffered = false;
+                return;
+            }
+
             OfferTheLearningOnce();
 
             if (!TakeInteract())
@@ -610,6 +621,14 @@ namespace NeonVoid.Missions
         /// 의뢰 is over as far as picking up cards goes.
         /// </para>
         /// </summary>
+        private bool HasOutstandingRewards()
+        {
+            if (_challengeRewards == null)
+                _challengeRewards = FindFirstObjectByType<Plugins.RewardDirector>();
+            return _challengeRewards != null && _challengeRewards.Session != null &&
+                _challengeRewards.Session.IsOpen;
+        }
+
         private void OfferTheLearningOnce()
         {
             if (_learningOffered)

@@ -88,6 +88,9 @@ namespace NeonVoid.Missions
         /// </summary>
         public int MissionLevel { get; private set; } = DesignStartingMissionLevel;
 
+        /// <summary>Previous and reached temporary level, after XP and level are updated.</summary>
+        public event Action<int, int> MissionLevelAdvanced;
+
         /// <summary>Cumulative mission XP in this mission. Dies with it.</summary>
         public long MissionXp { get; private set; }
 
@@ -150,8 +153,10 @@ namespace NeonVoid.Missions
 
             MissionXp += amount;
             int reached = _missionLevels.AdvanceFrom(MissionLevel, MissionXp);
-            levelsGained = reached - MissionLevel;
+            int previous = MissionLevel;
+            levelsGained = reached - previous;
             MissionLevel = reached;
+            if (levelsGained > 0) MissionLevelAdvanced?.Invoke(previous, reached);
             return true;
         }
 

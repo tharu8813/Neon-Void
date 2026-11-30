@@ -1565,6 +1565,42 @@ namespace NeonVoid.Tests.PlayModeTests
             return rewards;
         }
 
+        private static void DismissLevelRewards(NeonVoid.Plugins.RewardSession session)
+        {
+            while (session.IsOpen && session.RewardLevel > 0) session.Dismiss();
+        }
+
+        [UnityTest]
+        public IEnumerator MultiLevelXpQueuesEveryRewardBeforePurification()
+        {
+            yield return Hub();
+            var rewards = Rewards();
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            yield return EnterArea(HardwareId.Cpu);
+            _arena.Attacker.enabled = false;
+            var run = Flow.Run;
+            int previous = run.MissionLevel;
+            int revision = _store.Snapshot.snapshotRevision;
+            Assert.IsTrue(run.TryAwardMissionXp(run.MissionLevels.CumulativeXpForLevel(previous + 3) - run.MissionXp));
+            Assert.AreEqual(previous + 1, rewards.Session.RewardLevel);
+            Assert.AreEqual(2, rewards.Session.PendingCount);
+            var first = rewards.Session.Screen;
+            yield return ClearTheStandingArea();
+            Assert.AreSame(first, rewards.Session.Screen);
+            Assert.AreEqual(run.MissionLevel - previous, rewards.Session.PendingCount);
+            for (int level = previous + 1; level <= run.MissionLevel; level++)
+            {
+                Assert.AreEqual(level, rewards.Session.RewardLevel);
+                rewards.Session.Dismiss();
+            }
+            Assert.IsTrue(rewards.Session.IsOpen);
+            Assert.AreEqual(0, rewards.Session.RewardLevel);
+            Assert.AreEqual(0, rewards.Session.PendingCount);
+            Assert.Greater(_store.Snapshot.snapshotRevision, revision, "purification commit remains separate");
+            rewards.Session.Dismiss();
+            Assert.IsFalse(rewards.Session.IsOpen);
+        }
+
         [UnityTest]
         public IEnumerator PurifyingAnAreaOpensARewardScreen()
         {
@@ -1589,6 +1625,7 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return ClearTheStandingArea();
             yield return _arena.Tick(1);
 
+            DismissLevelRewards(rewards.Session);
             Assert.IsTrue(rewards.Session.IsOpen, "정화를 끝냈는데 보상 화면이 안 열렸다");
             Assert.AreEqual(
                 NeonVoid.Core.DesignConstants.RewardCardSlots, rewards.Session.Screen.Cards.Count);
@@ -1629,7 +1666,8 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return ClearTheStandingArea();
             Assert.IsTrue(rewards.Session.IsOpen);
             Assert.IsFalse(rewards.Session.IsChallenge);
-            Assert.AreEqual(offered + 1, rewards.Session.ScreensThisMission);
+            DismissLevelRewards(rewards.Session);
+            Assert.AreEqual(offered + Flow.Run.MissionLevel - 1 + 1, rewards.Session.ScreensThisMission);
         }
 
         [UnityTest]
@@ -1647,6 +1685,7 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return ClearTheStandingArea();
             yield return _arena.Tick(1);
 
+            DismissLevelRewards(rewards.Session);
             int before = _arena.Procs.Loadout.Count;
             int revisionBefore = _store != null ? _store.Snapshot.snapshotRevision : 0;
 
@@ -1701,6 +1740,7 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return ClearTheStandingArea();
             yield return _arena.Tick(1);
 
+            DismissLevelRewards(rewards.Session);
             var procs = _arena.Procs;
             Assert.IsFalse(procs.Loadout.Carries("G02"));
             float initial = _arena.Player.MoveSpeedMultiplier;
@@ -1752,7 +1792,7 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return _arena.Tick(DwellTicks + 1);
             Assert.IsTrue(area.Runtime.IsExtractionArmed);
             Assert.IsFalse(hud.ExtractOpen, "reward must have priority over extraction");
-            hud.DismissReward();
+            while (hud.RewardOpen) hud.DismissReward();
             Assert.IsTrue(hud.ExtractOpen);
             Assert.IsTrue(router.CombatInputSuspended, "closing one modal must not unlock another");
             hud.KeepExploring();
@@ -1801,6 +1841,7 @@ namespace NeonVoid.Tests.PlayModeTests
 
             Assert.IsTrue(hud.RewardOpen, "화면이 열렸는데 HUD가 모른다");
 
+            DismissLevelRewards(rewards.Session);
             NeonVoid.Plugins.RewardResult taken = hud.TakeReward(0);
             Assert.IsTrue(taken.Ok, taken.Detail);
             Assert.IsFalse(hud.RewardOpen, "카드를 받았는데 화면이 안 닫혔다");

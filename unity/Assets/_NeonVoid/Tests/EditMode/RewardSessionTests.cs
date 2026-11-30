@@ -220,6 +220,51 @@ namespace NeonVoid.Tests
         // --- 리롤 --------------------------------------------------------------------------------
 
         [Test]
+        public void EarnedRewardsQueueWithoutReplacingAndDealOnlyWhenVisible()
+        {
+            var session = Session(out var loadout);
+            session.Enqueue(Run, Normal(), Seed, 2);
+            var first = session.Screen;
+            session.Enqueue(Run, Normal(), Seed, 3);
+            session.Enqueue(Run, Normal(), Seed);
+            Assert.AreSame(first, session.Screen);
+            Assert.AreEqual(2, session.RewardLevel);
+            Assert.AreEqual(2, session.PendingCount);
+            Assert.AreEqual(1, session.ScreensThisMission);
+            Assert.IsFalse(session.Pick(-1).Ok);
+            Assert.AreSame(first, session.Screen);
+            Assert.IsTrue(session.Pick(0).Ok);
+            Assert.Greater(loadout.Count, 0);
+            Assert.AreEqual(3, session.RewardLevel);
+            Assert.AreEqual(1, session.PendingCount);
+            Assert.AreEqual(2, session.ScreensThisMission);
+            session.Dismiss();
+            Assert.AreEqual(0, session.RewardLevel);
+            Assert.IsTrue(session.IsOpen);
+            Assert.AreEqual(3, session.ScreensThisMission);
+            session.Dismiss();
+            Assert.IsFalse(session.IsOpen);
+            Assert.AreEqual(0, session.PendingCount);
+        }
+
+        [Test]
+        public void EndingMissionDiscardsAllQueuedRewardsWithoutDealingThem()
+        {
+            var session = Session(out var loadout);
+            session.Enqueue(Run, Normal(), Seed, 2);
+            session.Enqueue(Run, Normal(), Seed, 3);
+            session.ClearOutstanding();
+            Assert.IsFalse(session.IsOpen);
+            Assert.AreEqual(0, session.PendingCount);
+            Assert.AreEqual(1, session.ScreensThisMission);
+            Assert.IsFalse(session.Pick(0).Ok);
+            Assert.AreEqual(0, loadout.Count);
+            session.BeginMission();
+            Assert.AreEqual(0, session.ScreensThisMission);
+            Assert.AreEqual(0, session.RewardLevel);
+        }
+
+        [Test]
         public void AMissionGivesThreeRerolls()
         {
             // [확정] docs/03 section 3 item 4.

@@ -22,6 +22,27 @@ namespace NeonVoid.Tests
             RandomStream.Mission, RandomStream.Combat, RandomStream.Reward,
         };
 
+        [Test]
+        public void MissionLevelAdvancePublishesCommittedRangeExactlyOnce()
+        {
+            var run = new MissionRunState(new LevelCurve(100, 30));
+            Assert.IsTrue(run.TryBegin(new RunIdentity(42, 123), 0));
+            var ranges = new List<string>();
+            run.MissionLevelAdvanced += (previous, reached) =>
+            {
+                Assert.AreEqual(reached, run.MissionLevel);
+                ranges.Add($"{previous}-{reached}");
+            };
+            Assert.IsTrue(run.TryAwardMissionXp(99));
+            Assert.IsEmpty(ranges);
+            Assert.IsTrue(run.TryAwardMissionXp(294));
+            CollectionAssert.AreEqual(new[] { "1-4" }, ranges);
+            Assert.IsTrue(run.TryAwardMissionXp(0));
+            Assert.IsTrue(run.TryFail());
+            Assert.IsFalse(run.TryAwardMissionXp(100));
+            Assert.AreEqual(1, ranges.Count);
+        }
+
         // --- identity and streams ----------------------------------------------------------
 
         [Test]
