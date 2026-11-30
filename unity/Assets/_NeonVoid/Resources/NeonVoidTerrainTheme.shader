@@ -8,6 +8,7 @@ Shader "NeonVoid/TerrainTheme"
         _AreaOriginCell ("World origin and cell size", Vector) = (0,0,0,4)
         _Motif ("Hardware motif", Float) = 0
         _Wall ("Wall", Float) = 0
+        _WallHeight ("Wall height in world units", Float) = 3
     }
     SubShader
     {
@@ -29,6 +30,7 @@ Shader "NeonVoid/TerrainTheme"
                 float4 _AreaOriginCell;
                 float _Motif;
                 float _Wall;
+                float _WallHeight;
             CBUFFER_END
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
@@ -103,15 +105,25 @@ Shader "NeonVoid/TerrainTheme"
                     trim = Band(d, 0.43, 0.018) + Band(d, 0.10, 0.012);
                 }
 
-                // Muted decor only: never use the warning overlays' bright fill or flashing.
-                half3 color = lerp(_BaseColor.rgb, _AccentColor.rgb, saturate(motif) * 0.24);
-                color = lerp(color, _SecondaryColor.rgb, saturate(trim) * 0.28);
-                color *= 1.0 - seam * 0.28;
+                // Large-scale panels and thin bevels add depth without animation or lights.
+                // All color stays muted so actual combat telegraphs remain the brightest marks.
+                float edge = max(abs(tile.x), abs(tile.y));
+                float bevel = Band(edge, 0.455, 0.016);
+                float inset = smoothstep(0.34, 0.48, edge);
+                float panel = 0.5 + 0.5 * sin(floor(uv.x + 0.5) * 2.17 + floor(uv.y + 0.5) * 1.37);
+                half3 color = lerp(_BaseColor.rgb, _AccentColor.rgb, saturate(motif) * 0.34);
+                color = lerp(color, _SecondaryColor.rgb, saturate(trim) * 0.34);
+                color *= lerp(0.92, 1.07, panel) * (1.0 - inset * 0.14);
+                color = lerp(color, _SecondaryColor.rgb, bevel * 0.24);
+                color *= 1.0 - seam * 0.35;
                 if (_Wall > 0.5)
                 {
-                    float rim = Band(p.y, 0.11, 0.025);
-                    color = lerp(color, _AccentColor.rgb, rim * 0.32);
-                    color *= abs(normal.y) > 0.5 ? 1.12 : 0.86;
+                    float h = saturate((input.world.y - _AreaOriginCell.y) / max(0.01, _WallHeight));
+                    float top = step(0.5, abs(normal.y));
+                    float rim = max(Band(h, 0.08, 0.025), Band(h, 0.88, 0.027));
+                    color = lerp(color, _AccentColor.rgb, rim * 0.42 * (1.0 - top));
+                    color *= lerp(0.68 + h * 0.35, 1.16, top);
+                    color = lerp(color, _SecondaryColor.rgb, top * bevel * 0.32);
                 }
                 return half4(color, 1);
             }

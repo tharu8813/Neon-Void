@@ -253,7 +253,7 @@ namespace NeonVoid.Missions
             if (buildTerrain)
             {
                 var terrainVisual = root.AddComponent<NeonVoid.Presentation.AreaTerrainVisual>();
-                terrainVisual.Configure(layout.Spec.Hardware, worldOrigin, layout.CellSizeUnits);
+                terrainVisual.Configure(layout.Spec.Hardware, worldOrigin, layout.CellSizeUnits, wallHeightUnits);
                 floorSlabs = BuildFloor(layout, root.transform, terrainVisual.FloorMaterial);
                 wallSlabs = BuildWalls(layout, root.transform, terrainVisual.WallMaterial);
                 root.AddComponent<NeonVoid.Presentation.AreaLandmarkVisual>()

@@ -267,6 +267,7 @@ namespace NeonVoid.Tests.PlayModeTests
                 Assert.AreEqual((float)AreaTerrainTheme.For(hardware).Motif, theme.FloorMaterial.GetFloat("_Motif"));
                 Assert.AreEqual(0f, theme.FloorMaterial.GetFloat("_Wall"));
                 Assert.AreEqual(1f, theme.WallMaterial.GetFloat("_Wall"));
+                Assert.Greater(theme.WallMaterial.GetFloat("_WallHeight"), 0f);
                 Assert.AreEqual(new Vector4(AreaOrigin.x, AreaOrigin.y, AreaOrigin.z,
                     area.Layout.CellSizeUnits), theme.FloorMaterial.GetVector("_AreaOriginCell"));
 

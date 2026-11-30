@@ -70,3 +70,8 @@ User-reported runtime defects take precedence over feature expansion. Existing c
 ## G5 third terminal pass (vaccine growth)
 - Add 1/5/10-step atomic investment choices, actual allocation-based multi-step previews, exact costs/shortfalls and historical spent points. Show point allocation progress, affordable/invested filters, and draft combat caps where known. Clearly label permanent values before combat modifiers/caps; no new cap enforcement or growth rules.
 - Confirm free redistribution before committing; cancel/close clears confirmation. Guard purchase and reset with fresh hub/terminal/availability checks; existing acknowledged transaction remains authoritative. Added batch preview/shortfall and cache invalidation tests. Unity execution and final layout testing pending.
+
+## G6 first environment pass (terrain readability)
+- Extend the existing hardware terrain motifs with world-aligned panel bevels, height-aware wall rails and top/side shading, using the actual wall height. Muted stationary decor preserves warning contrast.
+- Add deterministic corridor circuit inlays with five motif-specific geometries and thresholds only at actual room/corridor boundaries. Skip hazard and station cells. Budget 512 edges / 8192 vertices, combined into the existing landmark renderer and material; no physics objects, extra lights, gameplay RNG or map seed changes. Existing landmark toggle and destruction lifecycle retained.
+- Added geometry invariants across five hardware types and three sizes; extend material integration test. Real shader compilation, screenshots and frame-time measurements remain pending. This pass changes visual architecture, not room topology.
