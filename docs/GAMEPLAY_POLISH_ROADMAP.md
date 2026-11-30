@@ -1,0 +1,21 @@
+# Gameplay polish and release recovery (2026-11-30)
+
+User-reported runtime defects take precedence over feature expansion. Existing code is not proof of working gameplay. Preserve the approved three clones / fourth death destruction rule, separate mission/vaccine progression, three skill slots, plugin stacking and extraction/save transaction rules.
+
+| Stage | Scope | Acceptance gate |
+| --- | --- | --- |
+| G1 | Death result and recovery, save-slot deletion | Successful committed surviving death closes result, restores controls and collision; failed commit retries, final destruction returns to title; occupied and corrupt slots can be deleted only with confirmation, backup cannot resurrect a deleted slot. |
+| G2 | Combat hit and navigation integrity | Basic shots and skills hit visible valid enemies before/after room activation; walls block attacks; no stuck or untargetable actors; enemy chase/retreat/charge stays on traversable terrain; tests use built scene colliders. |
+| G3 | Encounter pacing and progression | Distinct hardware rosters and readable attacks with telegraph/recovery, limited simultaneous pressure, fewer early enemies and HP, early meaningful level-up. Rebalance XP with reduced enemy counts, track kill time, survival and mission duration. |
+| G4 | Exploration and combat feedback | Verify existing minimap, fog/question marks and special markers, enemy/player world HP, player mana, buff/debuff stacks/durations, damage feedback and readability with camera/occlusion. |
+| G5 | Terminal and save UI/UX | Skill loadout, plugin DB and vaccine growth with clear comparisons, feedback, navigation, input focus, resolution scaling and coherent Korean text. |
+| G6 | Hardware art and replayability | Distinct layout silhouettes, readable routes, landmarks, floor/wall materials, lighting, encounter placement, objective/reward variation; validate seeds and performance. |
+| G7 | Full game pass | Test title -> save -> hub -> mission -> all hardware/bosses -> reward/extract/death -> relaunch; no progression blockers, balanced builds and meaningful choices; human playtest for fun, visual/readability polish; native Unity EditMode/PlayMode and Windows build evidence. |
+
+## This change
+- G1 partial: guard against stale synchronous death notification parking a revived actor; restore previous collider state and transform; result dismissal immediately releases UI/input; Enter fallback only for committed surviving death.
+- Added PlayMode regressions for event ordering and previously disabled colliders.
+- Main already contains implementations of save deletion, minimap, actor vitals and differentiated encounters. They remain unverified in the shipped game; do not mark them complete until tested.
+- Existing PR #162 native Unity jobs were skipped at inspection. Keep independent changes separate; reconcile its diff rather than blindly merging. Repository-only Python CI is not evidence of native Unity success.
+- Numerical tuning and art direction are provisional until real playtesting; target existing 8–12 minute mission pacing and first meaningful level-up early in the first area. Do not reduce enemy population without considering XP and rewards.
+

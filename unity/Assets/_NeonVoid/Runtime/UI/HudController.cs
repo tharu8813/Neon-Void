@@ -421,6 +421,13 @@ namespace NeonVoid.UI
             }
 
 
+            // Keyboard fallback for the result screen, even when the mouse cannot
+            // reach the button. Never dismiss an uncommitted or final death.
+            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            if (Death.Phase == DeathScreenPhase.Settled && keyboard != null &&
+                (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame))
+                ContinueAfterDeath();
+
             _graphics.Tick();
             var root = _document != null ? _document.rootVisualElement : null;
             ApplyAccessibility(root);
@@ -2296,8 +2303,15 @@ namespace NeonVoid.UI
 
         public void ContinueAfterDeath()
         {
-            if (deaths != null && deaths.DismissSettledResult())
-                Redraw();
+            if (deaths == null || !deaths.DismissSettledResult())
+                return;
+
+            // Do not depend on another simulation tick or a successful panel rebind to
+            // remove an acknowledged result and release its input block.
+            Death = DeathScreenSnapshot.None;
+            DrawDeath(Death);
+            SuspendCombatInput(false);
+            Redraw();
         }
 
         private void DrawDeath(DeathScreenSnapshot death)

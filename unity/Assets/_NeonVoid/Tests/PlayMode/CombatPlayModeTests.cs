@@ -407,6 +407,44 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator SynchronousReviveBeforeDeathReactionDoesNotParkLivingActor()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
+            yield return _arena.Tick(1);
+            CombatActor enemy = _arena.Enemies[0];
+            var reaction = enemy.GetComponent<ActorDeathReaction>();
+            var controller = enemy.GetComponent<CharacterController>();
+            reaction.enabled = false;
+            enemy.Died += actor => actor.Revive();
+            reaction.enabled = true; // subscribe after the synchronous revive listener
+            Vector3 scale = enemy.transform.localScale;
+            PrototypeArena.Kill(enemy);
+            Assert.IsTrue(enemy.IsAlive);
+            Assert.IsTrue(controller.enabled, "A stale death notification parked the revived body.");
+            Assert.AreEqual(scale, enemy.transform.localScale);
+        }
+
+        [UnityTest]
+        public IEnumerator ReviveRestoresOnlyCollidersThatWereEnabledBeforeDeath()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
+            yield return _arena.Tick(1);
+            CombatActor enemy = _arena.Enemies[0];
+            var child = new GameObject("Disabled collision helper");
+            child.transform.SetParent(enemy.transform, false);
+            var helper = child.AddComponent<BoxCollider>();
+            helper.enabled = false;
+            var controller = enemy.GetComponent<CharacterController>();
+            Vector3 scale = enemy.transform.localScale;
+            PrototypeArena.Kill(enemy);
+            Assert.IsFalse(controller.enabled);
+            Assert.IsTrue(enemy.Revive());
+            Assert.IsTrue(controller.enabled);
+            Assert.IsFalse(helper.enabled, "Revive enabled a collider that was intentionally off.");
+            Assert.AreEqual(scale, enemy.transform.localScale);
+        }
+
+        [UnityTest]
         public IEnumerator APlayerDeathRegistersExactlyOnceAndReleasesNothing()
         {
             _arena = PrototypeArena.Build();
