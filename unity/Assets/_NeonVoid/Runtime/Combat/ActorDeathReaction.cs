@@ -46,6 +46,13 @@ namespace NeonVoid.Combat
 
             _actor.Died += OnDied;
             _actor.Revived += OnRevived;
+
+            // A disabled reaction can miss a death or revive. Reconcile once when
+            // it returns, including objects temporarily inactive during recovery.
+            if (_actor.IsAlive)
+                OnRevived(_actor);
+            else
+                OnDied(_actor);
         }
 
         private void OnDisable()
@@ -90,6 +97,10 @@ namespace NeonVoid.Combat
             LookAliveAgain();
             TakePartInPhysicsAgain();
             _reacted = false;
+            // The next life may have a different scale/material. Capture its own
+            // living appearance on its next death, not the first life's snapshot.
+            _remembered = false;
+            _livingMaterial = null;
         }
 
         private void Remember()
@@ -134,9 +145,7 @@ namespace NeonVoid.Combat
             transform.position = position;
             transform.localScale = _livingScale;
 
-            if (_livingMaterial == null)
-                return;
-
+            // Null is also a legitimate original shared material.
             var renderer = GetComponent<Renderer>();
             if (renderer != null)
                 renderer.sharedMaterial = _livingMaterial;

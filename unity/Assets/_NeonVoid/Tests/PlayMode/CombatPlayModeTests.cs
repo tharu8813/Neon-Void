@@ -883,6 +883,63 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator ReviveUsesTheCurrentLifeScaleRatherThanTheFirstLifeScale()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var enemy = _arena.Enemies[0];
+            var controller = enemy.GetComponent<CharacterController>();
+            PrototypeArena.Kill(enemy);
+            Assert.IsFalse(controller.enabled);
+            Assert.IsTrue(enemy.Revive());
+            Vector3 secondScale = new Vector3(1.4f, 1.6f, 1.4f);
+            enemy.transform.localScale = secondScale;
+            Vector3 secondPosition = enemy.transform.position;
+
+            PrototypeArena.Kill(enemy);
+            Assert.IsFalse(controller.enabled);
+            Assert.IsTrue(enemy.Revive());
+            Assert.AreEqual(secondScale, enemy.transform.localScale);
+            Assert.AreEqual(secondPosition.y, enemy.transform.position.y, 0.001f);
+            Assert.IsTrue(controller.enabled);
+        }
+
+        [UnityTest]
+        public IEnumerator DeathReactionReconcilesMissedDeathAndReviveWhenReenabled()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var enemy = _arena.Enemies[0];
+            var reaction = enemy.GetComponent<ActorDeathReaction>();
+            var controller = enemy.GetComponent<CharacterController>();
+            var child = new GameObject("Disabled collision helper");
+            child.transform.SetParent(enemy.transform, false);
+            var helper = child.AddComponent<BoxCollider>();
+            helper.enabled = false;
+            Vector3 scale = enemy.transform.localScale;
+            reaction.enabled = false;
+            PrototypeArena.Kill(enemy);
+            Assert.IsFalse(enemy.IsAlive);
+            reaction.enabled = true;
+            Assert.IsFalse(controller.enabled, "missed death was not reconciled");
+            Assert.Less(enemy.transform.localScale.y, scale.y);
+
+            reaction.enabled = false;
+            Assert.IsTrue(enemy.Revive());
+            reaction.enabled = true;
+            Assert.IsTrue(controller.enabled, "missed revive left the living body parked");
+            Assert.IsFalse(helper.enabled);
+            Assert.AreEqual(scale, enemy.transform.localScale);
+            // No second transform adjustment when an already restored component returns.
+            Vector3 restored = enemy.transform.position;
+            reaction.enabled = false;
+            reaction.enabled = true;
+            Assert.AreEqual(restored, enemy.transform.position);
+        }
+
+        [UnityTest]
         public IEnumerator APlayerDeathRegistersExactlyOnceAndReleasesNothing()
         {
             _arena = PrototypeArena.Build();
