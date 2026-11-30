@@ -617,6 +617,60 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void EnemyNavigationReusesAlternatingGoalsAndEvictsLeastRecentlyUsed()
+        {
+            var grid = new AreaGrid(8, 3);
+            grid.CarveRoom(new AreaRoom(0, 0, 8, 3));
+            var start = new AreaCell(0, 1);
+            var goal = new AreaCell(1, 1);
+            var layout = new AreaLayout(Spec(1), 1u, 1, 2f, grid, new List<AreaRoom>(), start,
+                new List<AreaCell>(), goal, goal, goal);
+            var navigation = new AreaNavigation(layout, Vector3.zero);
+            Vector3 from = layout.WorldPositionOf(start);
+            Vector3 Goal(int x) => layout.WorldPositionOf(new AreaCell(x, 1));
+
+            for (int x = 1; x <= AreaNavigation.RetainedGoalCount; x++)
+                Assert.AreEqual(Vector2.right, navigation.Approach(from, Goal(x), 0.5f).normalized);
+            Assert.AreEqual(4L, navigation.DistanceFieldBuildCount);
+            for (int i = 0; i < 20; i++)
+            {
+                navigation.Approach(from, Goal(1), 0.5f);
+                navigation.Approach(from, Goal(3), 0.5f);
+            }
+            Assert.AreEqual(4L, navigation.DistanceFieldBuildCount);
+            navigation.Approach(from, Goal(5), 0.5f);
+            navigation.Approach(from, Goal(1), 0.5f);
+            Assert.AreEqual(5L, navigation.DistanceFieldBuildCount);
+            navigation.Approach(from, Goal(2), 0.5f);
+            Assert.AreEqual(6L, navigation.DistanceFieldBuildCount);
+        }
+
+        [Test]
+        public void EnemyNavigationInvalidatesCachedUnreachableRoutesWhenGridIsCarved()
+        {
+            var grid = new AreaGrid(5, 3);
+            var start = new AreaCell(1, 1);
+            var goal = new AreaCell(3, 1);
+            grid.Carve(start);
+            grid.Carve(goal);
+            var layout = new AreaLayout(Spec(1), 1u, 1, 2f, grid, new List<AreaRoom>(), start,
+                new List<AreaCell>(), goal, goal, goal);
+            var navigation = new AreaNavigation(layout, Vector3.zero);
+            Vector3 from = layout.WorldPositionOf(start);
+            Vector3 to = layout.WorldPositionOf(goal);
+            Assert.AreEqual(Vector2.zero, navigation.Approach(from, to, 0.5f));
+            Assert.AreEqual(1L, navigation.DistanceFieldBuildCount);
+            grid.Carve(start);
+            Assert.AreEqual(Vector2.zero, navigation.Approach(from, to, 0.5f));
+            Assert.AreEqual(1L, navigation.DistanceFieldBuildCount);
+            grid.Carve(new AreaCell(2, 1));
+            Assert.AreEqual(Vector2.right, navigation.Approach(from, to, 0.5f).normalized);
+            Assert.AreEqual(2L, navigation.DistanceFieldBuildCount);
+            navigation.Approach(from, from + Vector3.right * 0.25f, 0.5f);
+            Assert.AreEqual(2L, navigation.DistanceFieldBuildCount);
+        }
+
+        [Test]
         public void EnemyNavigationChecksBodyRadiusAndLongSteps()
         {
             var grid = new AreaGrid(6, 6);
