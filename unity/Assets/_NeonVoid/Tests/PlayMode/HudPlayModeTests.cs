@@ -83,6 +83,41 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator RecreatedHudSubtreeRebindsWithoutDuplicatingMinimapOrDrawingIntoOldTree()
+        {
+            yield return ArenaWithTheHud();
+            var oldHud = Element<VisualElement>("hud");
+            var oldHealth = Element<ProgressBar>("healthBar");
+            float original = oldHealth.value;
+            var asset = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(UxmlPath);
+            Assert.IsNotNull(asset);
+
+            Root.Clear();
+            asset.CloneTree(Root);
+            var nextHud = Element<VisualElement>("hud");
+            Assert.AreNotSame(oldHud, nextHud);
+            _arena.Player.ReceiveDamage(new DamageRequest { Flat = 10f, Type = DamageType.True },
+                CombatStats.StartingVaccine());
+            yield return _arena.Tick(2);
+            var newHealth = Element<ProgressBar>("healthBar");
+            Assert.AreNotSame(oldHealth, newHealth);
+            Assert.AreEqual(original, oldHealth.value, 0.001f);
+            Assert.Less(newHealth.value, original);
+            Assert.AreEqual(_hud.Last.HealthFraction, newHealth.value, 0.001f);
+            Assert.AreEqual(1, nextHud.Query<AreaMinimap>().ToList().Count);
+            Assert.AreEqual(0, oldHud.Query<AreaMinimap>().ToList().Count);
+
+            for (int i = 0; i < 3; i++)
+            {
+                _hud.enabled = false;
+                _hud.enabled = true;
+                yield return _arena.Tick(1);
+                Assert.AreEqual(1, nextHud.Query<AreaMinimap>().ToList().Count);
+                Assert.AreEqual(_hud.Last.HealthFraction, newHealth.value, 0.001f);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator SettingsOwnsPauseImmediatelyAndReleasesOnlyItsOwnToken()
         {
             yield return ArenaWithTheHud();

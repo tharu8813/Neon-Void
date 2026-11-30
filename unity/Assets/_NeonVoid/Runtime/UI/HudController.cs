@@ -255,7 +255,9 @@ namespace NeonVoid.UI
         private VisualElement _extractionGauge;
         private ProgressBar _extractionBar;
 
-        private bool _bound;
+        private VisualElement _boundHud;
+        private VisualElement _invalidHud;
+        private readonly List<System.Action> _unbindControls = new List<System.Action>();
         private bool _hasDrawnSnapshot;
         private HudSnapshot _drawnSnapshot;
         private readonly List<HudBoardRow> _drawnBoard = new List<HudBoardRow>();
@@ -437,6 +439,7 @@ namespace NeonVoid.UI
             _damageOverlay.Disable();
             _actorVitals.Clear();
             _areaMap?.Render(null, null, true);
+            UnbindHud();
             if (hub != null)
             {
                 hub.SkillTerminalUsed -= OpenSkillScreen;
@@ -502,7 +505,7 @@ namespace NeonVoid.UI
             HudSnapshot snapshot = Gather();
             Last = snapshot;
             Draw(snapshot);
-            _combatDetails.Draw(_document.rootVisualElement, player, caster,
+            _combatDetails.Draw(_boundHud, player, caster,
                 CurrentArea()?.Flow?.Run ?? _mission?.State, KeyFor("Dash", "Space"));
 
             SaveNotice = GatherSaveNotice();
@@ -2047,7 +2050,7 @@ namespace NeonVoid.UI
 
                 var slider = new SliderInt(0, AudioMix.FullPercent);
                 slider.AddToClassList("volume-row__slider");
-                slider.RegisterValueChangedCallback(change => OnVolumeChanged(bus, change.newValue));
+                BindValue<int>(slider, change => OnVolumeChanged(bus, change.newValue));
                 row.Add(slider);
 
                 var value = new Label();
@@ -2057,7 +2060,7 @@ namespace NeonVoid.UI
 
                 var mute = new Toggle("음소거");
                 mute.AddToClassList("volume-row__mute");
-                mute.RegisterValueChangedCallback(change => OnMuteChanged(bus, change.newValue));
+                BindValue<bool>(mute, change => OnMuteChanged(bus, change.newValue));
                 row.Add(mute);
 
                 _volumeRows[index] = row;
@@ -2609,14 +2612,65 @@ namespace NeonVoid.UI
                 label.text = text;
         }
 
+        private void BindClick(Button button, System.Action action)
+        {
+            if (button == null) return;
+            button.clicked += action;
+            _unbindControls.Add(() => button.clicked -= action);
+        }
+
+        private void BindValue<T>(INotifyValueChanged<T> control, EventCallback<ChangeEvent<T>> callback)
+        {
+            if (control == null) return;
+            control.RegisterValueChangedCallback(callback);
+            _unbindControls.Add(() => control.UnregisterValueChangedCallback(callback));
+        }
+
+        private void UnbindHud()
+        {
+            foreach (var release in _unbindControls) release();
+            _unbindControls.Clear();
+            _areaMap?.RemoveFromHierarchy();
+            _areaMap = null;
+            _boundHud = null;
+            _hasDrawnSnapshot = false;
+            _skillSignature = _rewardSignature = _extractSignature =
+                _settingsSignature = _deathSignature = string.Empty;
+            _drawnBoard.Clear();
+            _drawnGrowthRows = null;
+            _drawnDatabaseRows = null;
+        }
+
         private bool Bind()
         {
-            if (_bound)
+            VisualElement documentRoot = _document != null ? _document.rootVisualElement : null;
+            VisualElement root = documentRoot?.Q("hud");
+            // UIDocument may preserve its outer root while replacing the UXML subtree.
+            if (root != null && ReferenceEquals(root, _boundHud))
                 return true;
 
-            VisualElement root = _document != null ? _document.rootVisualElement : null;
-            if (root == null)
+            if (_boundHud != null)
+            {
+                _graphics.Close();
+                _actorVitals.Clear();
+                UnbindHud();
+            }
+            if (root == null) return false;
+
+            // Validate before registering any event. A failed bind can be retried
+            // without accumulating callbacks on an incomplete document.
+            bool complete = root.Q<ProgressBar>("healthBar") != null &&
+                root.Q<ProgressBar>("manaBar") != null && root.Q("areaPanel") != null;
+            for (int i = 0; complete && i < HudSnapshot.SkillSlots; i++)
+                complete = root.Q<ProgressBar>($"skillBar{i}") != null;
+            if (!complete)
+            {
+                if (!ReferenceEquals(_invalidHud, root))
+                    Debug.LogError($"{name}: the HUD document is missing required elements.", this);
+                _invalidHud = root;
                 return false;
+            }
+            _invalidHud = null;
 
             _actorVitalsLayer = root.Q("actorVitalsLayer");
 
@@ -2650,13 +2704,13 @@ namespace NeonVoid.UI
             _sessionReopen = root.Q<Button>("sessionReopen");
             _sessionControls = root.Q<Label>("sessionControls");
             _sessionGuide = root.Q<Button>("sessionGuide");
-            if (_sessionGuide != null) _sessionGuide.clicked += ToggleOnboarding;
-            if (_sessionEnter != null) _sessionEnter.clicked += EnterSession;
-            if (_sessionSettings != null) _sessionSettings.clicked += OpenSettings;
-            if (_sessionQuit != null) _sessionQuit.clicked += Application.Quit;
+            if (_sessionGuide != null) BindClick(_sessionGuide, ToggleOnboarding);
+            if (_sessionEnter != null) BindClick(_sessionEnter, EnterSession);
+            if (_sessionSettings != null) BindClick(_sessionSettings, OpenSettings);
+            if (_sessionQuit != null) BindClick(_sessionQuit, Application.Quit);
             _sessionTitle = root.Q<Button>("sessionTitle");
-            if (_sessionTitle != null) _sessionTitle.clicked += ReturnToTitle;
-            if (_sessionReopen != null) _sessionReopen.clicked += OpenSessionMenu;
+            if (_sessionTitle != null) BindClick(_sessionTitle, ReturnToTitle);
+            if (_sessionReopen != null) BindClick(_sessionReopen, OpenSessionMenu);
 
             _skillScreen = root.Q<VisualElement>("skillScreen");
             _skillSubtitle = root.Q<Label>("skillSubtitle");
@@ -2672,33 +2726,33 @@ namespace NeonVoid.UI
             {
                 _skillFilter.choices = new List<string> { "전체", "공격", "이동", "생존" };
                 _skillFilter.SetValueWithoutNotify("전체");
-                _skillFilter.RegisterValueChangedCallback(_ =>
+                BindValue<string>(_skillFilter, _ =>
                 {
                     _skillCategory = _skillFilter.index;
                     _skillSignature = string.Empty;
                     DrawSkillScreen();
                 });
             }
-            _skillSearch?.RegisterValueChangedCallback(change =>
+            BindValue<string>(_skillSearch, change =>
             {
                 _skillQuery = change.newValue ?? string.Empty;
                 _skillSignature = string.Empty;
                 DrawSkillScreen();
             });
             if (_skillEquipSelected != null)
-                _skillEquipSelected.clicked += () =>
+                BindClick(_skillEquipSelected, () =>
                 {
                     if (!string.IsNullOrEmpty(_skillActionKey))
                     {
                         EquipSkill(_skillActionKey);
                         DrawSkillScreen();
                     }
-                };
+                });
             _skillMessage = root.Q<Label>("skillMessage");
             _skillClose = root.Q<Button>("skillClose");
 
             if (_skillClose != null)
-                _skillClose.clicked += CloseSkillScreen;
+                BindClick(_skillClose, CloseSkillScreen);
 
             _databaseScreen = root.Q<VisualElement>("databaseScreen");
             _databaseSubtitle = root.Q<Label>("databaseSubtitle");
@@ -2717,7 +2771,7 @@ namespace NeonVoid.UI
             {
                 _databaseRarity.choices = new List<string> { "전체", "일반", "레어", "전설", "신화", "알 수 없음" };
                 _databaseRarity.SetValueWithoutNotify("전체");
-                _databaseRarity.RegisterValueChangedCallback(_ =>
+                BindValue<string>(_databaseRarity, _ =>
                 {
                     _databaseGrade = _databaseRarity.index;
                     ResetDatabaseBrowse();
@@ -2727,19 +2781,19 @@ namespace NeonVoid.UI
             {
                 _databaseSort.choices = new List<string> { "보관 위치", "등급 높은 순", "레벨 높은 순", "이름 순" };
                 _databaseSort.SetValueWithoutNotify("보관 위치");
-                _databaseSort.RegisterValueChangedCallback(_ =>
+                BindValue<string>(_databaseSort, _ =>
                 {
                     _databaseOrder = _databaseSort.index;
                     ResetDatabaseBrowse();
                 });
             }
-            if (_databasePrev != null) _databasePrev.clicked += () => { _databasePage--; _drawnDatabaseRows = null; DrawDatabase(); };
-            if (_databaseNext != null) _databaseNext.clicked += () => { _databasePage++; _drawnDatabaseRows = null; DrawDatabase(); };
-            if (_databaseMove != null) _databaseMove.clicked += () =>
+            if (_databasePrev != null) BindClick(_databasePrev, () => { _databasePage--; _drawnDatabaseRows = null; DrawDatabase(); });
+            if (_databaseNext != null) BindClick(_databaseNext, () => { _databasePage++; _drawnDatabaseRows = null; DrawDatabase(); });
+            if (_databaseMove != null) BindClick(_databaseMove, () =>
             {
                 if (_databaseSelected.HasValue) MovePlugin(_databaseSelected.Value);
-            };
-            _databaseSearch?.RegisterValueChangedCallback(change =>
+            });
+            BindValue<string>(_databaseSearch, change =>
             {
                 _databaseQuery = (change.newValue ?? string.Empty).Trim();
                 ResetDatabaseBrowse();
@@ -2749,7 +2803,7 @@ namespace NeonVoid.UI
             _databaseClose = root.Q<Button>("databaseClose");
 
             if (_databaseClose != null)
-                _databaseClose.clicked += CloseDatabaseScreen;
+                BindClick(_databaseClose, CloseDatabaseScreen);
 
             _extractScreen = root.Q<VisualElement>("extractScreen");
             _extractSubtitle = root.Q<Label>("extractSubtitle");
@@ -2770,9 +2824,9 @@ namespace NeonVoid.UI
             }
 
             if (_extractConfirm != null)
-                _extractConfirm.clicked += ConfirmExtraction;
+                BindClick(_extractConfirm, ConfirmExtraction);
             if (_extractCancel != null)
-                _extractCancel.clicked += KeepExploring;
+                BindClick(_extractCancel, KeepExploring);
 
             _rewardScreen = root.Q<VisualElement>("rewardScreen");
             _rewardSubtitle = root.Q<Label>("rewardSubtitle");
@@ -2782,7 +2836,7 @@ namespace NeonVoid.UI
             _rewardDismiss = root.Q<Button>("rewardDismiss");
 
             if (_rewardDismiss != null)
-                _rewardDismiss.clicked += DismissReward;
+                BindClick(_rewardDismiss, DismissReward);
 
             _settingsVolumes = root.Q<VisualElement>("settingsVolumes");
             BuildVolumeRows();
@@ -2790,18 +2844,18 @@ namespace NeonVoid.UI
             _settingsScreen = root.Q<VisualElement>("settingsScreen");
             var graphicsTab = root.Q<Button>("settingsGraphicsTab");
             var inputTab = root.Q<Button>("settingsInputTab");
-            if (graphicsTab != null) graphicsTab.clicked += () =>
+            if (graphicsTab != null) BindClick(graphicsTab, () =>
             {
                 Capture = KeyCapture.Idle;
                 _graphicsTab = true;
                 DrawSettings();
-            };
-            if (inputTab != null) inputTab.clicked += () =>
+            });
+            if (inputTab != null) BindClick(inputTab, () =>
             {
                 _graphics.Close();
                 _graphicsTab = false;
                 DrawSettings();
-            };
+            });
             _settingsMessage = root.Q<Label>("settingsMessage");
             _settingsConflicts = root.Q<Label>("settingsConflicts");
             _settingsRows = root.Q<ScrollView>("settingsRows");
@@ -2809,13 +2863,13 @@ namespace NeonVoid.UI
             _settingsClose = root.Q<Button>("settingsClose");
 
             if (_settingsReset != null)
-                _settingsReset.clicked += ResetAllKeys;
+                BindClick(_settingsReset, ResetAllKeys);
             if (_settingsClose != null)
-                _settingsClose.clicked += CloseSettings;
+                BindClick(_settingsClose, CloseSettings);
 
             _growthPanel = root.Q<VisualElement>("growthScreen");
             var growthClose = root.Q<Button>("growthClose");
-            if (growthClose != null) growthClose.clicked += CloseGrowthScreen;
+            if (growthClose != null) BindClick(growthClose, CloseGrowthScreen);
             _growthPoints = root.Q<Label>("growthPoints");
             _growthUnavailable = root.Q<Label>("growthUnavailable");
             _growthRedistribute = root.Q<Button>("growthRedistribute");
@@ -2830,7 +2884,7 @@ namespace NeonVoid.UI
             {
                 _growthQuantity.choices = new List<string> { "1단계", "5단계", "10단계" };
                 _growthQuantity.SetValueWithoutNotify("1단계");
-                _growthQuantity.RegisterValueChangedCallback(_ =>
+                BindValue<string>(_growthQuantity, _ =>
                 {
                     _growthBatch = _growthQuantity.index == 2 ? 10 : _growthQuantity.index == 1 ? 5 : 1;
                     _growthResetPending = false;
@@ -2842,21 +2896,21 @@ namespace NeonVoid.UI
             {
                 _growthFilter.choices = new List<string> { "전체", "투자 가능", "투자한 능력치" };
                 _growthFilter.SetValueWithoutNotify("전체");
-                _growthFilter.RegisterValueChangedCallback(_ =>
+                BindValue<string>(_growthFilter, _ =>
                 {
                     _growthCategory = _growthFilter.index;
                     _drawnGrowthRows = null;
                     DrawGrowth(GatherGrowth());
                 });
             }
-            if (_growthResetCancel != null) _growthResetCancel.clicked += () =>
+            if (_growthResetCancel != null) BindClick(_growthResetCancel, () =>
             {
                 _growthResetPending = false;
                 DrawGrowth(GatherGrowth());
-            };
+            });
 
             if (_growthRedistribute != null)
-                _growthRedistribute.clicked += Redistribute;
+                BindClick(_growthRedistribute, Redistribute);
 
             _deathScreen = root.Q<VisualElement>("deathScreen");
             _deathTitle = root.Q<Label>("deathTitle");
@@ -2871,9 +2925,9 @@ namespace NeonVoid.UI
             _deathContinue = root.Q<Button>("deathContinue");
             _deathRetry = root.Q<Button>("deathRetry");
             _deathTitleButton = root.Q<Button>("deathReturnTitle");
-            if (_deathContinue != null) _deathContinue.clicked += ContinueAfterDeath;
-            if (_deathRetry != null) _deathRetry.clicked += () => deaths?.RetryCommit();
-            if (_deathTitleButton != null) _deathTitleButton.clicked += LoadTitle;
+            if (_deathContinue != null) BindClick(_deathContinue, ContinueAfterDeath);
+            if (_deathRetry != null) BindClick(_deathRetry, () => deaths?.RetryCommit());
+            if (_deathTitleButton != null) BindClick(_deathTitleButton, LoadTitle);
 
             _boardPanel = root.Q<VisualElement>("boardPanel");
             _boardRows = root.Q<VisualElement>("boardRows");
@@ -2885,8 +2939,8 @@ namespace NeonVoid.UI
             _supplyChoices = root.Q("supplyChoices");
             _supplyHeal = root.Q<Button>("supplyHeal");
             _supplyReroll = root.Q<Button>("supplyReroll");
-            if (_supplyHeal != null) _supplyHeal.clicked += () => ClaimSupply(false);
-            if (_supplyReroll != null) _supplyReroll.clicked += () => ClaimSupply(true);
+            if (_supplyHeal != null) BindClick(_supplyHeal, () => ClaimSupply(false));
+            if (_supplyReroll != null) BindClick(_supplyReroll, () => ClaimSupply(true));
             _supplySkillPanel = root.Q("supplySkillPanel");
             _supplySkillName = root.Q<Label>("supplySkillName");
             for (int i = 0; i < _supplySkillSlots.Length; i++)
@@ -2894,7 +2948,7 @@ namespace NeonVoid.UI
                 int slot = i;
                 _supplySkillSlots[i] = root.Q<Button>($"supplySkill{slot}");
                 if (_supplySkillSlots[i] != null)
-                    _supplySkillSlots[i].clicked += () => ClaimSupplySkill(slot);
+                    BindClick(_supplySkillSlots[i], () => ClaimSupplySkill(slot));
             }
             _onboardingPanel = root.Q<VisualElement>("onboardingPanel");
             _onboardingTitle = root.Q<Label>("onboardingTitle");
@@ -2908,22 +2962,10 @@ namespace NeonVoid.UI
             _extractionGauge = root.Q<VisualElement>("extractionGauge");
             _extractionBar = root.Q<ProgressBar>("extractionBar");
 
-            if (_healthBar == null || _manaBar == null || _areaPanel == null)
-            {
-                Debug.LogError(
-                    $"{name}: the HUD document is missing elements the controller writes to. " +
-                    "Is NeonVoidHud.uxml assigned to the UIDocument?", this);
-                return false;
-            }
-
-            VisualElement hud = root.Q("hud");
-            if (hud != null)
-            {
-                _areaMap = new AreaMinimap();
-                _areaMap.style.display = DisplayStyle.None;
-                hud.Add(_areaMap);
-            }
-            _bound = true;
+            _areaMap = new AreaMinimap();
+            _areaMap.style.display = DisplayStyle.None;
+            root.Add(_areaMap);
+            _boundHud = root;
             return true;
         }
 
