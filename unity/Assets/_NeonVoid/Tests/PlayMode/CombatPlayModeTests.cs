@@ -39,6 +39,109 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator CombatObserverFaultsDoNotInterruptCommittedDamageHealHitOrRevive()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var enemy = _arena.Enemies[0];
+            var stats = _arena.Player.Stats;
+            int local = 0, global = 0, deaths = 0, revives = 0, hits = 0;
+            float restored = 0;
+            void ThrowGlobal(CombatActor actor, DamageOutcome outcome)
+            {
+                if (actor == enemy) throw new System.InvalidOperationException("global damage observer fixture");
+            }
+            void RecordGlobal(CombatActor actor, DamageOutcome outcome) { if (actor == enemy) global++; }
+            void ThrowHeal(CombatActor actor, float amount)
+            {
+                if (actor == enemy) throw new System.InvalidOperationException("heal observer fixture");
+            }
+            void RecordHeal(CombatActor actor, float amount) { if (actor == enemy) restored += amount; }
+            void Expect(string message) =>
+                LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex(message));
+            enemy.DamageTaken += (actor, outcome) => throw new System.InvalidOperationException("local damage observer fixture");
+            enemy.DamageTaken += (actor, outcome) => local++;
+            enemy.Died += actor => throw new System.InvalidOperationException("death observer fixture");
+            enemy.Died += actor => deaths++;
+            enemy.Revived += actor => throw new System.InvalidOperationException("revive observer fixture");
+            enemy.Revived += actor => revives++;
+            _arena.Player.HitLanded += report => throw new System.InvalidOperationException("hit observer fixture");
+            _arena.Player.HitLanded += report => hits++;
+            CombatActor.AnyDamageTaken += ThrowGlobal;
+            CombatActor.AnyDamageTaken += RecordGlobal;
+            CombatActor.AnyHealthRestored += ThrowHeal;
+            CombatActor.AnyHealthRestored += RecordHeal;
+            try
+            {
+                Expect("local damage observer fixture");
+                Expect("global damage observer fixture");
+                var request = new DamageRequest { Flat = 5f, Type = DamageType.True };
+                var outcome = enemy.ReceiveDamage(request, stats);
+                Assert.Greater(outcome.HealthRemoved, 0f);
+                Expect("hit observer fixture");
+                _arena.Player.NotifyHitLanded(enemy, request, outcome, HitOrigin.Projectile);
+                Assert.AreEqual(1, hits);
+                Expect("heal observer fixture");
+                Assert.AreEqual(outcome.HealthRemoved, enemy.Heal(100f), 0.001f);
+                Assert.AreEqual(outcome.HealthRemoved, restored, 0.001f);
+
+                Expect("local damage observer fixture");
+                Expect("global damage observer fixture");
+                Expect("death observer fixture");
+                request.Flat = enemy.Health.Max * 2f;
+                outcome = enemy.ReceiveDamage(request, stats);
+                Assert.IsTrue(outcome.Killed);
+                Assert.AreEqual(2, local);
+                Assert.AreEqual(2, global);
+                Assert.AreEqual(1, deaths);
+                Assert.IsFalse(enemy.IsAlive);
+                Assert.IsFalse(enemy.GetComponent<CharacterController>().enabled);
+                enemy.ReceiveDamage(request, stats);
+                Assert.AreEqual(1, deaths);
+                Expect("revive observer fixture");
+                Assert.IsTrue(enemy.Revive());
+                Assert.AreEqual(1, revives);
+                Assert.IsTrue(enemy.GetComponent<CharacterController>().enabled);
+            }
+            finally
+            {
+                CombatActor.AnyDamageTaken -= ThrowGlobal;
+                CombatActor.AnyDamageTaken -= RecordGlobal;
+                CombatActor.AnyHealthRestored -= ThrowHeal;
+                CombatActor.AnyHealthRestored -= RecordHeal;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator CombatObserverChangesDuringDispatchApplyToTheNextHit()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var enemy = _arena.Enemies[0];
+            var calls = new List<string>();
+            void Second(CombatActor actor, DamageOutcome outcome) => calls.Add("second");
+            void Third(CombatActor actor, DamageOutcome outcome) => calls.Add("third");
+            void First(CombatActor actor, DamageOutcome outcome)
+            {
+                calls.Add("first");
+                enemy.DamageTaken -= First;
+                enemy.DamageTaken -= Second;
+                enemy.DamageTaken += Third;
+            }
+            enemy.DamageTaken += First;
+            enemy.DamageTaken += Second;
+            var hit = new DamageRequest { Flat = 1f, Type = DamageType.True };
+            enemy.ReceiveDamage(hit, _arena.Player.Stats);
+            CollectionAssert.AreEqual(new[] { "first", "second" }, calls);
+            enemy.ReceiveDamage(hit, _arena.Player.Stats);
+            CollectionAssert.AreEqual(new[] { "first", "second", "third" }, calls);
+        }
+
+        [UnityTest]
         public IEnumerator HealingPresentationReportsOnlyActualRestoredHealth()
         {
             _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));

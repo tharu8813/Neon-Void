@@ -81,8 +81,8 @@ namespace NeonVoid.Combat
             HostilesByTeam.Clear();
             ActiveRosterRevision = 0;
             _runCombatSeed = DefaultRunCombatSeed;
-            AnyDamageTaken = null;
-            AnyHealthRestored = null;
+            AllDamageTaken.Clear();
+            AllHealthRestored.Clear();
         }
 
         /// <summary>Used until a mission supplies the run's own combat seed.</summary>
@@ -220,22 +220,42 @@ namespace NeonVoid.Combat
         }
 
         /// <summary>Raised once, after health reaches zero.</summary>
-        public event Action<CombatActor> Died;
+        public event Action<CombatActor> Died
+        {
+            add => _died.Add(value);
+            remove => _died.Remove(value);
+        }
 
         /// <summary>
         /// Raised when a dead actor is put back on its feet. The body listens, to undo whatever
         /// it did to look dead.
         /// </summary>
-        public event Action<CombatActor> Revived;
+        public event Action<CombatActor> Revived
+        {
+            add => _revived.Add(value);
+            remove => _revived.Remove(value);
+        }
 
         /// <summary>Raised for every landed hit, for HUD and VFX. Read-only information.</summary>
-        public event Action<CombatActor, DamageOutcome> DamageTaken;
+        public event Action<CombatActor, DamageOutcome> DamageTaken
+        {
+            add => _damageTaken.Add(value);
+            remove => _damageTaken.Remove(value);
+        }
 
         /// <summary>Presentation observation of all actors, including dynamically spawned ones.</summary>
-        public static event Action<CombatActor, DamageOutcome> AnyDamageTaken;
+        public static event Action<CombatActor, DamageOutcome> AnyDamageTaken
+        {
+            add => AllDamageTaken.Add(value);
+            remove => AllDamageTaken.Remove(value);
+        }
 
         /// <summary>Actual positive HP restored, not the requested amount or a revive.</summary>
-        public static event Action<CombatActor, float> AnyHealthRestored;
+        public static event Action<CombatActor, float> AnyHealthRestored
+        {
+            add => AllHealthRestored.Add(value);
+            remove => AllHealthRestored.Remove(value);
+        }
 
         /// <summary>
         /// Raised on the <b>attacker</b> when one of its hits lands, which is what plugin
@@ -247,7 +267,67 @@ namespace NeonVoid.Combat
         /// a contact attack - and that classification is what the triggers match on.
         /// </para>
         /// </summary>
-        public event Action<HitReport> HitLanded;
+        public event Action<HitReport> HitLanded
+        {
+            add => _hitLanded.Add(value);
+            remove => _hitLanded.Remove(value);
+        }
+
+        // Main-thread event dispatch. Rebuild the immutable invocation snapshot
+        // only on subscription changes; damage/heal dispatch does not allocate
+        // an invocation array or capture a closure for each hit. A subscriber
+        // changing subscriptions during notification affects the next dispatch.
+        private sealed class Observers<T> where T : Delegate
+        {
+            private Delegate _combined;
+            public Delegate[] Snapshot { get; private set; } = Array.Empty<Delegate>();
+
+            public void Add(T handler)
+            {
+                _combined = Delegate.Combine(_combined, handler);
+                Snapshot = _combined?.GetInvocationList() ?? Array.Empty<Delegate>();
+            }
+
+            public void Remove(T handler)
+            {
+                _combined = Delegate.Remove(_combined, handler);
+                Snapshot = _combined?.GetInvocationList() ?? Array.Empty<Delegate>();
+            }
+
+            public void Clear()
+            {
+                _combined = null;
+                Snapshot = Array.Empty<Delegate>();
+            }
+        }
+
+        private readonly Observers<Action<CombatActor>> _died = new Observers<Action<CombatActor>>();
+        private readonly Observers<Action<CombatActor>> _revived = new Observers<Action<CombatActor>>();
+        private readonly Observers<Action<CombatActor, DamageOutcome>> _damageTaken =
+            new Observers<Action<CombatActor, DamageOutcome>>();
+        private readonly Observers<Action<HitReport>> _hitLanded = new Observers<Action<HitReport>>();
+        private static readonly Observers<Action<CombatActor, DamageOutcome>> AllDamageTaken =
+            new Observers<Action<CombatActor, DamageOutcome>>();
+        private static readonly Observers<Action<CombatActor, float>> AllHealthRestored =
+            new Observers<Action<CombatActor, float>>();
+
+        private void Publish<T>(Observers<Action<T>> observers, T value)
+        {
+            foreach (var listener in observers.Snapshot)
+            {
+                try { ((Action<T>)listener)(value); }
+                catch (Exception error) { Debug.LogException(error, this); }
+            }
+        }
+
+        private void Publish<T1, T2>(Observers<Action<T1, T2>> observers, T1 first, T2 second)
+        {
+            foreach (var listener in observers.Snapshot)
+            {
+                try { ((Action<T1, T2>)listener)(first, second); }
+                catch (Exception error) { Debug.LogException(error, this); }
+            }
+        }
 
         int ISimulationTickReceiver.TickOrder => SimulationRunner.Order.Actors;
 
@@ -387,11 +467,11 @@ namespace NeonVoid.Combat
                 _lifestealPolicy, critRolled, isOnHitEvent,
                 Shields, _runner != null ? _runner.TickIndex : 0L);
 
-            DamageTaken?.Invoke(this, outcome);
-            AnyDamageTaken?.Invoke(this, outcome);
+            Publish(_damageTaken, this, outcome);
+            Publish(AllDamageTaken, this, outcome);
 
             if (outcome.Killed)
-                Died?.Invoke(this);
+                Publish(_died, this);
 
             return outcome;
         }
@@ -425,7 +505,7 @@ namespace NeonVoid.Combat
         /// remembering to check.
         /// </para>
         /// </summary>
-        public void NotifyHitLanded(in HitReport report) => HitLanded?.Invoke(report);
+        public void NotifyHitLanded(in HitReport report) => Publish(_hitLanded, report);
 
         /// <summary>
         /// Builds and raises the report for a hit this actor just delivered, so the four places
@@ -533,7 +613,7 @@ namespace NeonVoid.Combat
         {
             if (!IsAlive) return 0f;
             float restored = _health.Heal(amount);
-            if (restored > 0f) AnyHealthRestored?.Invoke(this, restored);
+            if (restored > 0f) Publish(AllHealthRestored, this, restored);
             return restored;
         }
 
@@ -616,7 +696,7 @@ namespace NeonVoid.Combat
             _periodicEvents.Clear();
             _statsDirty = true;
 
-            Revived?.Invoke(this);
+            Publish(_revived, this);
             return true;
         }
 
