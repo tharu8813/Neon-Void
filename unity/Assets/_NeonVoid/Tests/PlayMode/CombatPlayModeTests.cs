@@ -575,6 +575,92 @@ namespace NeonVoid.Tests.PlayModeTests
             finally { PresentationOptions.Apply(new GraphicsOptions()); }
         }
 
+        [UnityTest]
+        public IEnumerator BurstBudgetShrinksBeforeNextEmissionAndNeverReplaysRetiredSlots()
+        {
+            _arena = PrototypeArena.Build();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            try
+            {
+                PresentationOptions.Apply(new GraphicsOptions());
+                Vector3 center = _arena.Player.transform.position;
+                for (int i = 0; i < CombatBurstVisual.Capacity; i++)
+                    CombatBurstVisual.Ring(_arena.Player, CombatBurstKind.Heal, center, 1f);
+                var pool = _arena.Player.GetComponent<CombatBurstVisual>();
+                Assert.AreEqual(24, pool.AllocatedCount);
+                var lines = pool.GetComponentsInChildren<LineRenderer>();
+                int CountActive()
+                {
+                    int count = 0;
+                    foreach (var line in lines) if (line.enabled) count++;
+                    return count;
+                }
+                Assert.AreEqual(24, CountActive());
+
+                PresentationOptions.Apply(new GraphicsOptions { effects = 1 });
+                CombatBurstVisual.Ring(_arena.Player, CombatBurstKind.Heal, center, 1f);
+                Assert.AreEqual(16, CountActive(), "medium cap must apply on emission, not a frame later");
+
+                PresentationOptions.Apply(new GraphicsOptions { effects = 0 });
+                CombatBurstVisual.Ring(_arena.Player, CombatBurstKind.Heal, center, 1f);
+                Assert.AreEqual(8, CountActive(), "low cap must apply on emission");
+                Assert.AreEqual(24, pool.AllocatedCount, "keep previously allocated slots for reuse");
+
+                PresentationOptions.Apply(new GraphicsOptions());
+                yield return _arena.Tick(1);
+                Assert.AreEqual(8, CountActive(), "raising the cap must not replay retired cues");
+
+                pool.Clear();
+                CombatBurstVisual.Defeat(_arena.Player, center, true);
+                Assert.AreEqual(2, CountActive());
+                PresentationOptions.Apply(new GraphicsOptions { reducedMotion = true });
+                CombatBurstVisual.Ring(_arena.Player, CombatBurstKind.Explosion, center, 2f);
+                Assert.AreEqual(1, CountActive(), "optional defeat outlines retire before emission");
+                yield return _arena.Tick(1);
+                Assert.AreEqual(1, CountActive());
+                Assert.AreEqual(24, pool.AllocatedCount);
+                pool.enabled = false;
+                Assert.AreEqual(0, CountActive());
+            }
+            finally { PresentationOptions.Apply(new GraphicsOptions()); }
+        }
+
+        [UnityTest]
+        public IEnumerator EnablingReducedMotionReleasesActiveHitstop()
+        {
+            var host = new GameObject("Hitstop accessibility fixture");
+            var hitstop = host.AddComponent<Hitstop>();
+            try
+            {
+                Time.timeScale = 1f;
+                PresentationOptions.Apply(new GraphicsOptions());
+                hitstop.Request(Hitstop.BossKilled);
+                Assert.IsTrue(hitstop.Active);
+                Assert.Less(Time.timeScale, 1f);
+                PresentationOptions.Apply(new GraphicsOptions { reducedMotion = true });
+                yield return null;
+                yield return null;
+                Assert.IsFalse(hitstop.Active);
+                Assert.AreEqual(1f, Time.timeScale);
+                hitstop.Request(Hitstop.BossKilled);
+                Assert.IsFalse(hitstop.Active);
+                PresentationOptions.Apply(new GraphicsOptions());
+                hitstop.Request(Hitstop.EnemyKilled);
+                Assert.IsTrue(hitstop.Active);
+                hitstop.Cancel();
+                Assert.AreEqual(1f, Time.timeScale);
+            }
+            finally
+            {
+                hitstop.Cancel();
+                Object.Destroy(host);
+                Time.timeScale = 1f;
+                PresentationOptions.Apply(new GraphicsOptions());
+            }
+        }
+
         // --- enemy AI ----------------------------------------------------------------------
 
         [UnityTest]

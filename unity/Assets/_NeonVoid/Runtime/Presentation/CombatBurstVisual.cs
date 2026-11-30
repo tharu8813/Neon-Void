@@ -39,6 +39,7 @@ namespace NeonVoid.Presentation
             public bool Defeat;
             public Vector3 ExplosionCenter;
             public float ExplosionRadius;
+            public bool StationaryExplosion;
             public float BaseWidth;
             public Color Color;
         }
@@ -192,6 +193,7 @@ namespace NeonVoid.Presentation
         private static void WriteExplosion(Slot slot, float age)
         {
             bool still = PresentationOptions.ReducedMotion;
+            slot.StationaryExplosion = still;
             float spread = still ? 1f : Mathf.Lerp(0.62f, 1f, 1f - Mathf.Pow(1f - Mathf.Clamp01(age), 2f));
             for (int i = 0; i < ArcSegments; i++)
             {
@@ -219,6 +221,7 @@ namespace NeonVoid.Presentation
 
             // Reuse an inactive slot first; under saturation overwrite a bounded round-robin slot.
             int limit=Mathf.Min(Capacity,PresentationOptions.BurstLimit);
+            TrimToOptions(limit);
             int index=_next%limit;
             for(int i=0;i<limit;i++)
             {
@@ -250,6 +253,7 @@ namespace NeonVoid.Presentation
                 kind==CombatBurstKind.EnemyDefeat ? 0.32f :
                 kind==CombatBurstKind.Explosion ? ExplosionLifetime : Lifetime;
             slot.ExplosionRadius=0f;
+            slot.StationaryExplosion=false;
             slot.Color=ColorOf(kind);
             if (slot.Line.positionCount != count) slot.Line.positionCount=count;
             slot.Line.loop=loop;
@@ -280,21 +284,37 @@ namespace NeonVoid.Presentation
             }
         }
 
+        // Apply the current cap before new emissions as well as on frame refresh.
+        // Retired slots stay allocated for reuse, but never resume an old cue.
+        private void TrimToOptions(int limit)
+        {
+            bool showDefeats = PresentationOptions.HitRings;
+            for (int i = 0; i < _slots.Length; i++)
+            {
+                Slot slot = _slots[i];
+                if (slot == null || !slot.Line.enabled) continue;
+                if (i >= limit || (slot.Defeat && !showDefeats))
+                    slot.Line.enabled = false;
+            }
+        }
+
         private void LateUpdate()
         {
             if(!_owner.IsAlive) { Clear(); return; }
-            for(int i=0;i<_slots.Length;i++)
+            int limit = Mathf.Min(Capacity, PresentationOptions.BurstLimit);
+            TrimToOptions(limit);
+            for(int i=0;i<limit;i++)
             {
                 Slot slot=_slots[i];
                 if(slot==null || !slot.Line.enabled) continue;
-                if(i>=PresentationOptions.BurstLimit) {slot.Line.enabled=false; continue;}
-                if(slot.Defeat && !PresentationOptions.HitRings) {slot.Line.enabled=false; continue;}
                 float age=(Time.time-slot.Started)/slot.Duration;
                 if(age>=1f) { slot.Line.enabled=false; continue; }
                 Color c=slot.Color;
                 bool still = PresentationOptions.ReducedMotion;
                 if (!still) c.a*=1f-Mathf.Clamp01(age);
-                if (slot.ExplosionRadius > 0f)
+                // A stationary explosion has already written its vertices. Rewrite only
+                // on a motion-mode transition or while it is actually expanding.
+                if (slot.ExplosionRadius > 0f && (!still || !slot.StationaryExplosion))
                     WriteExplosion(slot, age);
                 slot.Line.widthMultiplier=still ? slot.BaseWidth :
                     slot.BaseWidth * Mathf.Lerp(1f, 0.55f, Mathf.Clamp01(age));
