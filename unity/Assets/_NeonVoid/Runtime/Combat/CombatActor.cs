@@ -76,6 +76,7 @@ namespace NeonVoid.Combat
             ActiveRosterRevision = 0;
             _runCombatSeed = DefaultRunCombatSeed;
             AnyDamageTaken = null;
+            AnyHealthRestored = null;
         }
 
         /// <summary>Used until a mission supplies the run's own combat seed.</summary>
@@ -225,6 +226,9 @@ namespace NeonVoid.Combat
 
         /// <summary>Presentation observation of all actors, including dynamically spawned ones.</summary>
         public static event Action<CombatActor, DamageOutcome> AnyDamageTaken;
+
+        /// <summary>Actual positive HP restored, not the requested amount or a revive.</summary>
+        public static event Action<CombatActor, float> AnyHealthRestored;
 
         /// <summary>
         /// Raised on the <b>attacker</b> when one of its hits lands, which is what plugin
@@ -515,7 +519,13 @@ namespace NeonVoid.Combat
         }
 
         /// <summary>Heals this actor, e.g. from its own lifesteal.</summary>
-        public float Heal(float amount) => IsAlive ? _health.Heal(amount) : 0f;
+        public float Heal(float amount)
+        {
+            if (!IsAlive) return 0f;
+            float restored = _health.Heal(amount);
+            if (restored > 0f) AnyHealthRestored?.Invoke(this, restored);
+            return restored;
+        }
 
         /// <summary>
         /// Applies a status effect, honouring this actor's tenacity. Control effects are

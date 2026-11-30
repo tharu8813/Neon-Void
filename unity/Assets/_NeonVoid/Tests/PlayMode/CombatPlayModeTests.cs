@@ -39,6 +39,31 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator HealingPresentationReportsOnlyActualRestoredHealth()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            CombatActor actor = _arena.Enemies[0];
+            var observed = new List<float>();
+            void Record(CombatActor source, float amount) { if (source == actor) observed.Add(amount); }
+            CombatActor.AnyHealthRestored += Record;
+            try
+            {
+                Assert.AreEqual(0f, actor.Heal(10f));
+                actor.ReceiveDamage(new DamageRequest { Flat = 5f, Type = DamageType.True }, _arena.Player.Stats);
+                float deficit = actor.Health.Max - actor.Health.Current;
+                Assert.Greater(deficit, 0f);
+                Assert.AreEqual(deficit, actor.Heal(100f), 0.001f);
+                Assert.AreEqual(1, observed.Count);
+                Assert.AreEqual(deficit, observed[0], 0.001f);
+                Assert.AreEqual(0f, actor.Heal(100f));
+                Assert.AreEqual(1, observed.Count);
+            }
+            finally { CombatActor.AnyHealthRestored -= Record; }
+        }
+
+        [UnityTest]
         public IEnumerator ActorRosterTracksLateSpawnsDisableReenableAndTeamChanges()
         {
             _arena = PrototypeArena.Build();

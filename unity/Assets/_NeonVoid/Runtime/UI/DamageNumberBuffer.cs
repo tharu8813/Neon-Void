@@ -19,6 +19,7 @@ namespace NeonVoid.UI
             public DamageType Type;
             public bool Critical;
             public bool ShieldOnly;
+            public bool Healing;
             public Vector3 Position;
             public double Total;
             public int Hits;
@@ -51,10 +52,22 @@ namespace NeonVoid.UI
 
         public bool Add(int actorId, Vector3 position, in DamageOutcome damage, float now)
         {
-            bool shieldOnly = damage.HealthRemoved == 0f && damage.ShieldAbsorbed > 0f;
-            float removed = shieldOnly ? damage.ShieldAbsorbed : damage.HealthRemoved;
-            if (damage.Nullified || removed <= 0f || float.IsNaN(removed) || float.IsInfinity(removed))
-                return false;
+            if (damage.Nullified) return false;
+            bool health = AddAmount(actorId, position, damage.HealthRemoved, damage.Resolution.Type,
+                damage.Resolution.IsCritical, false, false, now);
+            bool shield = AddAmount(actorId, position, damage.ShieldAbsorbed, damage.Resolution.Type,
+                false, true, false, now);
+            return health || shield;
+        }
+
+        public bool AddHealing(int actorId, Vector3 position, float restored, float now) =>
+            AddAmount(actorId, position, restored, DamageType.Physical, false, false, true, now);
+
+        private bool AddAmount(int actorId, Vector3 position, float removed, DamageType type,
+            bool critical, bool shieldOnly, bool healing, float now)
+        {
+            if (removed <= 0f || float.IsNaN(removed) || float.IsInfinity(removed) ||
+                float.IsNaN(now) || float.IsInfinity(now)) return false;
 
             int vacant = -1;
             int oldest = 0;
@@ -66,8 +79,8 @@ namespace NeonVoid.UI
                     if (vacant < 0) vacant = i;
                     continue;
                 }
-                if (entry.ActorId == actorId && entry.Type == damage.Resolution.Type &&
-                    entry.ShieldOnly == shieldOnly && entry.Critical == damage.Resolution.IsCritical &&
+                if (entry.ActorId == actorId && entry.Type == type &&
+                    entry.ShieldOnly == shieldOnly && entry.Critical == critical && entry.Healing == healing &&
                     now >= entry.StartedAt && now - entry.StartedAt <= MergeSeconds)
                 {
                     entry.Total += removed;
@@ -83,7 +96,7 @@ namespace NeonVoid.UI
             _entries[index] = new Entry
             {
                 Active = true, ActorId = actorId, Position = position,
-                Type = damage.Resolution.Type, Critical = damage.Resolution.IsCritical, ShieldOnly = shieldOnly,
+                Type = type, Critical = critical, ShieldOnly = shieldOnly, Healing = healing,
                 Total = removed, Hits = 1, StartedAt = now,
             };
             return true;
@@ -95,6 +108,9 @@ namespace NeonVoid.UI
                 ? entry.Total.ToString("0", CultureInfo.InvariantCulture)
                 : entry.Total.ToString("0.##", CultureInfo.InvariantCulture);
             if (entry.Total > 0d && entry.Total < 0.01d) amount = "<0.01";
+            if (entry.Healing)
+                return "+" + amount + " HP" +
+                    (entry.Hits > 1 ? " x" + entry.Hits.ToString(CultureInfo.InvariantCulture) : "");
             string type = entry.ShieldOnly ? "보호막" : entry.Type == DamageType.Magic ? "AP" :
                 entry.Type == DamageType.True ? "TRUE" : "AD";
             return (entry.Critical ? "CRIT " : "") + amount + " " + type +

@@ -431,9 +431,9 @@ namespace NeonVoid.UI
             _graphics.Tick();
             var root = _document != null ? _document.rootVisualElement : null;
             ApplyAccessibility(root);
-            _damageOverlay.Render(root);
             bool covered = SessionMenuOpen || SettingsOpen || SkillScreenOpen || DatabaseOpen ||
                 RewardOpen || ExtractOpen || Death.Shown || Growth.Shown;
+            _damageOverlay.Render(root, covered);
             _actorVitals.Render(_actorVitalsLayer, player, covered);
             _areaMap?.Render(motherboard?.CurrentArea, player != null ? player.transform : null, covered);
         }

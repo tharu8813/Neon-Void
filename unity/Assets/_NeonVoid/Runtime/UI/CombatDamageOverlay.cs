@@ -17,6 +17,7 @@ namespace NeonVoid.UI
         private readonly DamageType[] _displayedTypes = new DamageType[DamageNumberBuffer.Capacity];
         private readonly bool[] _displayedCrits = new bool[DamageNumberBuffer.Capacity];
         private readonly bool[] _displayedShields = new bool[DamageNumberBuffer.Capacity];
+        private readonly bool[] _displayedHealing = new bool[DamageNumberBuffer.Capacity];
         private VisualElement _layer, _root;
         private readonly bool[] _visible = new bool[DamageNumberBuffer.Capacity];
         private int _visibleCount;
@@ -28,11 +29,13 @@ namespace NeonVoid.UI
             Disable();
             _scene = scene;
             CombatActor.AnyDamageTaken += OnDamage;
+            CombatActor.AnyHealthRestored += OnHeal;
         }
 
         public void Disable()
         {
             CombatActor.AnyDamageTaken -= OnDamage;
+            CombatActor.AnyHealthRestored -= OnHeal;
             _buffer.Clear();
             ReleaseLabels();
             _camera = null;
@@ -48,6 +51,13 @@ namespace NeonVoid.UI
                 outcome, Time.unscaledTime);
         }
 
+        private void OnHeal(CombatActor actor, float restored)
+        {
+            if (!PresentationOptions.DamageNumbers || actor == null || actor.gameObject.scene != _scene) return;
+            _buffer.AddHealing(actor.ActorId, actor.transform.position + Vector3.up * 1.57f,
+                restored, Time.unscaledTime);
+        }
+
         private void ReleaseLabels()
         {
             for (int i = 0; i < _labels.Length; i++)
@@ -61,7 +71,7 @@ namespace NeonVoid.UI
             _layer = null;
         }
 
-        public void Render(VisualElement root)
+        public void Render(VisualElement root, bool covered = false)
         {
             // Rebind on root replacement or a detached layer. Keep pooled labels across
             // option toggles, but never keep references to a replaced visual tree.
@@ -70,7 +80,7 @@ namespace NeonVoid.UI
                 ReleaseLabels();
                 _root = root;
             }
-            if (!PresentationOptions.DamageNumbers)
+            if (covered || !PresentationOptions.DamageNumbers)
             {
                 _buffer.Clear();
                 HideAll();
@@ -117,11 +127,13 @@ namespace NeonVoid.UI
                 var current = _labels[i];
                 if (_displayedHits[i] != entry.Hits || _displayedTotals[i] != entry.Total ||
                     _displayedStarts[i] != entry.StartedAt || _displayedTypes[i] != entry.Type ||
-                    _displayedCrits[i] != entry.Critical || _displayedShields[i] != entry.ShieldOnly)
+                    _displayedCrits[i] != entry.Critical || _displayedShields[i] != entry.ShieldOnly ||
+                    _displayedHealing[i] != entry.Healing)
                 {
                     current.text = DamageNumberBuffer.Format(entry);
                     current.EnableInClassList("combat-damage-number--crit", entry.Critical);
-                    current.style.color = entry.ShieldOnly ? new Color(0.42f, 0.89f, 1f) :
+                    current.style.color = entry.Healing ? new Color(0.42f, 1f, 0.63f) :
+                        entry.ShieldOnly ? new Color(0.42f, 0.89f, 1f) :
                         entry.Critical ? new Color(1f, 0.85f, 0.38f) :
                         entry.Type == DamageType.Magic ? new Color(0.68f, 0.85f, 1f) :
                         entry.Type == DamageType.True ? Color.white : new Color(1f, 0.73f, 0.61f);
@@ -131,6 +143,7 @@ namespace NeonVoid.UI
                     _displayedTypes[i] = entry.Type;
                     _displayedCrits[i] = entry.Critical;
                     _displayedShields[i] = entry.ShieldOnly;
+                    _displayedHealing[i] = entry.Healing;
                 }
 
                 // Slot-based staggering reduces overlaps without nondeterministic RNG.

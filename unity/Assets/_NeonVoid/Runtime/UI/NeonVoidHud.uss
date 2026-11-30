@@ -1644,7 +1644,17 @@
     overflow: hidden;
 }
 .actor-vitals--player .actor-vitals__track { width: 66px; height: 6px; }
-.actor-vitals__fill { flex-grow: 1; }
+.actor-vitals__fill { flex-grow: 0; flex-shrink: 0; height: 100%; }
+.actor-vitals__shield { background-color: rgb(91, 222, 244); }
+.actor-vitals__amount {
+    color: rgb(224, 242, 250);
+    font-size: 10px;
+    margin: 0;
+    padding: 0;
+    -unity-text-outline-width: 1px;
+    -unity-text-outline-color: rgb(12, 18, 28);
+}
+.actor-vitals--warning .actor-vitals__track { border-color: rgb(255, 190, 91); }
 .actor-vitals__hp { background-color: rgb(244, 97, 125); }
 .actor-vitals__hp--player { background-color: rgb(76, 231, 173); }
 .actor-vitals__mp { background-color: rgb(90, 185, 255); }
@@ -1658,6 +1668,10 @@
     border-radius: 2px;
 }
 .actor-vitals__chip--negative { background-color: rgb(66, 26, 50); color: rgb(255, 181, 194); }
+.actor-vitals__chip--control { border-left-width: 2px; border-left-color: rgb(245, 113, 167); -unity-font-style: bold; }
+.accessibility-large-text .actor-vitals__chip { font-size: 12px; }
+.accessibility-large-text .actor-vitals__amount { font-size: 12px; }
+.accessibility-high-contrast .actor-vitals__track { border-color: rgb(230, 239, 250); }
 
 .terminal-shell {
     width: 860px;

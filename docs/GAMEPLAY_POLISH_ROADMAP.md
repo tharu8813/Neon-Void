@@ -52,3 +52,8 @@ User-reported runtime defects take precedence over feature expansion. Existing c
 - Separate unknown markers from objective/hazard/boss roles, show visited-room remaining enemies and cleared state, highlight current room, preserve exploration while modal overlays cover the HUD. Exploration resets on area rebinding; no save changes.
 - Show explored/total rooms, objective progress, locked/open boss and phase-driven purification/extraction destination at its actual cell. Map still shows dimmed overall floor connectivity; no undiscovered enemy counts or positions. Increased map panel to 260 x 195 map content height.
 - Added PlayMode exploration/survivor/reset and phase/destination regression cases. Unity runtime and final screenshot/layout verification still pending.
+
+## G4 second UI pass (combat readability)
+- Show actual positive HP restored through a presentation-only actor event; buffer recovery separately from damage, split mixed shield/HP loss into distinct entries, preserve bounded grouping and suppress stale damage labels while modal UI covers combat.
+- Fix overhead fill flex growth, add separate shield bar, player HP/MP numeric values, capsule-top positioning, attack-warning border, control-priority status chips with remaining duration and stack counts, maximum four visible effects plus overflow. Existing LOS checks retained. Accessibility styles included.
+- Added two pure buffer tests and one actual-heal event PlayMode regression. No combat arithmetic or save changes; runtime rendering and performance verification pending.
