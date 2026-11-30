@@ -94,13 +94,24 @@ class IntegratedQaTests(unittest.TestCase):
             self.assertEqual("blocked", result["release_status"])
             for head, version, editor in (
                     ("b" * 40, "0.0.0-qa", "6000.3.24f1"),
-                    (self.head, "0.0.0-other", "6000.3.24f1"),
+                    (self.head, "0.0.0-qa.1", "6000.3.24f1"),
                     (self.head, "0.0.0-qa", "6000.6.10f1")):
                 with self.assertRaisesRegex(ValueError, "identity mismatch"):
                     qa.verify_integrated_evidence(directory, head, version, editor)
             (directory / "unity/summary.json").write_text('{"changed":true}')
             with self.assertRaisesRegex(ValueError, "digest mismatch"):
                 qa.verify_integrated_evidence(directory, self.head, "0.0.0-qa", "6000.3.24f1")
+
+    def test_offline_verifier_rejects_malformed_expected_identity(self):
+        self.assertTrue(self.synthetic_success())
+        directory = next(self.root.glob("unity/Logs/integrated-qa/*/*/summary.json")).parent
+        for head, version in (
+                ("a" * 39, "0.0.0-qa"),
+                (self.head, "0.0.0-other")):
+            with patch.object(qa, "verify_stage") as verify_stage:
+                with self.assertRaisesRegex(ValueError, "Invalid expected head or QA version"):
+                    qa.verify_integrated_evidence(directory, head, version, "6000.3.24f1")
+                verify_stage.assert_not_called()
 
     def test_offline_verifier_rejects_forged_approval_and_missing_stage(self):
         self.assertTrue(self.synthetic_success())
