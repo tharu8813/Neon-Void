@@ -167,7 +167,10 @@ namespace NeonVoid.Plugins
 
         private void OnAreaPurified(HardwareId hardware)
         {
-            if (Session == null || missionDirector == null)
+            // An earlier subscriber may synchronously end the mission. Do not
+            // reopen its discarded rewards during the remainder of the dispatch.
+            if (Session == null || missionDirector == null || _flow == null ||
+                !_flow.Run.IsRunning)
                 return;
 
             // The purification that just happened is already counted, so this screen is dealt

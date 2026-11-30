@@ -46,7 +46,8 @@ namespace NeonVoid.Missions
         [SerializeField] private RunDeathDirector deaths;
 
         /// <summary>The live mission. Read by the death director and the plugin director.</summary>
-        public MissionRunState State { get; } = new MissionRunState();
+        public MissionRunState State { get; } = new MissionRunState(
+            ProgressionCurves.DraftMissionLevels, error => Debug.LogException(error));
 
         private IMissionCommitGate _commits;
         private MissionFlow _flow;
@@ -64,7 +65,8 @@ namespace NeonVoid.Missions
         /// </para>
         /// </summary>
         public MissionFlow Flow =>
-            _flow ?? (_flow = new MissionFlow(State, _commits ?? PrototypeMissionCommits.Instance));
+            _flow ?? (_flow = new MissionFlow(State, _commits ?? PrototypeMissionCommits.Instance,
+                error => Debug.LogException(error, this)));
 
         /// <summary>This mission's run identity, or the absent one before it begins.</summary>
         public RunIdentity Identity => State.Identity;
@@ -194,7 +196,8 @@ namespace NeonVoid.Missions
                 $"Mission {ordinal} begun: {identity} (mission stream {identity.SeedFor(RandomStream.Mission)}, " +
                 $"combat {identity.SeedFor(RandomStream.Combat)}, reward {identity.SeedFor(RandomStream.Reward)}).",
                 this);
-            MissionBegun?.Invoke();
+            MissionFlow.Notify(MissionBegun, listener => ((System.Action)listener)(),
+                error => Debug.LogException(error, this));
             return true;
         }
 

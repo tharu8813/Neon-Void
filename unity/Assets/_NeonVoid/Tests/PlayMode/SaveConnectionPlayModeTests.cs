@@ -91,6 +91,27 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator MissionEndObserverExceptionCannotPreventDeathCommit()
+        {
+            _arena = PrototypeArena.Build();
+            SaveStore store = NewStore();
+            AddDirector(true, store);
+            int ended = 0;
+            _arena.Mission.Flow.MissionEnded += () => throw new InvalidOperationException("mission end observer fixture");
+            _arena.Mission.Flow.MissionEnded += () => ended++;
+            LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("mission end observer fixture"));
+            PrototypeArena.Kill(_arena.Player);
+            Assert.AreEqual(1, ended);
+            Assert.AreEqual(RunDeathPhase.Committed, _arena.DeathDirector.Ledger.Phase);
+            Assert.IsTrue(_arena.Player.IsAlive);
+            var reopened = NewStore();
+            Assert.AreEqual(SaveOpenVerdict.Loaded, reopened.Open().Verdict);
+            Assert.AreEqual(1, reopened.Snapshot.vaccine.deathCount);
+            Assert.AreEqual(2, reopened.Snapshot.vaccine.copiesRemaining);
+            yield return null;
+        }
+
+        [UnityTest]
         public IEnumerator ADeathInAPlayingSceneSpendsACloneOnDisk()
         {
             _arena = PrototypeArena.Build();

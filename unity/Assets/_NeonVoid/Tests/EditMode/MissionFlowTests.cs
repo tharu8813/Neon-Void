@@ -90,6 +90,43 @@ namespace NeonVoid.Tests
 
         // --- the loop ----------------------------------------------------------------------
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FailedNotificationDoesNotSkipLaterObserversOrRepeatACommit(bool extract)
+        {
+            var errors = new List<System.Exception>();
+            _flow = new MissionFlow(_run, _gate, errors.Add);
+            int purificationObservers = 0, terminalObservers = 0;
+            _flow.AreaPurified += _ => throw new System.InvalidOperationException("purification observer");
+            _flow.AreaPurified += hardware =>
+            {
+                Assert.AreEqual(HardwareId.Cpu, hardware);
+                Assert.AreEqual(AreaProgressPhase.Purified, _flow.AreaPhase);
+                purificationObservers++;
+            };
+            _flow.MissionEnded += () => throw new System.InvalidOperationException("terminal observer");
+            _flow.MissionEnded += () =>
+            {
+                Assert.AreEqual(extract ? MissionFlowPhase.Extracted : MissionFlowPhase.Failed, _flow.Phase);
+                Assert.IsFalse(_run.IsRunning);
+                terminalObservers++;
+            };
+            Assert.IsTrue(Begin());
+            ClearArea(HardwareId.Cpu);
+            Assert.AreEqual(1, purificationObservers);
+            Assert.IsFalse(_flow.TryPurify());
+            Assert.AreEqual(1, _gate.PurifiedKeys.Count);
+            Assert.IsTrue(extract ? _flow.TryExtract(NoLearns) : _flow.TryFail());
+            Assert.AreEqual(1, terminalObservers);
+            Assert.IsFalse(_flow.TryExtract(NoLearns));
+            Assert.IsFalse(_flow.TryFail());
+            Assert.AreEqual(extract ? 1 : 0, _gate.ExtractionsAsked);
+            Assert.AreEqual(2, errors.Count);
+            Assert.AreEqual("purification observer", errors[0].Message);
+            Assert.AreEqual("terminal observer", errors[1].Message);
+            Assert.IsTrue(_flow.TryReturnToHub());
+        }
+
         [Test]
         public void AFreshFlowIsInTheHubWithNoMission()
         {

@@ -90,10 +90,32 @@ namespace NeonVoid.Missions
         private int _objectivesInArea;
         private int _objectivesRequired;
 
-        public MissionFlow(MissionRunState run, IMissionCommitGate commits)
+        private readonly Action<Exception> _notificationError;
+
+        public MissionFlow(MissionRunState run, IMissionCommitGate commits,
+            Action<Exception> notificationError = null)
         {
             _run = run ?? throw new ArgumentNullException(nameof(run));
             _commits = commits ?? throw new ArgumentNullException(nameof(commits));
+            _notificationError = notificationError;
+        }
+
+        // Runtime notifications follow committed state, not the other way around.
+        // With an explicit nonthrowing error reporter, a broken subscriber cannot
+        // prevent later subscribers from observing the same transition. Without
+        // one, preserve fail-fast behavior for pure callers/tests.
+        internal static void Notify(Delegate listeners, Action<Delegate> invoke,
+            Action<Exception> reportError)
+        {
+            if (listeners == null) return;
+            foreach (Delegate listener in listeners.GetInvocationList())
+            {
+                try { invoke(listener); }
+                catch (Exception error) when (reportError != null)
+                {
+                    reportError(error);
+                }
+            }
         }
 
         public MissionFlowPhase Phase { get; private set; } = MissionFlowPhase.Hub;
@@ -364,7 +386,9 @@ namespace NeonVoid.Missions
 
             // After the commit and after the state, so a listener that opens a reward screen
             // is reading a purification that is already true.
-            AreaPurified?.Invoke(_area);
+            HardwareId purifiedArea = _area;
+            Notify(AreaPurified, listener => ((Action<HardwareId>)listener)(purifiedArea),
+                _notificationError);
             return Accept();
         }
 
@@ -437,7 +461,7 @@ namespace NeonVoid.Missions
 
             ClearArea();
             Phase = MissionFlowPhase.Extracted;
-            MissionEnded?.Invoke();
+            Notify(MissionEnded, listener => ((Action)listener)(), _notificationError);
             return Accept();
         }
 
@@ -455,7 +479,7 @@ namespace NeonVoid.Missions
             _run.TryFail();
             ClearArea();
             Phase = MissionFlowPhase.Failed;
-            MissionEnded?.Invoke();
+            Notify(MissionEnded, listener => ((Action)listener)(), _notificationError);
             return Accept();
         }
 
