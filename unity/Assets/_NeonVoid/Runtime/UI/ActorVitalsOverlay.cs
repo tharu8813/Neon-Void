@@ -246,14 +246,14 @@ namespace NeonVoid.UI
                     Amount(_healthText, "HP", actor.Health.Current, actor.Health.Max, ref _hp, ref _maxHp);
                     Amount(_manaText, "MP", actor.Mana.Current, actor.Mana.Max, ref _mp, ref _maxMp);
                 }
-                if (now < _nextStatusCheck) return;
-                _nextStatusCheck = now + 0.12f;
-
                 StatusContainer status = actor.Status;
                 // Timer-only ticks do not change membership or priority. Continue
                 // reading live durations below, including refreshes of an existing effect.
                 long revision = status != null ? status.Revision : -1;
-                if (!ReferenceEquals(_orderedStatus, status) || _orderedRevision != revision)
+                bool changed = !ReferenceEquals(_orderedStatus, status) || _orderedRevision != revision;
+                if (!changed && now < _nextStatusCheck) return;
+                _nextStatusCheck = now + 0.12f;
+                if (changed)
                 {
                     _orderedStatus = status;
                     _orderedRevision = revision;

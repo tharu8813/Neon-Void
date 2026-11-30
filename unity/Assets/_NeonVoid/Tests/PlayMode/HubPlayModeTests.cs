@@ -1050,6 +1050,8 @@ namespace NeonVoid.Tests.PlayModeTests
             long priorRun = Flow.Run.Identity.RunId;
             long allocated = _store.Snapshot.runsStarted;
             int remaining = _store.Snapshot.vaccine.copiesRemaining;
+            var lastVerified = _store.Snapshot;
+            string backupBefore = File.ReadAllText(_store.Layout.BackupPath);
 
             // Fault injection into this test's temporary store only, not a real player save.
             // A connected store must detect the on-disk change and refuse the next allocation.
@@ -1060,8 +1062,18 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(MissionFlowPhase.Hub, Flow.Phase);
             Assert.AreEqual(priorRun, Flow.Run.Identity.RunId);
             Assert.AreEqual(1, _arena.Mission.MissionsBegun);
-            Assert.AreEqual(allocated, _store.Snapshot.runsStarted);
-            Assert.AreEqual(remaining, _store.Snapshot.vaccine.copiesRemaining);
+            Assert.IsNull(_store.Snapshot, "halted store must not expose an unverified snapshot");
+            Assert.AreEqual(allocated, lastVerified.runsStarted);
+            Assert.AreEqual(remaining, lastVerified.vaccine.copiesRemaining);
+            Assert.AreEqual("invalid snapshot after death", File.ReadAllText(_store.Layout.SnapshotPath));
+            Assert.AreEqual(backupBefore, File.ReadAllText(_store.Layout.BackupPath));
+            var hud = AddHud();
+            hud.Configure(_arena.Player, _motherboard, null, _hub,
+                _saveObject.GetComponent<VaccineSaveDirector>(), deaths);
+            var death = hud.GatherDeath();
+            Assert.AreEqual(NeonVoid.UI.DeathScreenPhase.Settled, death.Phase);
+            Assert.IsFalse(death.NumbersKnown, "unavailable save must not be presented as zero clones");
+            Assert.IsFalse(death.LastChance);
             Assert.AreEqual(RunDeathPhase.Committed, deaths.Ledger.Phase);
             Assert.AreEqual(receipt, deaths.Ledger.RegisteredDeathId);
             Assert.IsTrue(deaths.VaccineSurvivedCommit);
@@ -1292,13 +1304,14 @@ namespace NeonVoid.Tests.PlayModeTests
         // --- 백신 성장 터미널 화면 ----------------------------------------------------------
 
         /// <summary>A HUD with no panel, so what it would draw can be read.</summary>
-        private NeonVoid.UI.HudController AddHud()
+        private NeonVoid.UI.HudController AddHud(bool active = false)
         {
             _hudObject = new GameObject("HUD Model");
             _hudObject.SetActive(false);
             _hudObject.AddComponent<UnityEngine.UIElements.UIDocument>();
             var hud = _hudObject.AddComponent<NeonVoid.UI.HudController>();
             hud.Configure(_arena.Player, _motherboard, null, _hub);
+            if (active) _hudObject.SetActive(true);
             return hud;
         }
 
@@ -1308,7 +1321,7 @@ namespace NeonVoid.Tests.PlayModeTests
             // docs/00 section 6 makes the hub 실제 3D 공간, so this is what a terminal shows the
             // player standing at it, not a menu that can be opened anywhere.
             yield return Hub();
-            NeonVoid.UI.HudController hud = AddHud();
+            NeonVoid.UI.HudController hud = AddHud(active: true);
 
             Assert.IsFalse(
                 hud.GatherGrowth().Shown,
@@ -1348,7 +1361,7 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return Hub();
             _store.Snapshot.vaccine.unusedStatPoints = 6;
             PersistFixture();
-            NeonVoid.UI.HudController hud = AddHud();
+            NeonVoid.UI.HudController hud = AddHud(active: true);
 
             StandOn(_hub.Terminal(HubTerminalKind.Growth).position);
             yield return _arena.Tick(1);
@@ -1402,7 +1415,7 @@ namespace NeonVoid.Tests.PlayModeTests
             // The default since D-020. A terminal whose buttons silently did nothing would read
             // as broken; the actual reason is that the save is not committing.
             yield return HubWithoutPermanentWrites();
-            NeonVoid.UI.HudController hud = AddHud();
+            NeonVoid.UI.HudController hud = AddHud(active: true);
 
             StandOn(_hub.Terminal(HubTerminalKind.Growth).position);
             yield return _arena.Tick(1);

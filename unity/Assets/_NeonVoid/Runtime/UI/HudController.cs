@@ -2223,7 +2223,7 @@ namespace NeonVoid.UI
                 foreach (var row in sheet.Rows) if (row.Affordable) affordable++;
                 SetText(_growthSummary, $"{_growthBatch}단계 기준 투자 가능 {affordable} / {sheet.ConnectedCount}종 · 영구 투자 수치 (전투 보정 전)");
             }
-            var vaccine = save != null && save.Store != null ? save.Store.Snapshot.vaccine : null;
+            var vaccine = save != null ? save.Store?.Snapshot?.vaccine : null;
             SetText(_growthPanel.Q<Label>("growthIdentity"), vaccine == null
                 ? "백신 저장 정보 없음"
                 : $"영구 백신 Lv.{vaccine.permanentLevel} · 누적 {vaccine.permanentXp} XP · 복제 {vaccine.copiesRemaining}회");
@@ -2439,9 +2439,7 @@ namespace NeonVoid.UI
             RunDeathLedger ledger = deaths.Ledger;
             if (deaths.ResultDismissed)
                 return DeathScreenSnapshot.None;
-            VaccineSaveState vaccine = save != null && save.Store != null
-                ? save.Store.Snapshot.vaccine
-                : null;
+            VaccineSaveState vaccine = save != null ? save.Store?.Snapshot?.vaccine : null;
 
             return DeathScreenSnapshot.From(
                 ledger.Phase,
@@ -2450,7 +2448,8 @@ namespace NeonVoid.UI
                 commitConnected: deaths.HasCommitService,
                 vaccineAlive: deaths.VaccineSurvivedCommit,
                 clonesRemaining: vaccine != null ? vaccine.copiesRemaining : 0,
-                deathCount: vaccine != null ? vaccine.deathCount : 0);
+                deathCount: vaccine != null ? vaccine.deathCount : 0,
+                numbersAvailable: vaccine != null);
         }
 
         public void ContinueAfterDeath()

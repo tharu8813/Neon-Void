@@ -185,3 +185,6 @@ User-reported runtime defects take precedence over feature expansion. Existing c
 
 ## G7 native compile feedback: test API compatibility
 - Local integrated QA at 57b80bc: both native modes failed compilation (CS1503 in NUnit collection assertion). A second attempt on 6000.6.10f1 also hit four CS0619 errors in test-only GetInstanceID calls and changed the checkout. Project remains pinned to 6000.3.24f1. Replaced collection assertions with explicit collection APIs and deprecated IDs with collider/projectile references; skill-response regression also checks cumulative rental count to detect pooled object re-use. No gameplay changes. Native rerun required on the corrected exact head.
+
+## G7 native QA feedback: six actual test failures
+- c5fcb44 local NUnit: EditMode 1499 passed/1 failed, PlayMode 349 passed/5 failed/2 skipped. Compile succeeded. Corrected stale skipped-effect assertion, active growth HUD fixtures, halted-store assertion and null-safe death/growth HUD reads; unknown committed counts are not displayed as zero. Status chip changes bypass timer-only throttle; tests use bounded simulation ticks and explicit status duration. No save policy or combat balance changes. Native rerun required; no current-head pass claim.

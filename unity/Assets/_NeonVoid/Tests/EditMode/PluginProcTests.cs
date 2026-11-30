@@ -326,7 +326,9 @@ namespace NeonVoid.Tests
             int resolverCalls = 0;
             ProcDrainReport report = router.Drain((_, __) => resolverCalls++);
 
-            Assert.AreEqual(1, report.Resolved);
+            Assert.AreEqual(0, report.Resolved);
+            Assert.AreEqual(1, report.Skipped);
+            Assert.AreEqual(1, report.Processed);
             Assert.AreEqual(0, resolverCalls);
         }
 
