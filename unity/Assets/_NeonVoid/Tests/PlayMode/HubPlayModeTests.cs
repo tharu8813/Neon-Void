@@ -1303,18 +1303,31 @@ namespace NeonVoid.Tests.PlayModeTests
     
         // --- 백신 성장 터미널 화면 ----------------------------------------------------------
 
-        /// <summary>A HUD with no panel, so what it would draw can be read.</summary>
+        /// <summary>Inactive model for direct reads; an active HUD requires the shipped assets.</summary>
         private NeonVoid.UI.HudController AddHud(bool active = false)
         {
             _hudObject = new GameObject("HUD Model");
             _hudObject.SetActive(false);
-            _hudObject.AddComponent<UnityEngine.UIElements.UIDocument>();
+            var document = _hudObject.AddComponent<UnityEngine.UIElements.UIDocument>();
+#if UNITY_EDITOR
+            if (active)
+            {
+                const string uxmlPath = "Assets/_NeonVoid/Runtime/UI/NeonVoidHud.uxml";
+                const string panelPath = "Assets/_NeonVoid/UI/NeonVoidPanelSettings.asset";
+                document.visualTreeAsset = UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.UIElements.VisualTreeAsset>(uxmlPath);
+                document.panelSettings = UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.UIElements.PanelSettings>(panelPath);
+                Assert.IsNotNull(document.visualTreeAsset, uxmlPath);
+                Assert.IsNotNull(document.panelSettings, panelPath);
+            }
+#endif
             var hud = _hudObject.AddComponent<NeonVoid.UI.HudController>();
             hud.Configure(_arena.Player, _motherboard, null, _hub);
             if (active) _hudObject.SetActive(true);
             return hud;
         }
 
+#if UNITY_EDITOR
+        // Like HudPlayModeTests, these cases exercise the shipped editor-loaded UI assets.
         [UnityTest]
         public IEnumerator TheGrowthTerminalScreenOpensAtTheTerminalAndNowhereElse()
         {
@@ -1369,6 +1382,7 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Growth));
 
             NeonVoid.UI.GrowthSheet before = hud.GatherGrowth();
+            Assert.IsTrue(before.Shown);
             NeonVoid.UI.GrowthSheetRow row = default;
             for (int i = 0; i < before.Rows.Count; ++i)
             {
@@ -1386,11 +1400,14 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return _arena.Tick(1);
 
             NeonVoid.UI.GrowthSheet after = hud.GatherGrowth();
+            Assert.IsTrue(after.Shown);
+            bool foundPurchasedRow = false;
             for (int i = 0; i < after.Rows.Count; ++i)
             {
                 if (after.Rows[i].Stat != InvestableStat.PhysicalArmor)
                     continue;
 
+                foundPurchasedRow = true;
                 Assert.AreEqual(
                     promised, after.Rows[i].Current,
                     "the terminal promised a value the purchase did not produce");
@@ -1399,6 +1416,8 @@ namespace NeonVoid.Tests.PlayModeTests
                     "the 실제 방어감소율 the terminal promised is not what was bought");
                 Assert.AreEqual(1, after.Rows[i].Steps);
             }
+
+            Assert.IsTrue(foundPurchasedRow, "the purchased armour row disappeared from the sheet");
 
             // And the player actually carries it, which is the point of the purchase.
             Assert.AreEqual(
@@ -1431,6 +1450,8 @@ namespace NeonVoid.Tests.PlayModeTests
                 Assert.IsFalse(sheet.Rows[i].Affordable, $"{sheet.Rows[i].Name} offered a purchase");
         }
     
+#endif
+
         // --- 보상 화면 -------------------------------------------------------------------------
 
         /// <summary>A reward director over this test's mission, built after the flow exists.</summary>

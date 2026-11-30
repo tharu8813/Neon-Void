@@ -188,3 +188,6 @@ User-reported runtime defects take precedence over feature expansion. Existing c
 
 ## G7 native QA feedback: six actual test failures
 - c5fcb44 local NUnit: EditMode 1499 passed/1 failed, PlayMode 349 passed/5 failed/2 skipped. Compile succeeded. Corrected stale skipped-effect assertion, active growth HUD fixtures, halted-store assertion and null-safe death/growth HUD reads; unknown committed counts are not displayed as zero. Status chip changes bypass timer-only throttle; tests use bounded simulation ticks and explicit status duration. No save policy or combat balance changes. Native rerun required; no current-head pass claim.
+
+## G7 native QA feedback: growth HUD asset fixture
+- d2f24ac local native XML: EditMode 1500 passed, PlayMode 351 passed/3 failed/2 skipped. The three failures all reported missing HUD document elements at Bind; previous proc, death and status UI failures no longer occur. Load real UXML and PanelSettings before enabling growth HUD; guard asset-dependent tests for Editor as in HudPlayModeTests. Strengthened growth purchase test to require the post-purchase row. Runtime unchanged, native rerun required.
