@@ -92,11 +92,43 @@ namespace NeonVoid.Presentation
                     float progress = charging ? _agent.ChargeWarningProgress : _agent.AttackWarningProgress;
                     float length = charging ? radius + 1.35f :
                         Mathf.Min(_agent.Archetype.Brain.AttackRange, 4.5f);
-                    Vector3 tip = at + forward * length;
-                    Vector3 basePoint = at + forward * (radius + 0.42f);
-                    _warning.SetPosition(0, basePoint - side * 0.65f);
-                    _warning.SetPosition(1, tip);
-                    _warning.SetPosition(2, basePoint + side * 0.65f);
+                    EnemyArchetype archetype = _agent.Archetype;
+                    if (!charging && archetype.EffectiveProjectileCount > 1)
+                    {
+                        // Draw every actual shot direction, using the same offsets as Fire.
+                        int count = archetype.EffectiveProjectileCount;
+                        _warning.positionCount = count * 2 + 1;
+                        _warning.SetPosition(0, at);
+                        for (int i = 0; i < count; i++)
+                        {
+                            Vector3 ray = Quaternion.Euler(0f, archetype.ProjectileAngleAt(i), 0f) * forward;
+                            _warning.SetPosition(i * 2 + 1, at + ray * archetype.Brain.AttackRange);
+                            _warning.SetPosition(i * 2 + 2, at);
+                        }
+                    }
+                    else if (!charging && archetype.AttackMode == EnemyAttackMode.Contact)
+                    {
+                        const int segments = 16;
+                        _warning.positionCount = segments + 3;
+                        _warning.SetPosition(0, at);
+                        for (int i = 0; i <= segments; i++)
+                        {
+                            float angle = Mathf.Lerp(-archetype.EffectiveContactHalfAngle,
+                                archetype.EffectiveContactHalfAngle, i / (float)segments);
+                            Vector3 ray = Quaternion.Euler(0f, angle, 0f) * forward;
+                            _warning.SetPosition(i + 1, at + ray * archetype.Brain.AttackRange);
+                        }
+                        _warning.SetPosition(segments + 2, at);
+                    }
+                    else
+                    {
+                        _warning.positionCount = 3;
+                        Vector3 tip = at + forward * length;
+                        Vector3 basePoint = at + forward * (radius + 0.42f);
+                        _warning.SetPosition(0, basePoint - side * 0.65f);
+                        _warning.SetPosition(1, tip);
+                        _warning.SetPosition(2, basePoint + side * 0.65f);
+                    }
                     _warning.widthMultiplier = Mathf.Lerp(0.12f, 0.25f, progress);
                     _warning.startColor = _warning.endColor = Color.Lerp(
                         new Color(1f, 0.54f, 0.10f, 0.9f), new Color(1f, 0.95f, 0.65f, 1f), progress);

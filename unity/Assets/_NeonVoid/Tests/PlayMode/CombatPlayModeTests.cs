@@ -1397,6 +1397,43 @@ namespace NeonVoid.Tests.PlayModeTests
         // --- the ranged archetype ----------------------------------------------------------
 
         [UnityTest]
+        public IEnumerator GpuEnemyActuallyFiresThreeDistinctProjectiles()
+        {
+            _arena = PrototypeArena.Build(new Vector3(8f, 0.7f, 0f));
+            yield return _arena.Tick(1);
+            CombatActor enemy = _arena.Enemies[0];
+            var agent = PrototypeArena.MakeRanged(enemy);
+            agent.ApplyArchetype(EnemyArchetypeCatalog.ForHardware(HardwareId.Gpu, EnemyArchetypeId.Ranged, 0));
+            Physics.SyncTransforms();
+            ((NeonVoid.Core.ISimulationTickReceiver)agent).OnSimulationTick(1);
+            var shots = Object.FindObjectsByType<CombatProjectile>(FindObjectsSortMode.None);
+            Assert.AreEqual(3, shots.Length);
+            var angles = new List<float>();
+            foreach (var shot in shots)
+                angles.Add(Vector3.SignedAngle(Vector3.left, shot.Direction, Vector3.up));
+            angles.Sort();
+            Assert.AreEqual(-14f, angles[0], 0.1f);
+            Assert.AreEqual(0f, angles[1], 0.1f);
+            Assert.AreEqual(14f, angles[2], 0.1f);
+        }
+
+        [UnityTest]
+        public IEnumerator RamSupportGrantsRegenerationOnlyToAllies()
+        {
+            _arena = PrototypeArena.Build(new Vector3(6f, 0.7f, 0f), new Vector3(8f, 0.7f, 0f));
+            yield return _arena.Tick(1);
+            CombatActor support = _arena.Enemies[0], ally = _arena.Enemies[1];
+            var agent = PrototypeArena.MakeSupport(support);
+            agent.ApplyArchetype(EnemyArchetypeCatalog.ForHardware(HardwareId.Ram, EnemyArchetypeId.Support, 0));
+            Physics.SyncTransforms();
+            ((NeonVoid.Core.ISimulationTickReceiver)agent).OnSimulationTick(1);
+            Assert.IsTrue(ally.Status.Has(StatusEffectId.Regeneration));
+            Assert.IsTrue(ally.Status.Has(StatusEffectId.Empower));
+            Assert.IsFalse(support.Status.Has(StatusEffectId.Regeneration));
+            Assert.IsFalse(_arena.Player.Status.Has(StatusEffectId.Regeneration));
+        }
+
+        [UnityTest]
         public IEnumerator ARangedEnemyHoldsItsDistanceInsteadOfWalkingIn()
         {
             _arena = PrototypeArena.Build(new Vector3(14f, 0.7f, 0f));

@@ -324,6 +324,9 @@ namespace NeonVoid.Combat.AI
                     continue;
 
                 ally.ApplyStatus(_archetype.SupportStatus, _archetype.SupportMagnitude);
+                if (_archetype.AllyRegenerationMagnitude > 0f)
+                    ally.ApplyStatus(StatusEffectId.Regeneration, _archetype.AllyRegenerationMagnitude,
+                        durationTicksOverride: _archetype.AllyRegenerationTicks);
             }
         }
 
@@ -385,7 +388,8 @@ namespace NeonVoid.Combat.AI
                         return;
                     if (_navigation != null && _archetype.WindupTicks > 0 &&
                         _archetype.AttackMode == EnemyAttackMode.Contact &&
-                        planar.sqrMagnitude > 0.01f && Vector2.Dot(planar.normalized, _windupFacing) < 0.5f)
+                        planar.sqrMagnitude > 0.01f &&
+                        Vector2.Dot(planar.normalized, _windupFacing) < _archetype.ContactFacingDot)
                         return;
                 }
 
@@ -411,6 +415,12 @@ namespace NeonVoid.Combat.AI
             if (outcome.Lifesteal.Total > 0f)
                 _self.Heal(outcome.Lifesteal.Total);
 
+            // A dodged, shielded, or lethal hit cannot apply a new movement penalty.
+            if (!outcome.Nullified && outcome.HealthRemoved > 0f && target.IsAlive &&
+                _archetype.ContactSlowMagnitude > 0f)
+                target.ApplyStatus(StatusEffectId.Slow, _archetype.ContactSlowMagnitude,
+                    durationTicksOverride: _archetype.ContactSlowTicks);
+
             // Enemies report their hits too. Nothing listens yet, but an enemy that could
             // never trigger an effect would be a rule that applies to one side only.
             _self.NotifyHitLanded(target, request, outcome, HitOrigin.Contact);
@@ -434,13 +444,17 @@ namespace NeonVoid.Combat.AI
 
             direction.Normalize();
 
-            var shot=ProjectilePool.Rent(_runner,$"NV Shot ({_archetype.DocumentId})",
-                transform.position,0.3f,projectileMaterial);
-            shot.Launch(
-                _self, request, direction,
-                _archetype.ProjectileSpeedUnitsPerSecond,
-                _archetype.ProjectileLifetimeTicks,
-                maxTargets: 1);
+            int count = _archetype.EffectiveProjectileCount;
+            // A wider fan is area denial, not an unannounced 3x/5x damage multiplier.
+            DamageRequest perShot = request.Scaled(1f / count);
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 aim = Quaternion.Euler(0f, _archetype.ProjectileAngleAt(i), 0f) * direction;
+                var shot = ProjectilePool.Rent(_runner, $"NV Shot ({_archetype.DocumentId})",
+                    transform.position, 0.3f, projectileMaterial);
+                shot.Launch(_self, perShot, aim, _archetype.ProjectileSpeedUnitsPerSecond,
+                    _archetype.ProjectileLifetimeTicks, maxTargets: 1);
+            }
         }
     }
 }

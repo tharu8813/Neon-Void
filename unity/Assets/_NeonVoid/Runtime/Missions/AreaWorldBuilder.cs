@@ -543,7 +543,8 @@ namespace NeonVoid.Missions
         private CombatActor SpawnEnemy(in AreaEnemySpawn spawn, AreaLayout layout, Transform parent, int index,
             AreaNavigation navigation, NeonVoid.Presentation.EnemyHardwareVisual visuals, int purified)
         {
-            EnemyArchetype archetype = EnemyArchetypeCatalog.Of(spawn.Archetype);
+            EnemyArchetype archetype = EnemyArchetypeCatalog.ForHardware(
+                layout.Spec.Hardware, spawn.Archetype, purified);
             // G3 onboarding: learn the hardware's attacks before facing its full stat block.
             // Keep the later-area baseline and the existing mutation/environment multipliers.
             float introduction = Mathf.Lerp(0.60f, 1f, purified / 3f);

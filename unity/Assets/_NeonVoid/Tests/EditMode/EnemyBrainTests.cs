@@ -212,6 +212,40 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void HardwarePatternsAreDistinctAndEveryProfileValidates()
+        {
+            foreach (var hardware in NeonVoid.Missions.HardwareIds.All)
+            foreach (EnemyArchetypeId role in System.Enum.GetValues(typeof(EnemyArchetypeId)))
+            for (int stage = 0; stage < 5; stage++)
+                EnemyArchetypeCatalog.ForHardware(hardware, role, stage).Validate();
+
+            var cpu = EnemyArchetypeCatalog.ForHardware(NeonVoid.Missions.HardwareId.Cpu, EnemyArchetypeId.Chaser, 0);
+            var gpu = EnemyArchetypeCatalog.ForHardware(NeonVoid.Missions.HardwareId.Gpu, EnemyArchetypeId.Ranged, 0);
+            var ram = EnemyArchetypeCatalog.ForHardware(NeonVoid.Missions.HardwareId.Ram, EnemyArchetypeId.Support, 0);
+            var ssd = EnemyArchetypeCatalog.ForHardware(NeonVoid.Missions.HardwareId.Ssd, EnemyArchetypeId.Charger, 0);
+            var hdd = EnemyArchetypeCatalog.ForHardware(NeonVoid.Missions.HardwareId.Hdd, EnemyArchetypeId.Guardian, 0);
+            Assert.AreEqual(45f, cpu.EffectiveContactHalfAngle);
+            Assert.AreEqual(3, gpu.EffectiveProjectileCount);
+            Assert.Greater(ram.AllyRegenerationMagnitude, 0f);
+            Assert.Greater(ssd.Brain.ChargeSpeedMultiplier, EnemyArchetypeCatalog.Charger().Brain.ChargeSpeedMultiplier);
+            Assert.AreEqual(80f, hdd.EffectiveContactHalfAngle);
+            Assert.Greater(hdd.ContactSlowMagnitude, 0f);
+        }
+
+        [TestCase(0, 3)]
+        [TestCase(2, 5)]
+        public void GpuFanIsSymmetricAndSharesOneAttackBudget(int stage, int count)
+        {
+            var gpu = EnemyArchetypeCatalog.ForHardware(NeonVoid.Missions.HardwareId.Gpu, EnemyArchetypeId.Ranged, stage);
+            Assert.AreEqual(count, gpu.EffectiveProjectileCount);
+            Assert.AreEqual(0f, gpu.ProjectileAngleAt(count / 2));
+            for (int i = 0; i < count; i++)
+                Assert.AreEqual(-gpu.ProjectileAngleAt(count - i - 1), gpu.ProjectileAngleAt(i), 0.001f);
+            var request = NeonVoid.Combat.DamageRequest.BasicAttack(gpu.AdRatio);
+            Assert.AreEqual(request.AdRatio, request.Scaled(1f / count).AdRatio * count, 0.001f);
+        }
+
+        [Test]
         public void AFiringArchetypeMustRequireLineOfSight()
         {
             EnemyArchetype cheating = EnemyArchetypeCatalog.Ranged();
