@@ -69,6 +69,7 @@ namespace NeonVoid.Missions
         private readonly HashSet<HubTerminalKind> _explained = new HashSet<HubTerminalKind>();
 
         private SimulationRunner _runner;
+        private MissionFlow _subscribedFlow;
         private GameObject _prototypeRoot;
         private Vector3 _hubStanding;
         private bool _interactRequested;
@@ -168,12 +169,26 @@ namespace NeonVoid.Missions
             }
 
             _runner.Register(this);
+            _subscribedFlow = Flow;
+            if (_subscribedFlow != null)
+                _subscribedFlow.MissionEnded += ClearEndedMissionStatus;
         }
 
         private void OnDisable()
         {
+            if (_subscribedFlow != null)
+                _subscribedFlow.MissionEnded -= ClearEndedMissionStatus;
+            _subscribedFlow = null;
             if (_runner != null)
                 _runner.Unregister(this);
+        }
+
+        private void ClearEndedMissionStatus()
+        {
+            // MissionEnded is only raised after the accepted terminal transition.
+            // Do not let a periodic effect from that run tick before hub relocation.
+            if (player != null)
+                player.GetComponent<CombatActor>()?.ClearMissionStatusEffects();
         }
 
         private void OnDestroy()
@@ -348,6 +363,8 @@ namespace NeonVoid.Missions
             }
 
             CombatEffectPool.ClearActiveForTransition(_runner);
+            // Also reconcile if the hub was disabled when the mission ended.
+            ClearEndedMissionStatus();
             if (player != null)
             {
                 player.GetComponent<AutoAttacker>()?.ResetMissionAttackState();

@@ -1010,6 +1010,54 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator CommittedExtractionClearsPeriodicDamageBeforeReturningToHub()
+        {
+            yield return Hub();
+            _arena.Attacker.enabled = false;
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            yield return EnterArea(HardwareId.Cpu);
+            yield return ClearTheStandingArea();
+            var actor = _arena.Player;
+            actor.ApplyStatus(StatusEffectId.IntegrityAttack, actor.Health.Max * 2f,
+                durationTicksOverride: 900);
+            actor.Shields.Grant("extraction-test", 5f, _arena.Runner.TickIndex, 900);
+            Assert.IsTrue(actor.Status.Has(StatusEffectId.IntegrityAttack));
+            Assert.Greater(actor.Shields.Total, 0f);
+
+            Assert.IsTrue(Flow.TryExtract(NoLearns), Flow.LastRefusal);
+            Assert.IsEmpty(actor.Status.Instances, "cleanup must be synchronous with accepted extraction");
+            Assert.AreEqual(0, actor.Shields.LayerCount);
+            float health = actor.Health.Current;
+            yield return _arena.Tick(StatusCatalog.Draft()[StatusEffectId.IntegrityAttack].PeriodicIntervalTicks + 2);
+            Assert.AreEqual(MissionFlowPhase.Hub, Flow.Phase);
+            Assert.IsTrue(actor.IsAlive);
+            Assert.GreaterOrEqual(actor.Health.Current, health);
+            Assert.AreEqual(0, _store.Snapshot.vaccine.deathCount);
+        }
+
+        [UnityTest]
+        public IEnumerator RefusedExtractionKeepsCombatStatusUntilMissionActuallyEnds()
+        {
+            yield return HubWithoutPermanentWrites();
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("motherboard"));
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            Assert.IsTrue(Flow.TryEnterArea(HardwareId.Cpu, 1));
+            Assert.IsTrue(Flow.TryCompleteObjective());
+            Assert.IsTrue(Flow.TryDefeatBoss());
+            Assert.IsTrue(Flow.TryPurify());
+            var actor = _arena.Player;
+            actor.ApplyStatus(StatusEffectId.Empower, 0.1f, durationTicksOverride: 900);
+            actor.Shields.Grant("refused-extraction-test", 5f, _arena.Runner.TickIndex, 900);
+            Assert.IsFalse(Flow.TryExtract(NoLearns));
+            Assert.IsTrue(actor.Status.Has(StatusEffectId.Empower));
+            Assert.AreEqual(5f, actor.Shields.Total, 0.001f);
+            Assert.AreEqual(AreaProgressPhase.Purified, Flow.AreaPhase);
+            Assert.IsTrue(Flow.TryFail());
+            Assert.IsEmpty(actor.Status.Instances);
+            Assert.AreEqual(0, actor.Shields.LayerCount);
+        }
+
+        [UnityTest]
         public IEnumerator NewMissionClearsTransientCombatStateButKeepsEquippedSkills()
         {
             yield return Hub();
@@ -1037,10 +1085,12 @@ namespace NeonVoid.Tests.PlayModeTests
             // Leave the area through a failed mission, but without killing/reviving the
             // actor: the reset must not rely on the death path to clear these values.
             Assert.IsTrue(Flow.TryFail());
+            Assert.IsEmpty(actor.Status.Instances, "status effects must end before hub relocation");
+            Assert.AreEqual(0, actor.Shields.LayerCount);
             yield return _arena.Tick(2);
             Assert.AreEqual(MissionFlowPhase.Hub, Flow.Phase);
             Assert.AreEqual(0, _arena.Attacker.PendingBurstShots);
-            Assert.IsTrue(actor.Status.Has(StatusEffectId.Empower));
+            Assert.IsFalse(actor.Status.Has(StatusEffectId.Empower));
             Assert.Greater(actor.Skills.CooldownRemaining(0), 0);
             Assert.AreEqual(0, _arena.Procs.TimerTicks("G05"));
             yield return _arena.Tick(2);

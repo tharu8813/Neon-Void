@@ -620,15 +620,22 @@ namespace NeonVoid.Combat
             return true;
         }
 
+        /// <summary>Retire mission status effects when the run ends, including periodic
+        /// events already collected for this tick. Does not change health, mana, skills or RNG.</summary>
+        public void ClearMissionStatusEffects()
+        {
+            _status.Clear();
+            Shields.Clear();
+            _periodicEvents.Clear();
+            _statsDirty = true;
+        }
+
         /// <summary>Clear transient combat state on accepted new mission, without changing
         /// permanent stats, equipped skills, health/mana amounts or the actor's identity.</summary>
         public void ResetMissionTransients()
         {
-            _status.Clear();
-            Shields.Clear();
+            ClearMissionStatusEffects();
             _skills.ResetCooldowns();
-            _periodicEvents.Clear();
-            _statsDirty = true;
             unchecked
             {
                 uint mixed = _runCombatSeed ^ ((uint)ActorId * 2654435761u);
