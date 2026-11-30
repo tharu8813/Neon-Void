@@ -377,6 +377,9 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsNotEmpty(death.Unsettled, "D-012 and D-006/D-007 went unmentioned");
 
             hud.ContinueAfterDeath();
+            Assert.IsFalse(hud.Death.Shown, "the result should be dismissed immediately, without a simulation tick");
+            Assert.IsTrue(_arena.Player.IsAlive);
+            Assert.IsTrue(_arena.Player.GetComponent<CharacterController>().enabled);
             yield return _arena.Tick(2);
             Assert.IsFalse(hud.GatherDeath().Shown, "the settled report was drawn again after dismissal");
             Assert.AreEqual(RunDeathPhase.Committed, _arena.DeathDirector.Ledger.Phase);

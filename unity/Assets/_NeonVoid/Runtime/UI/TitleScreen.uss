@@ -92,3 +92,8 @@
     width: auto;
     align-self: stretch;
 }
+
+/* Keep deletion aligned on all slot cards, including empty ones. */
+.title-delete:disabled { opacity: 0.42; color: rgb(145, 157, 176); }
+.title-card-column .title-delete { flex-shrink: 0; }
+.title-status { white-space: normal; max-width: 94%; -unity-text-align: middle-center; }

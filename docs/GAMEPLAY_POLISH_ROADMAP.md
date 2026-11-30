@@ -19,3 +19,9 @@ User-reported runtime defects take precedence over feature expansion. Existing c
 - Existing PR #162 native Unity jobs were skipped at inspection. Keep independent changes separate; reconcile its diff rather than blindly merging. Repository-only Python CI is not evidence of native Unity success.
 - Numerical tuning and art direction are provisional until real playtesting; target existing 8–12 minute mission pacing and first meaningful level-up early in the first area. Do not reduce enemy population without considering XP and rewards.
 
+
+## G1 follow-up
+- Keep deletion visible for every slot; disabled for genuinely empty slots. Shift + 1–3 opens confirmation without starting a mission. Escape cancels. Temporary-only slots are cleanable without preventing a new game.
+- Verify each live/backup/temp deletion before continuing and preserve the recoverable copy until the final operation. Quarantined forensic files remain intentionally untouched; this is not a secure disk erase.
+- Added six EditMode cases for temporary-only, unreadable and interrupted deletion/retry; expanded the existing committed death PlayMode regression with immediate dismissal and live collision checks.
+- Native verification remains outstanding; do not claim G1 complete on repository-only checks.
