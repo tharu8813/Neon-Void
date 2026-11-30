@@ -81,16 +81,23 @@ namespace NeonVoid.Progression.Save
 
         public void RequestDeathCommit(in DeathReport report)
         {
+            // A committed receipt already contains the authoritative settlement. Do
+            // not run mutable mission/policy code again when recovering a lost ACK.
+            // Commit still performs its normal current-file and receipt checks.
+            string receiptId = RegisterDeathCommand.ReceiptIdFor(report.Id);
+            bool knownReceipt = _store.Snapshot?.FindReceipt(receiptId) != null;
             DeathSettlement settlement;
             try
             {
-                settlement = _settlement.SettlementFor(report);
+                settlement = knownReceipt ? DeathSettlement.None : _settlement.SettlementFor(report);
             }
             catch (Exception e)
             {
                 // A settlement policy that throws must not take the death with it. The death
                 // happened; refusing to record it would leave the run waiting forever.
-                Announce(DeathCommitAck.Failure(report.Id, $"the settlement policy threw: {e.Message}"));
+                LastCommit = new SaveCommitResult(SaveCommitVerdict.Rejected, receiptId, 0,
+                    string.Empty, $"the settlement policy threw: {e.Message}");
+                Announce(DeathCommitAck.Failure(report.Id, LastCommit.Detail));
                 return;
             }
 
