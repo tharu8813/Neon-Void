@@ -267,6 +267,10 @@ namespace NeonVoid.Missions.Generation
                 grid.CarveRoom(rooms[i]);
 
             ConnectRooms(grid, rooms, rng);
+            // v1-v3 retain the exact original terrain/RNG path. New links do not consume
+            // random values and are carved before objectives, enemies and hazards are placed.
+            if (spec.GeneratorVersion >= 4)
+                AddHardwareRoutes(grid, rooms, spec);
 
             AreaCell start = rooms[0].Centre;
             int[] field = grid.DistanceField(start);
@@ -619,6 +623,135 @@ namespace NeonVoid.Missions.Generation
                 }
 
                 grid.CarveCorridor(from, rooms[nearest].Centre, horizontalFirst: (rng.NextUInt() & 1u) == 0u);
+            }
+        }
+
+        /// <summary>Additional route budget, not a guarantee: never force a connection that
+        /// crosses an unrelated room or breaks the floor budget.</summary>
+        public static int ExtraRouteBudget(HardwareId hardware) => hardware switch
+        {
+            HardwareId.Gpu => 2,
+            HardwareId.Ram => 1,
+            HardwareId.Ssd => 1,
+            _ => 0,
+        };
+
+        private const int MinShortcutSavings = 6;
+        private const int MaxShortcutLength = 22;
+        private const int MaxShortcutNewCells = 12;
+
+        private static void AddHardwareRoutes(AreaGrid grid, List<AreaRoom> rooms, in AreaSpec spec)
+        {
+            int budget = ExtraRouteBudget(spec.Hardware);
+            if (budget == 0) return;
+            int maxFloor = AreaLayoutValidator.Scale(
+                AreaLayoutValidator.DraftMaxWalkableCellsAtNominalSize, spec.SizeModifierPercent);
+            int originalBoss = FarthestRoom(grid, rooms, grid.DistanceField(rooms[0].Centre), 0);
+            // Keep the entrance and original farthest room out of the optional connections.
+            // The final farthest room and all spawn positions are calculated afterwards.
+            for (int link = 0; link < budget; ++link)
+            {
+                List<AreaCell> best = null;
+                int bestScore = int.MinValue;
+                for (int i = 1; i < rooms.Count; i++)
+                {
+                    if (i == originalBoss) continue;
+                    for (int j = i + 1; j < rooms.Count; j++)
+                    {
+                        if (j == originalBoss) continue;
+                        AreaCell from = rooms[i].Centre, to = rooms[j].Centre;
+                        bool straightOnly = spec.Hardware == HardwareId.Ssd;
+                        if (straightOnly && !TryAlignedEndpoints(rooms[i], rooms[j], out from, out to))
+                            continue;
+                        int direct = from.ManhattanTo(to);
+                        if (direct > MaxShortcutLength) continue;
+                        int existing = grid.DistanceAt(grid.DistanceField(from), to);
+                        int savings = existing - direct;
+                        if (existing == AreaGrid.Unreachable || savings < MinShortcutSavings) continue;
+
+                        // GPU prefers the largest detour reduction, RAM the closest banks,
+                        // SSD the straight transfer lane. Stable room/leg order breaks ties.
+                        int orientations = straightOnly ? 1 : 2;
+                        for (int k = 0; k < orientations; k++)
+                        {
+                            var path = ShortcutPath(from, to, horizontalFirst: k == 0);
+                            int added = 0;
+                            bool valid = true;
+                            foreach (var cell in path)
+                            {
+                                if (!grid.InBounds(cell)) { valid = false; break; }
+                                for (int r = 0; r < rooms.Count; r++)
+                                    if (r != i && r != j && rooms[r].Contains(cell))
+                                    { valid = false; break; }
+                                if (!valid) break;
+                                if (!grid.IsWalkable(cell)) added++;
+                            }
+                            if (!valid || added == 0 || added > MaxShortcutNewCells ||
+                                grid.WalkableCount + added > maxFloor) continue;
+                            int score = spec.Hardware == HardwareId.Ram
+                                ? savings * 2 - direct * 3 - added
+                                : savings * 4 - added;
+                            if (score > bestScore)
+                            {
+                                best = path;
+                                bestScore = score;
+                            }
+                        }
+                    }
+                }
+                if (best == null) break;
+                foreach (var cell in best) grid.Carve(cell);
+            }
+        }
+
+        private static bool TryAlignedEndpoints(in AreaRoom a, in AreaRoom b,
+            out AreaCell from, out AreaCell to)
+        {
+            int low = Math.Max(a.MinY, b.MinY), high = Math.Min(a.MaxY, b.MaxY);
+            if (low <= high)
+            {
+                int y = low + (high - low) / 2;
+                from = new AreaCell(a.Centre.X, y);
+                to = new AreaCell(b.Centre.X, y);
+                return true;
+            }
+            low = Math.Max(a.MinX, b.MinX);
+            high = Math.Min(a.MaxX, b.MaxX);
+            if (low <= high)
+            {
+                int x = low + (high - low) / 2;
+                from = new AreaCell(x, a.Centre.Y);
+                to = new AreaCell(x, b.Centre.Y);
+                return true;
+            }
+            from = to = default;
+            return false;
+        }
+
+        private static List<AreaCell> ShortcutPath(AreaCell from, AreaCell to, bool horizontalFirst)
+        {
+            var path = new List<AreaCell> { from };
+            int x = from.X, y = from.Y;
+            if (horizontalFirst) { WalkX(); WalkY(); }
+            else { WalkY(); WalkX(); }
+            return path;
+
+            void WalkX()
+            {
+                while (x != to.X)
+                {
+                    x += Math.Sign(to.X - x);
+                    path.Add(new AreaCell(x, y));
+                }
+            }
+
+            void WalkY()
+            {
+                while (y != to.Y)
+                {
+                    y += Math.Sign(to.Y - y);
+                    path.Add(new AreaCell(x, y));
+                }
             }
         }
 

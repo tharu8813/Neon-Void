@@ -439,6 +439,51 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void HardwareRoutesAreBoundedDeterministicAndKeepLegacyTerrain()
+        {
+            foreach (HardwareId hardware in HardwareIds.All)
+            {
+                int changed = 0;
+                for (uint seed = 1; seed <= 40; seed++)
+                {
+                    var old = Generate(new AreaSpec(hardware, seed, 3, generatorVersion: 3));
+                    var spec = new AreaSpec(hardware, seed, 3);
+                    var current = Generate(spec);
+                    var replay = Generate(spec);
+                    Assert.AreEqual(current.ReceiptLine(), replay.ReceiptLine());
+                    Assert.AreEqual(current.EffectiveSeed, replay.EffectiveSeed);
+                    Assert.AreEqual(current.Grid.WalkableCount, replay.Grid.WalkableCount);
+                    Assert.IsTrue(AreaLayoutValidator.Validate(current).IsValid);
+                    Assert.AreEqual(AreaGenerator.NormalEnemiesFor(spec) + AreaGenerator.ElitesFor(spec),
+                        current.Enemies.Count);
+                    foreach (var spawn in current.AllSpawns)
+                        Assert.IsTrue(current.Grid.PathExists(current.Start, spawn));
+                    for (int y = 0; y < current.Grid.Height; y++)
+                    for (int x = 0; x < current.Grid.Width; x++)
+                    {
+                        var cell = new AreaCell(x, y);
+                        Assert.AreEqual(current.Grid.IsWalkable(cell), replay.Grid.IsWalkable(cell));
+                    }
+
+                    // Different fallback attempts need not share a footprint.
+                    if (old.EffectiveSeed != current.EffectiveSeed) continue;
+                    int added = current.Grid.WalkableCount - old.Grid.WalkableCount;
+                    Assert.That(added, Is.InRange(0, AreaGenerator.ExtraRouteBudget(hardware) * 12));
+                    if (added > 0) changed++;
+                    for (int y = 0; y < old.Grid.Height; y++)
+                    for (int x = 0; x < old.Grid.Width; x++)
+                    {
+                        var cell = new AreaCell(x, y);
+                        if (old.Grid.IsWalkable(cell)) Assert.IsTrue(current.Grid.IsWalkable(cell));
+                    }
+                }
+                if (AreaGenerator.ExtraRouteBudget(hardware) > 0)
+                    Assert.Greater(changed, 0, hardware + " never produced a new route in the seed sweep");
+                else Assert.AreEqual(0, changed);
+            }
+        }
+
+        [Test]
         public void DifferentSeedsBuildDifferentMaps()
         {
             // The other half of determinism. A generator that ignored its seed would pass the
