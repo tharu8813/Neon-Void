@@ -440,6 +440,8 @@ namespace NeonVoid.Missions
             _prototypeRoot.transform.SetParent(transform, worldPositionStays: false);
 
             GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var sharedFloor = Resources.Load<Material>("NV_Floor");
+            if (sharedFloor != null) floor.GetComponent<Renderer>().sharedMaterial = sharedFloor;
             floor.name = "Motherboard Floor";
             floor.transform.SetParent(_prototypeRoot.transform, worldPositionStays: false);
             floor.transform.position = transform.position + (Vector3.down * 0.25f);

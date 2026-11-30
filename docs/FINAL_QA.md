@@ -24,3 +24,7 @@ The aggregate automated status may pass, but release_status remains blocked rega
 ## Next verification handoff
 
 At baseline 9aac8b3, push #109 and PR #110 passed repository checks only. PR #110 skipped license, Unity suites and runtime gate. No native execution result was available; the previous review response also reported an insufficient review quota. The direct Editor path reduces setup requirements but does not replace license activation, actual test execution, review or manual approval. Run on the licensed Windows PC and retain the summary.json files, native XML and failing Editor logs. Do not upload any license files, credentials or personal save data. Use the exact head under review.
+
+## Gameplay-polish branch handoff (G7-5)
+
+PR #162 records successful native testing and Windows packaging of older source `d2b3b8917f21943de54e646279bd3b1d1d1180de`. Those results do not cover PR #167. The relevant verifier and short-path staging fixes have been carried forward; fresh commit-bound evidence is mandatory. Use `git switch fix/gameplay-polish-death-recovery` (or a separate clean worktree), `git pull --ff-only`, and record `git rev-parse HEAD` before running the integrated command above. Include the new death, save-delete, minimap, growth, skill and database tests, check all five hardware areas and repeated transitions, and review the ignored opt-ins separately. If Unity fails, retain the exact XML and Editor logs, not only a screenshot of green repository checks. Do not merge based on skipped native jobs.

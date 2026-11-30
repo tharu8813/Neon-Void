@@ -733,6 +733,8 @@ namespace NeonVoid.Missions
         private Transform SpawnStation(string name, AreaLayout layout, AreaCell cell, Transform parent)
         {
             GameObject plate = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            var sharedBody = Resources.Load<Material>("NV_Wall");
+            if (sharedBody != null) plate.GetComponent<Renderer>().sharedMaterial = sharedBody;
             plate.name = $"{name} (Prototype)";
             plate.transform.SetParent(parent, worldPositionStays: false);
             plate.transform.position = PositionOf(layout, cell);
@@ -792,6 +794,8 @@ namespace NeonVoid.Missions
             }
 
             GameObject body = GameObject.CreatePrimitive(prototypeShape);
+            var sharedBody = Resources.Load<Material>("NV_Wall");
+            if (sharedBody != null) body.GetComponent<Renderer>().sharedMaterial = sharedBody;
             body.name = $"{name} (Prototype)";
             body.transform.SetParent(parent, worldPositionStays: false);
             body.transform.position = position + (Vector3.up * (prototypeBodyWidthUnits * 0.5f));
