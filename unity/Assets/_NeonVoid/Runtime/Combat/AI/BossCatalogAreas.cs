@@ -54,7 +54,8 @@ namespace NeonVoid.Combat.AI
         /// </summary>
         public static BossPatternCycle RenderObserver() =>
             new BossPatternCycle(
-                RenderObserverPatterns(), LaserSweep(), DraftRenderObserverSweepIntervalTicks);
+                RenderObserverPatterns(), LaserSweep(), DraftRenderObserverSweepIntervalTicks,
+                new BossPhaseProfile("고속 렌더링", 0.55f, 80, 55, 65, 4, 180));
 
         public static BossPattern[] RenderObserverPatterns() => new[]
         {
@@ -117,9 +118,10 @@ namespace NeonVoid.Combat.AI
         {
             Name = "정밀 장판",
             Shape = BossPatternShape.Ring,
-            TelegraphTicks = 48,                // [초안] 0.8s, the floor - it is small
+            TargetGround = true,
+            TelegraphTicks = 60,                // [초안] 1.0s to escape the captured location
             RecoveryTicks = 48,                 // [초안] 0.8s
-            RangeUnits = 5f,                    // [초안] a tight disc
+            RangeUnits = 2.5f,                  // [초안] local precision disc
             InnerRadiusUnits = 0f,
             Damage = new DamageRequest
             {
@@ -155,7 +157,8 @@ namespace NeonVoid.Combat.AI
         /// verbs are 진위 구분·적응 and its danger is 환영/재배열/재생성.
         /// </summary>
         public static BossPatternCycle MemoryLich() =>
-            new BossPatternCycle(MemoryLichPatterns(), MemoryRegrowth(), DraftMemoryLichRegenIntervalTicks);
+            new BossPatternCycle(MemoryLichPatterns(), MemoryRegrowth(), DraftMemoryLichRegenIntervalTicks,
+                new BossPhaseProfile("메모리 재배열", 0.60f, 90, 80, 55, 2, 120));
 
         public static BossPattern[] MemoryLichPatterns() => new[]
         {
@@ -252,7 +255,8 @@ namespace NeonVoid.Combat.AI
         /// </summary>
         public static BossPatternCycle StreamInterceptor() =>
             new BossPatternCycle(
-                StreamInterceptorPatterns(), ShortLoopField(), DraftStreamInterceptorLoopIntervalTicks);
+                StreamInterceptorPatterns(), ShortLoopField(), DraftStreamInterceptorLoopIntervalTicks,
+                new BossPhaseProfile("고속 전송", 0.45f, 75, 45, 70, 4, 210));
 
         public static BossPattern[] StreamInterceptorPatterns() => new[]
         {
@@ -283,14 +287,15 @@ namespace NeonVoid.Combat.AI
             },
         };
 
-        /// <summary>(2) 노드 파형 - 따라오는 노드 파형, as a pulse around the boss.</summary>
+        /// <summary>(2) 노드 파형 - locks onto the target's last warned location.</summary>
         public static BossPattern NodeWave() => new BossPattern
         {
             Name = "노드 파형",
             Shape = BossPatternShape.Ring,
-            TelegraphTicks = 54,                // [초안] 0.9s
+            TargetGround = true,
+            TelegraphTicks = 72,                // [초안] 1.2s
             RecoveryTicks = 42,                 // [초안] 0.7s
-            RangeUnits = 8f,                    // [초안]
+            RangeUnits = 3f,                    // [초안] local node burst
             InnerRadiusUnits = 0f,
             Damage = new DamageRequest
             {
@@ -349,7 +354,8 @@ namespace NeonVoid.Combat.AI
         /// </summary>
         public static BossPatternCycle SectorColossus() =>
             new BossPatternCycle(
-                SectorColossusPatterns(), DebrisFall(), DraftSectorColossusDebrisIntervalTicks);
+                SectorColossusPatterns(), DebrisFall(), DraftSectorColossusDebrisIntervalTicks,
+                new BossPhaseProfile("헤드 과부하", 0.40f, 100, 75, 50, 2, 240));
 
         public static BossPattern[] SectorColossusPatterns() => new[]
         {
@@ -416,17 +422,18 @@ namespace NeonVoid.Combat.AI
         };
 
         /// <summary>
-        /// 지역 기믹: 파편 낙하. docs/01 asks for 피할 수 있는 파편 낙하, so it has a safe middle
-        /// rather than covering the room - the same reason the CPU's 주기적 과열 has one.
+        /// 지역 기믹: 파편 낙하. A local impact disc at a captured target position rather
+        /// than another room-wide annulus. Escape its marked edge before impact.
         /// </summary>
         public static BossPattern DebrisFall() => new BossPattern
         {
             Name = "파편 낙하",
             Shape = BossPatternShape.Ring,
+            TargetGround = true,
             TelegraphTicks = 90,                // [초안] 1.5s
             RecoveryTicks = 1,
-            RangeUnits = 34f,                   // [초안]
-            InnerRadiusUnits = 5f,              // [초안] the safe middle
+            RangeUnits = 3.5f,                  // [초안] local debris impact
+            InnerRadiusUnits = 0f,
             Damage = new DamageRequest
             {
                 Flat = 15f,                     // [초안]

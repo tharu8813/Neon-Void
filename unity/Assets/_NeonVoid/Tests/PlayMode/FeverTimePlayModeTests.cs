@@ -1,5 +1,6 @@
 using System.Collections;
 using NeonVoid.Combat;
+using NeonVoid.Combat.Status;
 using NeonVoid.Plugins;
 using NUnit.Framework;
 using UnityEngine;
@@ -64,6 +65,47 @@ namespace NeonVoid.Tests.PlayModeTests
 
             yield return LandAHit(enemy);
             Assert.Greater(_arena.Procs.FeverCharge("L03"), 0f, "a landed hit charged nothing");
+        }
+
+        [UnityTest]
+        public IEnumerator ShieldOnlyZeroAndInvulnerableHitsDoNotChargeFever()
+        {
+            yield return ArenaWithOnlyFeverTime();
+            _arena.Attacker.enabled = false;
+            var player = _arena.Player;
+            var enemy = _arena.Enemies[0];
+            Assert.AreEqual(0f, _arena.Procs.FeverCharge("L03"), 0.0001f);
+            enemy.Shields.Grant("fever-test", 10f, _arena.Runner.TickIndex, 0);
+            var hit = new DamageRequest { Flat = 5f, Type = DamageType.True };
+            var absorbed = enemy.ReceiveDamage(hit, player.Stats);
+            player.NotifyHitLanded(enemy, hit, absorbed, HitOrigin.Projectile);
+            Assert.AreEqual(5f, absorbed.ShieldAbsorbed, 0.001f);
+            Assert.AreEqual(0f, absorbed.HealthRemoved);
+            Assert.AreEqual(0f, _arena.Procs.FeverCharge("L03"));
+
+            hit.Flat = 8f;
+            var mixed = enemy.ReceiveDamage(hit, player.Stats);
+            player.NotifyHitLanded(enemy, hit, mixed, HitOrigin.Projectile);
+            Assert.AreEqual(5f, mixed.ShieldAbsorbed, 0.001f);
+            Assert.AreEqual(3f, mixed.HealthRemoved, 0.001f);
+            float charge = _arena.Procs.FeverCharge("L03");
+            // FeverCharge is the normalized HUD fraction, not raw charge points.
+            Assert.AreEqual(PluginCatalog.DraftFeverChargePerHit /
+                PluginCatalog.DraftFeverChargeRequired, charge, 0.0001f);
+
+            hit.Flat = 0f;
+            var zero = enemy.ReceiveDamage(hit, player.Stats);
+            player.NotifyHitLanded(enemy, hit, zero, HitOrigin.Skill);
+            Assert.AreEqual(0f, zero.HealthRemoved);
+            Assert.AreEqual(charge, _arena.Procs.FeverCharge("L03"), 0.0001f);
+
+            enemy.ApplyStatus(StatusEffectId.Invulnerable, 1f, durationTicksOverride: 60);
+            hit.Flat = 8f;
+            var blocked = enemy.ReceiveDamage(hit, player.Stats);
+            player.NotifyHitLanded(enemy, hit, blocked, HitOrigin.Skill);
+            Assert.IsTrue(blocked.Nullified);
+            Assert.AreEqual(charge, _arena.Procs.FeverCharge("L03"), 0.0001f);
+            Assert.AreEqual(0, _arena.Procs.FeverTicksLeft("L03"));
         }
 
         [UnityTest]

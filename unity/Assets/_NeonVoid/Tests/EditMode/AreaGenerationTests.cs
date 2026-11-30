@@ -215,7 +215,7 @@ namespace NeonVoid.Tests
         [Test]
         public void EverySweptSeedPlacesTheEnemyBudgetItWasGiven()
         {
-            // GDD v1 section 5.4 pacing budgets 24 일반 and 3 정예 per area. A map quietly short of them
+            // G3 reduces the nominal budget to 16 normal and 2 elite enemies. A map quietly short of them
             // is an area whose XP table cannot be reached, and nothing else would say so.
             for (uint seed = 1; seed <= SweptSeeds; ++seed)
             {
@@ -234,11 +234,40 @@ namespace NeonVoid.Tests
         {
             AreaSpec spec = Spec(1u);
 
-            Assert.AreEqual(24, AreaGenerator.NormalEnemiesFor(spec));
-            Assert.AreEqual(3, AreaGenerator.ElitesFor(spec));
+            Assert.AreEqual(16, AreaGenerator.NormalEnemiesFor(spec));
+            Assert.AreEqual(2, AreaGenerator.ElitesFor(spec));
             Assert.Less(
-                AreaGenerator.NormalEnemiesFor(spec.AtSize(AreaSpec.DraftMinSizeModifierPercent)), 24,
+                AreaGenerator.NormalEnemiesFor(spec.AtSize(AreaSpec.DraftMinSizeModifierPercent)), 16,
                 "a 60% area holds as many enemies as a full one");
+        }
+
+        [Test]
+        public void OlderGenerationKeysKeepTheirPopulationBudget()
+        {
+            var old = new AreaSpec(HardwareId.Cpu, 1u, 3, generatorVersion: 2);
+            Assert.AreEqual(24, AreaGenerator.NormalEnemiesFor(old));
+            Assert.AreEqual(3, AreaGenerator.ElitesFor(old));
+            Assert.AreNotEqual(old.GenerationKey, Spec(1u).GenerationKey);
+        }
+
+        [Test]
+        public void NominalRoomsDistributeTheReducedBudgetAcrossAllHardware()
+        {
+            foreach (HardwareId hardware in HardwareIds.All)
+            for (uint seed = 1; seed <= 20; seed++)
+            {
+                var layout = Generate(new AreaSpec(hardware, seed, 3));
+                var counts = new Dictionary<int, int>();
+                foreach (var enemy in layout.Enemies)
+                {
+                    counts.TryGetValue(enemy.RoomIndex, out int count);
+                    counts[enemy.RoomIndex] = count + 1;
+                }
+                Assert.AreEqual(18, layout.Enemies.Count, $"{hardware} seed {seed}");
+                Assert.AreEqual(5, counts.Count, $"{hardware} seed {seed}: combat rooms");
+                foreach (int count in counts.Values)
+                    Assert.That(count, Is.InRange(3, 4), $"{hardware} seed {seed}: room density");
+            }
         }
 
         [Test]
@@ -410,6 +439,157 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void HardwareRoutesAreBoundedDeterministicAndKeepLegacyTerrain()
+        {
+            foreach (HardwareId hardware in HardwareIds.All)
+            {
+                int changed = 0;
+                for (uint seed = 1; seed <= 40; seed++)
+                {
+                    var old = Generate(new AreaSpec(hardware, seed, 3, generatorVersion: 3));
+                    var spec = new AreaSpec(hardware, seed, 3);
+                    var current = Generate(spec);
+                    var replay = Generate(spec);
+                    Assert.AreEqual(current.ReceiptLine(), replay.ReceiptLine());
+                    Assert.AreEqual(current.EffectiveSeed, replay.EffectiveSeed);
+                    Assert.AreEqual(current.Grid.WalkableCount, replay.Grid.WalkableCount);
+                    Assert.IsTrue(AreaLayoutValidator.Validate(current).IsValid);
+                    Assert.AreEqual(AreaGenerator.NormalEnemiesFor(spec) + AreaGenerator.ElitesFor(spec),
+                        current.Enemies.Count);
+                    foreach (var spawn in current.AllSpawns)
+                        Assert.IsTrue(current.Grid.PathExists(current.Start, spawn));
+                    for (int y = 0; y < current.Grid.Height; y++)
+                    for (int x = 0; x < current.Grid.Width; x++)
+                    {
+                        var cell = new AreaCell(x, y);
+                        Assert.AreEqual(current.Grid.IsWalkable(cell), replay.Grid.IsWalkable(cell));
+                    }
+
+                    // Different fallback attempts need not share a footprint.
+                    if (old.EffectiveSeed != current.EffectiveSeed) continue;
+                    int added = current.Grid.WalkableCount - old.Grid.WalkableCount;
+                    Assert.That(added, Is.InRange(0, AreaGenerator.ExtraRouteBudget(hardware) * 12));
+                    if (added > 0) changed++;
+                    for (int y = 0; y < old.Grid.Height; y++)
+                    for (int x = 0; x < old.Grid.Width; x++)
+                    {
+                        var cell = new AreaCell(x, y);
+                        if (old.Grid.IsWalkable(cell)) Assert.IsTrue(current.Grid.IsWalkable(cell));
+                    }
+                }
+                if (AreaGenerator.ExtraRouteBudget(hardware) > 0)
+                    Assert.Greater(changed, 0, hardware + " never produced a new route in the seed sweep");
+                else Assert.AreEqual(0, changed);
+            }
+        }
+
+        [Test]
+        public void SupplyStationsAreDeterministicOptionalAndDoNotMoveLegacySpawns()
+        {
+            foreach (HardwareId hardware in HardwareIds.All)
+            {
+                int found = 0;
+                for (uint seed = 1; seed <= 24; seed++)
+                {
+                    var old = Generate(new AreaSpec(hardware, seed, 3, generatorVersion: 4));
+                    var spec = new AreaSpec(hardware, seed, 3, generatorVersion: 5);
+                    var current = Generate(spec);
+                    var replay = Generate(spec);
+                    Assert.IsFalse(old.SupplyCell.HasValue);
+                    Assert.AreEqual(old.EffectiveSeed, current.EffectiveSeed);
+                    Assert.AreEqual(old.Grid.WalkableCount, current.Grid.WalkableCount);
+                    Assert.AreEqual(old.Objectives, current.Objectives);
+                    Assert.AreEqual(old.Enemies, current.Enemies);
+                    Assert.AreEqual(old.Hazards, current.Hazards);
+                    Assert.AreEqual(current.SupplyCell, replay.SupplyCell);
+                    if (!current.SupplyCell.HasValue) continue;
+                    found++;
+                    AreaCell supply = current.SupplyCell.Value;
+                    Assert.IsTrue(current.Grid.IsWalkable(supply));
+                    Assert.IsTrue(current.Grid.PathExists(current.Start, supply));
+                    Assert.IsTrue(AreaLayoutValidator.Validate(current).IsValid);
+                    StringAssert.Contains("supply=" + supply, current.ReceiptLine());
+                }
+                Assert.Greater(found, 0, hardware + " never placed a supply station");
+            }
+        }
+
+        [Test]
+        public void ChallengeOfferUsesIndependentFortyPercentDraftAndPreservesV6()
+        {
+            int offered = 0;
+            for (uint seed = 1; seed <= 2000; seed++)
+            {
+                bool roll = AreaGenerator.OffersChallenge(seed);
+                Assert.AreEqual(roll, AreaGenerator.OffersChallenge(seed));
+                if (roll) offered++;
+            }
+            Assert.That(offered, Is.InRange(650, 950), "40% draft distribution sanity bound");
+            foreach (HardwareId hardware in HardwareIds.All)
+            for (uint seed = 1; seed <= 20; seed++)
+            {
+                var old = Generate(new AreaSpec(hardware, seed, 3, generatorVersion: 6));
+                var current = Generate(new AreaSpec(hardware, seed, 3, generatorVersion: 7));
+                Assert.AreEqual(old.EffectiveSeed, current.EffectiveSeed);
+                Assert.AreEqual(old.SupplyCell, current.SupplyCell);
+                Assert.AreEqual(old.Enemies, current.Enemies);
+                Assert.AreEqual(old.Hazards, current.Hazards);
+                Assert.AreEqual(AreaGenerator.OffersChallenge(seed) ? old.ChallengeCell : null,
+                    current.ChallengeCell);
+                Assert.AreEqual(current.SupplyCell.HasValue, current.SelectableSupply);
+                Assert.IsFalse(old.SelectableSupply);
+            }
+        }
+
+        [Test]
+        public void ChallengeRoomsKeepSpawnPositionsAndUseTheExistingEliteBudget()
+        {
+            int relocated = 0;
+            foreach (HardwareId hardware in HardwareIds.All)
+            for (uint seed = 1; seed <= 40; seed++)
+            {
+                var old = Generate(new AreaSpec(hardware, seed, 3, generatorVersion: 8));
+                var spec = new AreaSpec(hardware, seed, 3);
+                var current = Generate(spec);
+                Assert.AreEqual(old.EffectiveSeed, current.EffectiveSeed);
+                Assert.AreEqual(old.SupplyCell, current.SupplyCell);
+                Assert.AreEqual(old.Hazards, current.Hazards);
+                Assert.AreEqual(old.Objectives, current.Objectives);
+                Assert.AreEqual(old.EliteCount, current.EliteCount);
+                Assert.AreEqual(old.Enemies.Count, current.Enemies.Count);
+                int changedElites = 0;
+                for (int i = 0; i < old.Enemies.Count; i++)
+                {
+                    Assert.AreEqual(old.Enemies[i].Cell, current.Enemies[i].Cell);
+                    Assert.AreEqual(old.Enemies[i].Archetype, current.Enemies[i].Archetype);
+                    Assert.AreEqual(old.Enemies[i].RoomIndex, current.Enemies[i].RoomIndex);
+                    if (old.Enemies[i].IsElite != current.Enemies[i].IsElite) changedElites++;
+                }
+
+                var repeated = Generate(spec);
+                Assert.AreEqual(current.ChallengeCell, repeated.ChallengeCell);
+                Assert.AreEqual(current.Enemies, repeated.Enemies);
+                if (old.ChallengeCell.HasValue || !AreaGenerator.OffersChallenge(seed))
+                    Assert.AreEqual(old.ChallengeCell, current.ChallengeCell);
+
+                bool moved = !old.ChallengeCell.HasValue && current.ChallengeCell.HasValue;
+                Assert.AreEqual(moved ? 2 : 0, changedElites);
+                if (!current.ChallengeCell.HasValue) continue;
+                if (moved) relocated++;
+                var cell = current.ChallengeCell.Value;
+                int index = -1;
+                for (int i = 0; i < current.Rooms.Count; i++)
+                    if (current.Rooms[i].Contains(cell)) index = i;
+                Assert.GreaterOrEqual(index, 0);
+                Assert.IsTrue(System.Linq.Enumerable.Any(current.Enemies,
+                    enemy => enemy.RoomIndex == index && enemy.IsElite));
+                Assert.IsTrue(current.Grid.PathExists(current.Start, cell));
+                Assert.IsTrue(AreaLayoutValidator.Validate(current).IsValid);
+            }
+            Assert.Greater(relocated, 0, "the sampled areas must exercise the optional-room elite transfer");
+        }
+
+        [Test]
         public void DifferentSeedsBuildDifferentMaps()
         {
             // The other half of determinism. A generator that ignored its seed would pass the
@@ -540,6 +720,84 @@ namespace NeonVoid.Tests
 
             Assert.AreEqual(Vector2.up, navigation.Approach(from, to, 0.5f).normalized);
             Assert.IsFalse(navigation.IsWalkable(origin + layout.WorldPositionOf(new AreaCell(2, 1))));
+        }
+
+        [Test]
+        public void EnemyNavigationReusesAlternatingGoalsAndEvictsLeastRecentlyUsed()
+        {
+            var grid = new AreaGrid(8, 3);
+            grid.CarveRoom(new AreaRoom(0, 0, 8, 3));
+            var start = new AreaCell(0, 1);
+            var goal = new AreaCell(1, 1);
+            var layout = new AreaLayout(Spec(1), 1u, 1, 2f, grid, new List<AreaRoom>(), start,
+                new List<AreaCell>(), goal, goal, goal);
+            var navigation = new AreaNavigation(layout, Vector3.zero);
+            Vector3 from = layout.WorldPositionOf(start);
+            Vector3 Goal(int x) => layout.WorldPositionOf(new AreaCell(x, 1));
+
+            for (int x = 1; x <= AreaNavigation.RetainedGoalCount; x++)
+                Assert.AreEqual(Vector2.right, navigation.Approach(from, Goal(x), 0.5f).normalized);
+            Assert.AreEqual(4L, navigation.DistanceFieldBuildCount);
+            for (int i = 0; i < 20; i++)
+            {
+                navigation.Approach(from, Goal(1), 0.5f);
+                navigation.Approach(from, Goal(3), 0.5f);
+            }
+            Assert.AreEqual(4L, navigation.DistanceFieldBuildCount);
+            navigation.Approach(from, Goal(5), 0.5f);
+            navigation.Approach(from, Goal(1), 0.5f);
+            Assert.AreEqual(5L, navigation.DistanceFieldBuildCount);
+            navigation.Approach(from, Goal(2), 0.5f);
+            Assert.AreEqual(6L, navigation.DistanceFieldBuildCount);
+        }
+
+        [Test]
+        public void EnemyNavigationInvalidatesCachedUnreachableRoutesWhenGridIsCarved()
+        {
+            var grid = new AreaGrid(5, 3);
+            var start = new AreaCell(1, 1);
+            var goal = new AreaCell(3, 1);
+            grid.Carve(start);
+            grid.Carve(goal);
+            var layout = new AreaLayout(Spec(1), 1u, 1, 2f, grid, new List<AreaRoom>(), start,
+                new List<AreaCell>(), goal, goal, goal);
+            var navigation = new AreaNavigation(layout, Vector3.zero);
+            Vector3 from = layout.WorldPositionOf(start);
+            Vector3 to = layout.WorldPositionOf(goal);
+            Assert.AreEqual(Vector2.zero, navigation.Approach(from, to, 0.5f));
+            Assert.AreEqual(1L, navigation.DistanceFieldBuildCount);
+            grid.Carve(start);
+            Assert.AreEqual(Vector2.zero, navigation.Approach(from, to, 0.5f));
+            Assert.AreEqual(1L, navigation.DistanceFieldBuildCount);
+            grid.Carve(new AreaCell(2, 1));
+            Assert.AreEqual(Vector2.right, navigation.Approach(from, to, 0.5f).normalized);
+            Assert.AreEqual(2L, navigation.DistanceFieldBuildCount);
+            navigation.Approach(from, from + Vector3.right * 0.25f, 0.5f);
+            Assert.AreEqual(2L, navigation.DistanceFieldBuildCount);
+        }
+
+        [Test]
+        public void EnemyNavigationChecksBodyRadiusAndLongSteps()
+        {
+            var grid = new AreaGrid(6, 6);
+            grid.CarveRoom(new AreaRoom(1, 1, 1, 3));
+            grid.CarveRoom(new AreaRoom(3, 1, 1, 3));
+            var start = new AreaCell(1, 1);
+            var goal = new AreaCell(3, 1);
+            var layout = new AreaLayout(Spec(1), 1u, 1, 2f, grid, new List<AreaRoom>(), start,
+                new List<AreaCell>(), goal, goal, goal);
+            var origin = new Vector3(91f, 4f, 50f);
+            var navigation = new AreaNavigation(layout, origin);
+            Vector3 from = origin + layout.WorldPositionOf(start);
+            Vector3 to = origin + layout.WorldPositionOf(goal);
+            Assert.IsTrue(navigation.CanOccupy(from, 0.5f));
+            Assert.IsTrue(navigation.IsWalkable(from + Vector3.right * 0.8f));
+            Assert.IsFalse(navigation.CanOccupy(from + Vector3.right * 0.8f, 0.5f));
+            Assert.IsTrue(navigation.CanOccupy(to, 0.5f));
+            Assert.IsFalse(navigation.CanTraverse(from, to - from, 0.5f));
+            Assert.IsTrue(navigation.CanTraverse(from, Vector3.forward * 2f, 0.5f));
+            Assert.Less(Vector2.Distance(Vector2.right * 0.4f,
+                navigation.Approach(from, from + Vector3.right * 0.4f, 0.5f)), 0.0001f);
         }
 
         [Test]

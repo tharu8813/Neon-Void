@@ -118,6 +118,16 @@ namespace NeonVoid.Progression
         {
             if (playerActor != null)
                 playerActor.Died -= OnActorDied;
+            // A temporarily disabled director still owns its pending save acknowledgement.
+        }
+
+        private void OnDestroy()
+        {
+            // A service can outlive this scene/component. Do not retain the destroyed
+            // director or deliver later acknowledgements to a stale Unity object.
+            if (_commitService != null)
+                _commitService.CommitCompleted -= OnCommitCompleted;
+            _commitService = null;
         }
 
         /// <summary>
@@ -145,7 +155,7 @@ namespace NeonVoid.Progression
             // A service that arrives after the death still has to hear about it, or a death
             // that happened during loading would wait for an answer nobody is sending.
             if (Ledger.Phase == RunDeathPhase.AwaitingCommit && Ledger.HasRegisteredDeath)
-                _commitService.RequestDeathCommit(Ledger.RegisteredDeath);
+                RequestCommit(Ledger.RegisteredDeath);
         }
 
         private void OnActorDied(CombatActor actor)
@@ -199,7 +209,22 @@ namespace NeonVoid.Progression
                     "must not be mocked. The death screen will not show losses.", this);
                 return;
             }
-            _commitService.RequestDeathCommit(report);
+            try
+            {
+                _commitService.RequestDeathCommit(report);
+            }
+            catch (Exception error)
+            {
+                // The service may have written the receipt before delivery failed.
+                // Never claim success here; retry the same identity through the store.
+                // Do not undo a successful acknowledgement already delivered synchronously.
+                if (Ledger.Phase == RunDeathPhase.AwaitingCommit &&
+                    Ledger.RegisteredDeathId == report.Id)
+                    OnCommitCompleted(DeathCommitAck.Failure(report.Id,
+                        $"save service threw: {error.Message}"));
+                else
+                    Debug.LogException(error, this);
+            }
         }
 
         private void OnCommitCompleted(DeathCommitAck ack)
@@ -218,6 +243,10 @@ namespace NeonVoid.Progression
                                    "No result released; the same death may be retried.", this);
                 return;
             }
+
+            // A replayed acknowledgement for the settled death has no side effects.
+            if (verdict == DeathAckVerdict.DuplicateIgnored)
+                return;
 
             Debug.LogError($"{name}: commit answer for {ack.Id} refused ({verdict}). " +
                            "An answer about another death cannot release this one.", this);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NeonVoid.Core;
+using NeonVoid.Combat.Projectiles;
 using NeonVoid.Missions.Generation;
 using NeonVoid.Player;
 using UnityEngine;
@@ -265,7 +266,7 @@ namespace NeonVoid.Missions
             _area = builder.Build(layout, mission, player, _board.For(hardware));
 
             // The camera keeps its focus inside the area while the player is in it. Owned by the
-            // area root, so taking the area away (Destroy) also drops the entry.
+            // area root; taking the area away explicitly removes its entry before Destroy.
             if (_area.Root != null && NeonVoid.Player.CameraPlaceBounds.TryMeasure(_area.Root, out Rect areaRect))
                 NeonVoid.Player.CameraPlaceBounds.Set(_area.Root, areaRect);
 
@@ -276,6 +277,7 @@ namespace NeonVoid.Missions
                 return false;
             }
 
+            CombatEffectPool.ClearActiveForTransition(_runner);
             ResetDwells();
             Debug.Log($"Entered {hardware}: {_board.For(hardware).GateLine()} · {layout.ReceiptLine()}", this);
             AreaEntered?.Invoke(_area);
@@ -296,8 +298,17 @@ namespace NeonVoid.Missions
             _area = null;
 
             if (root != null)
+            {
+                // Destroy is deferred until the frame ends, but the runner may execute
+                // several simulation ticks before then. Retire colliders, roster entries,
+                // subscriptions and tick receivers now, before moving the player or
+                // notifying listeners that the area has left.
+                NeonVoid.Player.CameraPlaceBounds.Remove(root);
+                root.SetActive(false);
                 Destroy(root);
+            }
 
+            CombatEffectPool.ClearActiveForTransition(_runner);
             if (player != null)
                 MovePlayer(_motherboardStanding);
 
@@ -440,6 +451,8 @@ namespace NeonVoid.Missions
             _prototypeRoot.transform.SetParent(transform, worldPositionStays: false);
 
             GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var sharedFloor = Resources.Load<Material>("NV_Floor");
+            if (sharedFloor != null) floor.GetComponent<Renderer>().sharedMaterial = sharedFloor;
             floor.name = "Motherboard Floor";
             floor.transform.SetParent(_prototypeRoot.transform, worldPositionStays: false);
             floor.transform.position = transform.position + (Vector3.down * 0.25f);

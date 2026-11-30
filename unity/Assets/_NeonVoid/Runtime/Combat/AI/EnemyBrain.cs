@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace NeonVoid.Combat.AI
@@ -133,6 +134,15 @@ namespace NeonVoid.Combat.AI
             SupportIntervalTicks = 180,      // every 3 s
         };
 
+        /// <summary>Every generated area attack and every charge must respect solid cover.
+        /// Legacy standalone contact dummies keep their original pure-brain contract.</summary>
+        public EnemyBrainConfig ForScene(bool generatedArea)
+        {
+            EnemyBrainConfig effective = this;
+            effective.RequiresLineOfSight |= generatedArea || UsesCharge;
+            return effective;
+        }
+
         public void Validate()
         {
             if (AggroRadius <= 0f)
@@ -249,7 +259,9 @@ namespace NeonVoid.Combat.AI
         public static EnemyIntent Decide(
             ref EnemyBrainState state,
             in EnemyPerception perception,
-            in EnemyBrainConfig config)
+            in EnemyBrainConfig config,
+            bool attackWindup = false,
+            bool allowNewAttack = true)
         {
             if (state.AttackCooldownTicks > 0)
                 state.AttackCooldownTicks--;
@@ -264,14 +276,19 @@ namespace NeonVoid.Combat.AI
                 // mid-flight would resume along a direction the player watched it commit to
                 // seconds earlier, with no warning left to read; winding up again is both
                 // fairer and what a stun is for.
-                state.ChargePhase = EnemyChargePhase.None;
-                state.ChargePhaseTicksRemaining = 0;
+                CancelCharge(ref state, config);
 
                 return new EnemyIntent(Vector2.zero, 0f, Vector2.zero, false, state.TargetActorId);
             }
 
+            int previousTarget = state.TargetActorId;
             int targetId = ResolveTarget(state, perception, config);
             state.TargetActorId = targetId;
+
+            // Losing or changing the warned target must not freeze a half-finished charge
+            // for reuse against a different actor later.
+            if (targetId == 0 || targetId != previousTarget || perception.Rooted)
+                CancelCharge(ref state, config);
 
             if (targetId == 0 || !perception.TryGet(targetId, out PerceivedActor target))
                 return EnemyIntent.Idle;
@@ -303,9 +320,10 @@ namespace NeonVoid.Combat.AI
 
             if (config.UsesCharge)
                 return DecideCharge(ref state, config, distance, facing, move, perception.SpeedMultiplier, targetId,
-                    !blocked && !perception.Rooted);
+                    !blocked && !perception.Rooted, allowNewAttack);
 
-            bool wantsAttack = !blocked && state.AttackCooldownTicks <= 0 && distance <= config.AttackRange;
+            bool wantsAttack = allowNewAttack && !attackWindup && !blocked && state.AttackCooldownTicks <= 0 &&
+                distance <= config.AttackRange;
             if (wantsAttack)
                 state.AttackCooldownTicks = config.AttackIntervalTicks;
 
@@ -343,6 +361,18 @@ namespace NeonVoid.Combat.AI
         /// so brushing past is not thirty hits.
         /// </para>
         /// </summary>
+        private static void CancelCharge(ref EnemyBrainState state, in EnemyBrainConfig config)
+        {
+            if (state.ChargePhase == EnemyChargePhase.None) return;
+            state.ChargePhase = EnemyChargePhase.None;
+            state.ChargePhaseTicksRemaining = 0;
+            state.ChargeDirectionXZ = Vector2.zero;
+            state.ChargeHasHit = false;
+            // Interrupted attacks still have a recovery cost, rather than restarting
+            // a fresh warning immediately on the next tick.
+            state.AttackCooldownTicks = Math.Max(state.AttackCooldownTicks, config.ChargeRecoverTicks);
+        }
+
         private static EnemyIntent DecideCharge(
             ref EnemyBrainState state,
             in EnemyBrainConfig config,
@@ -351,19 +381,26 @@ namespace NeonVoid.Combat.AI
             Vector2 approachMove,
             float speedMultiplier,
             int targetId,
-            bool canCharge)
+            bool canCharge,
+            bool allowNewAttack)
         {
             // Not charging yet: hold the band until it is close enough and off cooldown. The
             // cooldown is what stops a charger charging without pause.
             if (state.ChargePhase == EnemyChargePhase.None)
             {
-                bool canBegin = canCharge && state.AttackCooldownTicks <= 0 && distance <= config.ChargeTriggerRange;
+                bool canBegin = allowNewAttack && canCharge && state.AttackCooldownTicks <= 0 && distance <= config.ChargeTriggerRange;
                 if (!canBegin)
                     return new EnemyIntent(
                         approachMove, speedMultiplier, facing, false, targetId, EnemyChargePhase.None);
 
                 state.ChargePhase = EnemyChargePhase.Telegraph;
                 state.ChargePhaseTicksRemaining = config.ChargeTelegraphTicks;
+            }
+
+            if (state.ChargePhase == EnemyChargePhase.Telegraph && !canCharge)
+            {
+                CancelCharge(ref state, config);
+                return new EnemyIntent(approachMove, speedMultiplier, facing, false, targetId);
             }
 
             // ChargePhaseTicksRemaining counts the intents this phase has left to emit,
@@ -402,7 +439,10 @@ namespace NeonVoid.Combat.AI
                 {
                     // At most one hit per charge: brushing past something must not be thirty
                     // hits, one per tick of contact.
-                    bool connects = !state.ChargeHasHit && distance <= config.AttackRange;
+                    bool inFront = distance <= 0.0001f ||
+                        Vector2.Dot(facing, state.ChargeDirectionXZ) >= 0.5f;
+                    bool connects = canCharge && inFront && !state.ChargeHasHit &&
+                        distance <= config.AttackRange;
                     if (connects)
                         state.ChargeHasHit = true;
 
@@ -485,4 +525,146 @@ namespace NeonVoid.Combat.AI
             return bestId;
         }
     }
+
+    /// <summary>
+    /// Draft steering for generated encounters. A stable spawn ordinal chooses the flank;
+    /// no global actor IDs, random draws, damage or attack timing changes. The agent must
+    /// check terrain clearance before using the suggestion.
+    /// </summary>
+    public static class EnemyTacticalSteering
+    {
+        public static Vector2 Direction(in EnemyIntent intent, in EnemyPerception perception,
+            in EnemyBrainConfig config, EnemyArchetypeId role, int spawnOrdinal)
+        {
+            if (spawnOrdinal < 0 || perception.Stunned || perception.Rooted ||
+                intent.WantsAttack || intent.ChargePhase != EnemyChargePhase.None ||
+                !intent.HasTarget || !perception.TryGet(intent.TargetActorId, out PerceivedActor target) ||
+                !target.IsAlive || !target.HasLineOfSight)
+                return intent.MoveXZ;
+
+            Vector2 offset = target.PositionXZ - perception.SelfPositionXZ;
+            float distance = offset.magnitude;
+            if (distance <= 1e-4f) return intent.MoveXZ;
+
+            Vector2 facing = offset / distance;
+            Vector2 lateral = new Vector2(-facing.y, facing.x) *
+                ((spawnOrdinal & 1) == 0 ? 1f : -1f);
+            float near = Mathf.Max(0f, config.PreferredRange - config.RangeToleranceUnits);
+            float far = config.PreferredRange + config.RangeToleranceUnits;
+
+            // Retreat directly when crowded; do not make evasive movement less effective.
+            if (distance < near) return intent.MoveXZ;
+
+            switch (role)
+            {
+                case EnemyArchetypeId.Chaser:
+                    // Fan out during the final approach, but still close distance.
+                    if (distance > far && distance <= far + 4f)
+                        return (facing + lateral * 0.65f).normalized;
+                    // While waiting in melee range, circle with a small inward correction
+                    // rather than drifting beyond the attack range.
+                    if (distance <= far)
+                        return (lateral + facing * 0.18f).normalized;
+                    break;
+                case EnemyArchetypeId.Ranged:
+                    // Strafe only inside the existing firing band, with gentle radial
+                    // correction. Outside it, the brain's approach/retreat takes priority.
+                    if (distance <= far)
+                        return (lateral + facing * Mathf.Clamp(
+                            (distance - config.PreferredRange) * 0.35f, -0.35f, 0.35f)).normalized;
+                    break;
+                case EnemyArchetypeId.Support:
+                    // Hold the rear line; shift sideways only within the safe distance band.
+                    // Existing support range and pulse timing remain authoritative.
+                    if (distance <= far)
+                        return (lateral * 0.55f + facing * Mathf.Clamp(
+                            (distance - config.PreferredRange) * 0.25f, -0.25f, 0.25f)).normalized;
+                    break;
+                // Guardians hold their ground; chargers keep their straight approach and
+                // their entire authored warning, dash and recovery unchanged.
+            }
+            return intent.MoveXZ;
+        }
+    }
+
+    /// <summary>
+    /// Per generated area, not global: limits concurrent committed ordinary attacks and
+    /// spaces their starts. FIFO among continuously eligible actors; an actor that stops
+    /// asking forfeits its position. No damage, random rolls or cooldown mutations here.
+    /// </summary>
+    public sealed class EnemyAttackPressure
+    {
+        private readonly int _capacity;
+        private readonly int _startGapTicks;
+        private readonly HashSet<int> _active = new HashSet<int>();
+        private readonly List<Request> _waiting = new List<Request>();
+        private long _nextStart;
+
+        private struct Request
+        {
+            public int Actor;
+            public long Tick;
+        }
+
+        public EnemyAttackPressure(int capacity, int startGapTicks)
+        {
+            if (capacity < 1 || startGapTicks < 0) throw new ArgumentOutOfRangeException();
+            _capacity = capacity;
+            _startGapTicks = startGapTicks;
+        }
+
+        public int ActiveCount => _active.Count;
+        public int Capacity => _capacity;
+        public int WaitingCount => _waiting.Count;
+
+        // Draft encounter pacing: 2 simultaneous attack commitments at the first two
+        // areas, 3 thereafter, with at least 0.2 seconds between starts.
+        public static EnemyAttackPressure ForArea(int purified) =>
+            new EnemyAttackPressure(purified < 2 ? 2 : 3, 12);
+
+        public bool TryBegin(int actorId, long tick)
+        {
+            if (_active.Contains(actorId)) return true;
+
+            // Keep requests from this or the preceding tick; remove actors that missed
+            // a complete turn. The agent also explicitly releases on lost eligibility.
+            for (int i = _waiting.Count - 1; i >= 0; --i)
+                if (_waiting[i].Tick < tick - 1)
+                    _waiting.RemoveAt(i);
+
+            int index = -1;
+            for (int i = 0; i < _waiting.Count; ++i)
+            {
+                if (_waiting[i].Actor != actorId) continue;
+                index = i;
+                break;
+            }
+            if (index < 0)
+            {
+                _waiting.Add(new Request { Actor = actorId, Tick = tick });
+                index = _waiting.Count - 1;
+            }
+            else
+            {
+                _waiting[index] = new Request { Actor = actorId, Tick = tick };
+            }
+
+            if (index != 0 || _active.Count >= _capacity || tick < _nextStart)
+                return false;
+
+            _waiting.RemoveAt(0);
+            _active.Add(actorId);
+            _nextStart = tick + _startGapTicks;
+            return true;
+        }
+
+        public void Release(int actorId)
+        {
+            _active.Remove(actorId);
+            for (int i = _waiting.Count - 1; i >= 0; --i)
+                if (_waiting[i].Actor == actorId)
+                    _waiting.RemoveAt(i);
+        }
+    }
+
 }

@@ -297,6 +297,40 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator EndingMissionDiscardsPendingEffectsAndIgnoresLateHits()
+        {
+            yield return ArenaWithOnlyKillStack(new Vector3(20f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            MissionFlow flow = DriveAMission();
+            Assert.IsTrue(flow.TryBeginMission(new RunIdentity(1L, 11u), 0L), flow.LastRefusal);
+            var procs = _arena.Procs;
+            var card = PluginCatalog.ArcChain();
+            Assert.Greater(card.Rule.InternalCooldownTicks, 0);
+            procs.Grant(card, out _);
+            var enemy = _arena.Enemies[0];
+            var request = new DamageRequest { Flat = 1f, Type = DamageType.True };
+            var outcome = enemy.ReceiveDamage(request, _arena.Player.Stats);
+            _arena.Player.NotifyHitLanded(enemy, request, outcome, HitOrigin.Projectile);
+            Assert.AreEqual(1, procs.PendingEffectCount);
+            _arena.Player.NotifyHitLanded(enemy, request, outcome, HitOrigin.Projectile);
+            Assert.AreEqual(1, procs.PendingEffectCount, "the first offer must reserve the cooldown");
+            long offeredAt = _arena.Runner.TickIndex;
+            int before = procs.ResolvedCountOf(card.EffectId);
+            Assert.IsTrue(flow.TryFail(), flow.LastRefusal);
+            Assert.AreEqual(0, procs.PendingEffectCount);
+            _arena.Player.NotifyHitLanded(enemy, request, outcome, HitOrigin.Projectile);
+            Assert.AreEqual(0, procs.PendingEffectCount);
+            yield return _arena.Tick(2);
+            Assert.AreEqual(before, procs.ResolvedCountOf(card.EffectId));
+            Assert.Less(_arena.Runner.TickIndex - offeredAt, card.Rule.InternalCooldownTicks,
+                "the original cooldown must not have elapsed before the second offer");
+            Assert.IsTrue(flow.TryReturnToHub(), flow.LastRefusal);
+            Assert.IsTrue(flow.TryBeginMission(new RunIdentity(2L, 12u), 100L), flow.LastRefusal);
+            _arena.Player.NotifyHitLanded(enemy, request, outcome, HitOrigin.Projectile);
+            Assert.Greater(procs.PendingEffectCount, 0, "old cooldown reservation must not block the new mission");
+        }
+
+        [UnityTest]
         public IEnumerator AMissionEndingWithNoStacksChangesNothing()
         {
             // The no-op path, because EndMission republishes the stats and a republish that

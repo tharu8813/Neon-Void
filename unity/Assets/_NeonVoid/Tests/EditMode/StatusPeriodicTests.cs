@@ -27,6 +27,59 @@ namespace NeonVoid.Tests
             return events;
         }
 
+        [Test]
+        public void MassExpiryAndCleansePreservePeriodicApplicationOrder()
+        {
+            var status = Container();
+            int interval = Definition(StatusEffectId.Regeneration).PeriodicIntervalTicks;
+            for (int i = 0; i < 1000; i++)
+            {
+                status.Apply(StatusEffectId.Regeneration, -1f, durationTicksOverride: interval);
+                status.Apply(StatusEffectId.Regeneration, i + 1f, durationTicksOverride: interval + 2);
+            }
+            var events = new List<StatusPeriodicEvent>();
+            for (int i = 1; i < interval; i++) status.Tick(events);
+            Assert.IsEmpty(events);
+            var expired = status.Tick(events);
+            Assert.AreEqual(1000, expired.Count);
+            Assert.AreEqual(1000, events.Count);
+            for (int i = 0; i < 1000; i++)
+            {
+                Assert.AreEqual(StatusEffectId.Regeneration, expired[i]);
+                Assert.AreEqual(StatusEffectId.Regeneration, events[i].Id);
+                Assert.AreEqual(i + 1f, events[i].Magnitude);
+                Assert.AreEqual(i + 1f, status.Instances[i].MagnitudePerStack);
+            }
+            Assert.AreEqual(1000, status.Remove(StatusEffectId.Regeneration));
+            Assert.IsEmpty(status.Instances);
+            Assert.AreEqual(1000, expired.Count, "later mutations must not change a returned expiry list");
+        }
+
+        [Test]
+        public void RevisionTracksChangesButNotTimerOnlyRefreshes()
+        {
+            var status = Container();
+            long before = status.Revision;
+            status.Apply(StatusEffectId.Haste, 0.2f);
+            Assert.AreNotEqual(before, status.Revision);
+            long applied = status.Revision;
+            status.Tick();
+            status.Apply(StatusEffectId.Haste, 0.2f);
+            Assert.AreEqual(applied, status.Revision);
+            status.Apply(StatusEffectId.Haste, 0.4f);
+            Assert.AreNotEqual(applied, status.Revision);
+            long refreshed = status.Revision;
+            Assert.AreEqual(1, status.Remove(StatusEffectId.Haste));
+            Assert.AreNotEqual(refreshed, status.Revision);
+            long removed = status.Revision;
+            status.Clear();
+            Assert.AreEqual(removed, status.Revision);
+            status.Apply(StatusEffectId.Haste, 0.2f, durationTicksOverride: 1);
+            long added = status.Revision;
+            status.Tick();
+            Assert.AreNotEqual(added, status.Revision);
+        }
+
         // --- the catalogue -----------------------------------------------------------------
 
         [Test]

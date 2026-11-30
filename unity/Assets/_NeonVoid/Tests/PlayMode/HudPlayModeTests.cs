@@ -49,9 +49,9 @@ namespace NeonVoid.Tests.PlayModeTests
             _arena = null;
         }
 
-        private IEnumerator ArenaWithTheHud()
+        private IEnumerator ArenaWithTheHud(params Vector3[] enemies)
         {
-            _arena = PrototypeArena.Build();
+            _arena = PrototypeArena.Build(enemies);
             yield return _arena.Tick(1);
 
             var uxml = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(UxmlPath);
@@ -80,6 +80,112 @@ namespace NeonVoid.Tests.PlayModeTests
             var found = Root.Q<T>(name);
             Assert.IsNotNull(found, $"the HUD has no {typeof(T).Name} named '{name}'");
             return found;
+        }
+
+        [UnityTest]
+        public IEnumerator RemovedDynamicControlsCannotActOnRebuiltHud()
+        {
+            yield return ArenaWithTheHud();
+            var method = typeof(HudController).GetMethod("CanUseDynamicControl",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            Assert.IsNotNull(method);
+            bool Allowed(Button button) => (bool)method.Invoke(_hud, new object[] { button });
+            _hud.OpenSkillScreen();
+            _hud.Redraw();
+            var old = Element<Button>("skillSelect0");
+            Assert.IsTrue(Allowed(old));
+            _hud.ChooseSkillSlot(1);
+            var current = Element<Button>("skillSelect0");
+            Assert.AreNotSame(old, current);
+            Assert.IsFalse(Allowed(old));
+            Assert.IsTrue(Allowed(current));
+            current.SetEnabled(false);
+            Assert.IsFalse(Allowed(current));
+            current.SetEnabled(true);
+            _hud.CloseSkillScreen();
+            Assert.IsFalse(Allowed(current));
+            _hud.OpenSkillScreen();
+            _hud.Redraw();
+            current = Element<Button>("skillSelect0");
+            Assert.IsTrue(Allowed(current));
+            var asset = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(UxmlPath);
+            Root.Clear();
+            asset.CloneTree(Root);
+            Assert.IsFalse(Allowed(current), "old tree rejected even before the next Bind");
+            _hud.Redraw();
+            current = Element<Button>("skillSelect0");
+            Assert.IsTrue(Allowed(current));
+            _hud.enabled = false;
+            Assert.IsFalse(Allowed(current));
+        }
+
+        [UnityTest]
+        public IEnumerator RecreatedHudSubtreeRebindsWithoutDuplicatingMinimapOrDrawingIntoOldTree()
+        {
+            yield return ArenaWithTheHud();
+            var oldHud = Element<VisualElement>("hud");
+            var oldHealth = Element<ProgressBar>("healthBar");
+            float original = oldHealth.value;
+            var asset = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(UxmlPath);
+            Assert.IsNotNull(asset);
+
+            Root.Clear();
+            asset.CloneTree(Root);
+            var nextHud = Element<VisualElement>("hud");
+            Assert.AreNotSame(oldHud, nextHud);
+            _arena.Player.ReceiveDamage(new DamageRequest { Flat = 10f, Type = DamageType.True },
+                CombatStats.StartingVaccine());
+            yield return _arena.Tick(2);
+            var newHealth = Element<ProgressBar>("healthBar");
+            Assert.AreNotSame(oldHealth, newHealth);
+            Assert.AreEqual(original, oldHealth.value, 0.001f);
+            Assert.Less(newHealth.value, original);
+            Assert.AreEqual(_hud.Last.HealthFraction, newHealth.value, 0.001f);
+            Assert.AreEqual(1, nextHud.Query<AreaMinimap>().ToList().Count);
+            Assert.AreEqual(0, oldHud.Query<AreaMinimap>().ToList().Count);
+
+            for (int i = 0; i < 3; i++)
+            {
+                _hud.enabled = false;
+                _hud.enabled = true;
+                yield return _arena.Tick(1);
+                Assert.AreEqual(1, nextHud.Query<AreaMinimap>().ToList().Count);
+                Assert.AreEqual(_hud.Last.HealthFraction, newHealth.value, 0.001f);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator SettingsOwnsPauseImmediatelyAndReleasesOnlyItsOwnToken()
+        {
+            yield return ArenaWithTheHud();
+            var runner = _arena.Runner;
+            var other = new object();
+            try
+            {
+                _hud.OpenSettings();
+                Assert.IsTrue(_hud.SettingsOpen);
+                Assert.IsTrue(runner.IsPaused, "opening settings must not wait for LateUpdate");
+                long before = runner.TickIndex;
+                yield return null;
+                Assert.AreEqual(before, runner.TickIndex);
+                runner.SetPaused(other, true);
+                _hud.CloseSettings();
+                Assert.IsFalse(_hud.SettingsOpen);
+                Assert.IsTrue(runner.IsPaused, "closing settings released another owner");
+                runner.SetPaused(other, false);
+                Assert.IsFalse(runner.IsPaused, "closing settings must release its token immediately");
+                _hud.OpenSettings();
+                _hud.enabled = false;
+                Assert.IsFalse(_hud.SettingsOpen);
+                Assert.IsFalse(runner.IsPaused);
+                _hud.enabled = true;
+                Assert.IsFalse(runner.IsPaused, "disabled settings unexpectedly reopened");
+            }
+            finally
+            {
+                runner.SetPaused(other, false);
+                _hud.CloseSettings();
+            }
         }
 
         [UnityTest]
@@ -169,6 +275,55 @@ namespace NeonVoid.Tests.PlayModeTests
                 StringAssert.DoesNotContain("x2", number.text);
             }
             finally { PresentationOptions.Apply(new GraphicsOptions()); }
+            _hud.enabled = false;
+            Assert.AreEqual(0, layer.childCount);
+        }
+
+        [UnityTest]
+        public IEnumerator OverheadPlatesReuseStatusSlotsAndRetireActorsUnderModal()
+        {
+            yield return ArenaWithTheHud(new Vector3(2f, 1f, 2f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            var host = _arena.Track(new GameObject("Vitals test camera"));
+            host.tag = "MainCamera";
+            var camera = host.AddComponent<Camera>();
+            camera.transform.position = new Vector3(0f, 12f, -5f);
+            camera.transform.LookAt(_arena.Player.transform.position);
+            camera.orthographic = true;
+            camera.orthographicSize = 8f;
+            yield return _arena.Tick(2);
+            var layer = Element<VisualElement>("actorVitalsLayer");
+            var plate = layer.Q<VisualElement>(className: "actor-vitals--player");
+            Assert.IsNotNull(plate);
+            Assert.AreEqual(2, layer.childCount);
+            var chips = plate.Q<VisualElement>(className: "actor-vitals__chips");
+            Assert.AreEqual(5, chips.childCount, "four fixed status slots and one overflow");
+            var first = (Label)chips[0];
+            _arena.Player.ApplyStatus(StatusEffectId.Empower, 0.1f, durationTicksOverride: 600);
+            Assert.IsTrue(_arena.Player.Status.Has(StatusEffectId.Empower));
+            yield return _arena.Tick(2);
+            Assert.AreSame(first, chips[0]);
+            Assert.AreEqual(DisplayStyle.Flex, first.style.display.value);
+            _arena.Player.Status.Remove(StatusEffectId.Empower);
+            _arena.Player.ApplyStatus(StatusEffectId.Regeneration, 1f, durationTicksOverride: 600);
+            Assert.IsTrue(_arena.Player.Status.Has(StatusEffectId.Regeneration));
+            yield return _arena.Tick(2);
+            Assert.AreSame(first, chips[0]);
+            Assert.AreEqual(DisplayStyle.Flex, first.style.display.value);
+            Assert.AreEqual(5, chips.childCount);
+
+            _hud.OpenSettings();
+            yield return null;
+            _arena.Enemies[0].gameObject.SetActive(false);
+            yield return null;
+            yield return null;
+            Assert.AreEqual(DisplayStyle.None, layer.style.display.value);
+            Assert.AreEqual(1, layer.childCount, "a retired actor must not survive in a covered overlay");
+            _hud.CloseSettings();
+            yield return null;
+            yield return null;
+            Assert.AreSame(plate, layer.Q<VisualElement>(className: "actor-vitals--player"));
             _hud.enabled = false;
             Assert.AreEqual(0, layer.childCount);
         }

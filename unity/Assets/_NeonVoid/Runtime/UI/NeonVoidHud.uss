@@ -954,6 +954,19 @@
     border-bottom-color: rgba(120, 230, 255, 0.45);
 }
 
+.supply-skill-panel {
+    align-items: center;
+    margin-top: 6px;
+}
+.supply-choices {
+    flex-direction: row;
+    margin-top: 6px;
+}
+.supply-choices Button {
+    margin-left: 4px;
+    margin-right: 4px;
+}
+
 .prompt__subject {
     font-size: 18px;
     color: rgb(235, 245, 255);
@@ -1587,7 +1600,7 @@
     position: absolute;
     top: 22px;
     right: 22px;
-    width: 230px;
+    width: 260px;
     padding: 8px 9px 6px;
     background-color: rgba(7, 18, 32, 0.93);
     border-width: 1px;
@@ -1595,11 +1608,12 @@
     border-color: rgb(44, 103, 126);
 }
 .area-minimap__heading { color: rgb(142, 228, 242); -unity-font-style: bold; font-size: 13px; }
-.area-minimap__map { height: 165px; margin-top: 4px; background-color: rgb(9, 18, 30); }
+.area-minimap__map { height: 195px; margin-top: 4px; background-color: rgb(9, 18, 30); overflow: hidden; }
+.area-minimap__progress { color: rgb(184, 204, 220); font-size: 11px; white-space: normal; margin-top: 3px; }
 .area-minimap__legend { color: rgb(184, 204, 220); font-size: 11px; -unity-text-align: middle-center; }
 .area-minimap__marker {
     position: absolute;
-    width: 18px;
+    width: 38px;
     height: 16px;
     margin: 0;
     padding: 0;
@@ -1609,6 +1623,21 @@
     color: rgb(201, 227, 242);
 }
 .area-minimap__marker--special { color: rgb(255, 209, 110); }
+.area-minimap__marker--clear { color: rgb(124, 232, 167); }
+.area-minimap__marker--current { -unity-font-style: bold; }
+.area-minimap__destination {
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    padding: 0;
+    -unity-text-align: middle-center;
+    -unity-font-style: bold;
+    font-size: 11px;
+    color: rgb(7, 18, 32);
+    background-color: rgb(132, 235, 225);
+    border-radius: 3px;
+}
 .area-minimap__player {
     position: absolute;
     width: 8px;
@@ -1628,7 +1657,17 @@
     overflow: hidden;
 }
 .actor-vitals--player .actor-vitals__track { width: 66px; height: 6px; }
-.actor-vitals__fill { flex-grow: 1; }
+.actor-vitals__fill { flex-grow: 0; flex-shrink: 0; height: 100%; }
+.actor-vitals__shield { background-color: rgb(91, 222, 244); }
+.actor-vitals__amount {
+    color: rgb(224, 242, 250);
+    font-size: 10px;
+    margin: 0;
+    padding: 0;
+    -unity-text-outline-width: 1px;
+    -unity-text-outline-color: rgb(12, 18, 28);
+}
+.actor-vitals--warning .actor-vitals__track { border-color: rgb(255, 190, 91); }
 .actor-vitals__hp { background-color: rgb(244, 97, 125); }
 .actor-vitals__hp--player { background-color: rgb(76, 231, 173); }
 .actor-vitals__mp { background-color: rgb(90, 185, 255); }
@@ -1642,6 +1681,10 @@
     border-radius: 2px;
 }
 .actor-vitals__chip--negative { background-color: rgb(66, 26, 50); color: rgb(255, 181, 194); }
+.actor-vitals__chip--control { border-left-width: 2px; border-left-color: rgb(245, 113, 167); -unity-font-style: bold; }
+.accessibility-large-text .actor-vitals__chip { font-size: 12px; }
+.accessibility-large-text .actor-vitals__amount { font-size: 12px; }
+.accessibility-high-contrast .actor-vitals__track { border-color: rgb(230, 239, 250); }
 
 .terminal-shell {
     width: 860px;
@@ -1722,3 +1765,31 @@
 .terminal-feedback { color: rgb(135, 237, 196); white-space: normal; font-size: 13px; margin-top: 5px; }
 .terminal-search { min-width: 180px; margin-left: 4px; }
 .terminal-search .unity-base-field__label { min-width: 42px; color: rgb(198, 219, 235); }
+
+/* G5 skill terminal: keep the commit action outside the scrolling detail. */
+.skill-toolbar { justify-content: flex-start; }
+.skill-filter { min-width: 120px; margin-left: 8px; margin-right: 8px; }
+.skill-filter .unity-base-field__label { min-width: 34px; color: rgb(198, 219, 235); }
+.skill-browser-item { min-height: 46px; white-space: normal; margin-bottom: 3px; }
+.skill-preview-heading { flex-shrink: 1; min-width: 0; }
+.skill-preview-caption { color: rgb(144, 199, 216); font-size: 11px; margin-bottom: 8px; white-space: normal; }
+.skill-confirm-row { flex-direction: row; align-items: center; flex-shrink: 0; padding: 8px; margin-top: 7px; background-color: rgb(18, 30, 48); }
+.skill-change { flex-grow: 1; flex-shrink: 1; white-space: normal; font-size: 13px; color: rgb(205, 233, 245); }
+.skill-confirm-button { min-width: 140px; min-height: 34px; flex-shrink: 0; margin-left: 8px; }
+.skill-confirm-button:disabled { opacity: 0.45; }
+
+/* G5 owned plugin browser */
+.database-browser { width: 40%; min-width: 145px; min-height: 0; margin-right: 10px; flex-shrink: 0; }
+.database-picker { min-height: 44px; margin-bottom: 3px; border-left-width: 3px; white-space: normal; }
+.database-picker--rare { border-left-color: rgb(126, 179, 255); }
+.database-picker--legendary { border-left-color: rgb(247, 195, 96); }
+.database-pages { flex-direction: row; align-items: center; justify-content: space-between; flex-shrink: 0; margin-top: 4px; }
+.database-pages Label { color: rgb(209, 226, 240); font-size: 12px; }
+#databaseMove { align-self: flex-end; margin-top: 8px; }
+.database-card .terminal-preview .database-destination { font-size: 12px; margin-bottom: 5px; }
+
+/* G5 growth planning */
+.growth-budget { height: 22px; flex-shrink: 0; margin-top: 5px; }
+.growth-budget .unity-progress-bar__progress { background-color: rgb(63, 173, 133); }
+#growthSummary { flex-grow: 1; flex-shrink: 1; white-space: normal; }
+#growthResetCancel { flex-shrink: 0; }

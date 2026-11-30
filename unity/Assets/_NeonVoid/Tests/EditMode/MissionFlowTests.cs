@@ -90,6 +90,43 @@ namespace NeonVoid.Tests
 
         // --- the loop ----------------------------------------------------------------------
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FailedNotificationDoesNotSkipLaterObserversOrRepeatACommit(bool extract)
+        {
+            var errors = new List<System.Exception>();
+            _flow = new MissionFlow(_run, _gate, errors.Add);
+            int purificationObservers = 0, terminalObservers = 0;
+            _flow.AreaPurified += _ => throw new System.InvalidOperationException("purification observer");
+            _flow.AreaPurified += hardware =>
+            {
+                Assert.AreEqual(HardwareId.Cpu, hardware);
+                Assert.AreEqual(AreaProgressPhase.Purified, _flow.AreaPhase);
+                purificationObservers++;
+            };
+            _flow.MissionEnded += () => throw new System.InvalidOperationException("terminal observer");
+            _flow.MissionEnded += () =>
+            {
+                Assert.AreEqual(extract ? MissionFlowPhase.Extracted : MissionFlowPhase.Failed, _flow.Phase);
+                Assert.IsFalse(_run.IsRunning);
+                terminalObservers++;
+            };
+            Assert.IsTrue(Begin());
+            ClearArea(HardwareId.Cpu);
+            Assert.AreEqual(1, purificationObservers);
+            Assert.IsFalse(_flow.TryPurify());
+            Assert.AreEqual(1, _gate.PurifiedKeys.Count);
+            Assert.IsTrue(extract ? _flow.TryExtract(NoLearns) : _flow.TryFail());
+            Assert.AreEqual(1, terminalObservers);
+            Assert.IsFalse(_flow.TryExtract(NoLearns));
+            Assert.IsFalse(_flow.TryFail());
+            Assert.AreEqual(extract ? 1 : 0, _gate.ExtractionsAsked);
+            Assert.AreEqual(2, errors.Count);
+            Assert.AreEqual("purification observer", errors[0].Message);
+            Assert.AreEqual("terminal observer", errors[1].Message);
+            Assert.IsTrue(_flow.TryReturnToHub());
+        }
+
         [Test]
         public void AFreshFlowIsInTheHubWithNoMission()
         {
@@ -210,6 +247,83 @@ namespace NeonVoid.Tests
             Assert.AreEqual(Objectives, _flow.ObjectivesCompletedInArea);
             Assert.IsTrue(_flow.TryDefeatBoss(), _flow.LastRefusal);
             Assert.AreEqual(AreaProgressPhase.Purification, _flow.AreaPhase);
+        }
+
+        private void UseFrequentLevelUps()
+        {
+            _run = new MissionRunState(new LevelCurve(1L, 0L));
+            _flow = new MissionFlow(_run, _gate);
+            Assert.IsTrue(Begin());
+            Assert.IsTrue(_flow.TryEnterArea(HardwareId.Cpu, 1));
+        }
+
+        [Test]
+        public void FinalObjectivePublishesBossPhaseBeforeLevelUpAndRejectsReentry()
+        {
+            UseFrequentLevelUps();
+            int notifications = 0;
+            _run.MissionLevelAdvanced += (previous, reached) =>
+            {
+                notifications++;
+                Assert.AreEqual(AreaProgressPhase.Boss, _flow.AreaPhase);
+                Assert.AreEqual(1, _flow.ObjectivesCompletedInArea);
+                if (notifications == 1)
+                    Assert.IsFalse(_flow.TryCompleteObjective(), "a level-up repeated the objective");
+            };
+            Assert.IsTrue(_flow.TryCompleteObjective());
+            Assert.AreEqual(1, notifications);
+            Assert.AreEqual(1, _flow.ObjectivesCompletedInMission);
+            Assert.AreEqual(MissionXpBudget.XpForObjective(0), _run.MissionXp);
+        }
+
+        [Test]
+        public void BossPublishesPurificationPhaseBeforeLevelUpAndRejectsReentry()
+        {
+            UseFrequentLevelUps();
+            Assert.IsTrue(_flow.TryCompleteObjective());
+            long before = _run.MissionXp;
+            int notifications = 0;
+            _run.MissionLevelAdvanced += (previous, reached) =>
+            {
+                notifications++;
+                Assert.AreEqual(AreaProgressPhase.Purification, _flow.AreaPhase);
+                if (notifications == 1)
+                    Assert.IsFalse(_flow.TryDefeatBoss(), "a level-up repeated the boss reward");
+            };
+            Assert.IsTrue(_flow.TryDefeatBoss());
+            Assert.AreEqual(1, notifications);
+            Assert.AreEqual(before + MissionXpBudget.XpForBoss(0), _run.MissionXp);
+        }
+
+        [Test]
+        public void BossLevelUpListenerCannotLeaveFailedMissionWithPurificationPhase()
+        {
+            UseFrequentLevelUps();
+            Assert.IsTrue(_flow.TryCompleteObjective());
+            _run.MissionLevelAdvanced += (previous, reached) => Assert.IsTrue(_flow.TryFail());
+            Assert.IsTrue(_flow.TryDefeatBoss());
+            Assert.AreEqual(MissionFlowPhase.Failed, _flow.Phase);
+            Assert.AreEqual(AreaProgressPhase.None, _flow.AreaPhase);
+            Assert.AreEqual(MissionPhase.Failed, _run.Phase);
+            Assert.IsFalse(_flow.CanExtract);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void KillCountsAreVisibleWhenLevelUpIsPublished(bool elite)
+        {
+            UseFrequentLevelUps();
+            int notifications = 0;
+            _run.MissionLevelAdvanced += (previous, reached) =>
+            {
+                notifications++;
+                Assert.AreEqual(elite ? 1 : 0, _flow.ElitesKilledInMission);
+                Assert.AreEqual(elite ? 0 : 1, _flow.EnemiesKilledInMission);
+            };
+            Assert.IsTrue(_flow.NotifyEnemyKilled(elite));
+            Assert.AreEqual(1, notifications);
+            Assert.AreEqual(elite ? MissionXpBudget.XpForEliteKill(0) :
+                MissionXpBudget.XpForNormalKill(0), _run.MissionXp);
         }
 
         [Test]
@@ -385,6 +499,23 @@ namespace NeonVoid.Tests
                 MissionXpBudget.XpForNormalKill(0) + MissionXpBudget.XpForEliteKill(0), _run.MissionXp);
             Assert.AreEqual(1, _flow.ElitesKilledInMission);
             Assert.Greater(MissionXpBudget.XpForEliteKill(0), MissionXpBudget.XpForNormalKill(0));
+        }
+
+        [Test]
+        public void SurvivorsAfterPurificationKeepTheirOriginalAreaRewardEvenInTheLastArea()
+        {
+            Begin();
+            for (int i = 0; i < HardwareIds.All.Length; i++)
+            {
+                ClearArea(HardwareIds.All[i]);
+                long before = _run.MissionXp;
+                Assert.IsTrue(_flow.NotifyEnemyKilled(elite: false), _flow.LastRefusal);
+                Assert.IsTrue(_flow.NotifyEnemyKilled(elite: true), _flow.LastRefusal);
+                Assert.AreEqual(MissionXpBudget.XpForNormalKill(i) + MissionXpBudget.XpForEliteKill(i),
+                    _run.MissionXp - before);
+                if (i + 1 < HardwareIds.All.Length)
+                    Assert.IsTrue(_flow.TryReturnToMotherboard(), _flow.LastRefusal);
+            }
         }
 
         [Test]

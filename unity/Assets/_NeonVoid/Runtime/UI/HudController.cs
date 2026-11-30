@@ -94,11 +94,34 @@ namespace NeonVoid.UI
         private readonly ActorVitalsOverlay _actorVitals = new ActorVitalsOverlay();
         private AreaMinimap _areaMap;
         private bool _growthOpen;
+        private int _growthBatch = 1, _growthCategory;
+        private bool _growthResetPending;
+        private DropdownField _growthQuantity, _growthFilter;
+        private Button _growthResetCancel;
+        private Label _growthSummary;
+        private ProgressBar _growthBudget;
         private string _previewSkillKey;
+        private TextField _skillSearch;
+        private DropdownField _skillFilter;
+        private Label _skillCount, _skillChange;
+        private Button _skillEquipSelected;
+        private string _skillQuery = string.Empty;
+        private int _skillCategory;
+        private string _skillActionKey;
         private VisualElement _skillPreview, _databaseFilters;
         private TextField _databaseSearch;
         private string _databaseQuery = string.Empty;
         private string _databaseMoveNotice = string.Empty;
+        private DropdownField _databaseRarity, _databaseSort;
+        private VisualElement _databaseDetail;
+        private Label _databaseResults, _databasePageLabel;
+        private Button _databasePrev, _databaseNext, _databaseMove;
+        private string _databaseSelectedId;
+        private PluginDatabaseRow? _databaseSelected;
+        private int _databaseGrade, _databaseOrder, _databasePage;
+        private const int DatabasePageSize = 30;
+        private bool CanEditDatabase => database != null && _databaseOpen &&
+            (hub == null || (InHub && hub.IsInReach(HubTerminalKind.Database)));
         private VisualElement _actorVitalsLayer;
 
         private Button _deathContinue, _deathRetry, _deathTitleButton;
@@ -149,6 +172,7 @@ namespace NeonVoid.UI
         private Button _extractConfirm;
         private Button _extractCancel;
         private string _extractSignature = string.Empty;
+        private HardwareAreaRuntime _drawnExtractArea;
 
         /// <summary>
         /// Set when the player answers 계속 탐색, cleared when they step off the pad. Without it
@@ -210,6 +234,12 @@ namespace NeonVoid.UI
         private Label _promptSubject;
         private Label _promptDetail;
         private ProgressBar _promptBar;
+        private VisualElement _supplyChoices;
+        private Button _supplyHeal, _supplyReroll;
+        private VisualElement _supplySkillPanel;
+        private Label _supplySkillName;
+        private readonly Button[] _supplySkillSlots = new Button[Core.DesignConstants.ActiveSkillSlots];
+        private string _shownSupplySkill;
         private VisualElement _onboardingPanel;
         private Label _onboardingTitle, _onboardingDetail, _sessionControls;
         private KeyBindingTable _sessionControlTable;
@@ -226,7 +256,9 @@ namespace NeonVoid.UI
         private VisualElement _extractionGauge;
         private ProgressBar _extractionBar;
 
-        private bool _bound;
+        private VisualElement _boundHud;
+        private VisualElement _invalidHud;
+        private readonly List<System.Action> _unbindControls = new List<System.Action>();
         private bool _hasDrawnSnapshot;
         private HudSnapshot _drawnSnapshot;
         private readonly List<HudBoardRow> _drawnBoard = new List<HudBoardRow>();
@@ -285,6 +317,12 @@ namespace NeonVoid.UI
 
         /// <summary>Whether the 설정 screen is up. docs/05 section 2's 설정/오류 복구.</summary>
         public bool SettingsOpen { get; private set; }
+        private int _settingsClosedFrame = -1;
+
+        // Read the ledger, not the last drawn snapshot: panel binding can fail
+        // or lag behind a synchronous death/save/revive within a tick.
+        private bool DeathOwnsInput => deaths != null && deaths.Ledger.HasRegisteredDeath &&
+            !deaths.ResultDismissed;
 
         /// <summary>What the 설정 screen is waiting for, and what it last said.</summary>
         public KeyCapture Capture { get; private set; } = KeyCapture.Idle;
@@ -386,17 +424,23 @@ namespace NeonVoid.UI
             }
 
             _runner.Register(this);
+            _runner.SetPaused(this, SettingsOpen);
+            SuspendCombatInput(false);
         }
 
         private void OnDisable()
         {
             SessionMenuOpen = false;
+            SettingsOpen = false;
+            Capture = KeyCapture.Idle;
             if (_router != null) _router.CombatInputSuspended = false;
             // A disabled HUD must not leave the world frozen behind it.
             if (_runner != null) _runner.SetPaused(this, false);
             _graphics.Close();
             _damageOverlay.Disable();
             _actorVitals.Clear();
+            _areaMap?.Render(null, null, true);
+            UnbindHud();
             if (hub != null)
             {
                 hub.SkillTerminalUsed -= OpenSkillScreen;
@@ -421,12 +465,21 @@ namespace NeonVoid.UI
             }
 
 
+            // Keyboard fallback for the result screen, even when the mouse cannot
+            // reach the button. Never dismiss an uncommitted or final death.
+            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            if (!SettingsOpen && _settingsClosedFrame != Time.frameCount &&
+                Death.Phase == DeathScreenPhase.Settled && keyboard != null &&
+                (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame))
+                ContinueAfterDeath();
+
+            SuspendCombatInput(false);
             _graphics.Tick();
             var root = _document != null ? _document.rootVisualElement : null;
             ApplyAccessibility(root);
-            _damageOverlay.Render(root);
             bool covered = SessionMenuOpen || SettingsOpen || SkillScreenOpen || DatabaseOpen ||
                 RewardOpen || ExtractOpen || Death.Shown || Growth.Shown;
+            _damageOverlay.Render(root, covered);
             _actorVitals.Render(_actorVitalsLayer, player, covered);
             _areaMap?.Render(motherboard?.CurrentArea, player != null ? player.transform : null, covered);
         }
@@ -445,13 +498,15 @@ namespace NeonVoid.UI
         /// <summary>Gathers the world into a snapshot and writes it to the panel.</summary>
         public void Redraw()
         {
+            // Modal ownership is independent of successful visual binding.
+            SuspendCombatInput(false);
             if (!Bind())
                 return;
 
             HudSnapshot snapshot = Gather();
             Last = snapshot;
             Draw(snapshot);
-            _combatDetails.Draw(_document.rootVisualElement, player, caster,
+            _combatDetails.Draw(_boundHud, player, caster,
                 CurrentArea()?.Flow?.Run ?? _mission?.State, KeyFor("Dash", "Space"));
 
             SaveNotice = GatherSaveNotice();
@@ -473,7 +528,8 @@ namespace NeonVoid.UI
             DrawSkillScreen();
 
             HudPrompt prompt = GatherPrompt();
-            if (SkillScreenOpen || DatabaseOpen || Growth.Shown || Death.Shown)
+            if (SessionMenuOpen || SettingsOpen || SkillScreenOpen || DatabaseOpen ||
+                Growth.Shown || Death.Shown || RewardOpen || ExtractOpen)
                 prompt = HudPrompt.None;
             Prompt = prompt;
             DrawPrompt(prompt);
@@ -482,6 +538,9 @@ namespace NeonVoid.UI
             DrawBoard();
             DrawSessionMenu();
             DrawOnboarding();
+            // Dwell/reward state may change during this tick. Resolve the final modal
+            // ownership after all panels have updated, before the next player tick.
+            SuspendCombatInput(false);
         }
 
         /// <summary>
@@ -675,6 +734,9 @@ namespace NeonVoid.UI
             if (pad != null && pad.IsOccupied)
                 return HudPrompt.Holding("철수 패드", "유지하여 철수", pad.Progress);
 
+            if (standing.SupplyChoiceAvailable)
+                return new HudPrompt(standing.SupplyEventName, "보급 보상 하나 선택 · 선택 후 소모", true);
+
             DwellGate console = standing.PurificationDwell;
             if (console != null && console.IsOccupied)
                 return HudPrompt.Holding("정화 콘솔", "유지하여 정화", console.Progress);
@@ -738,6 +800,26 @@ namespace NeonVoid.UI
         private void DrawPrompt(in HudPrompt prompt)
         {
             Show(_promptPanel, prompt.HasSubject);
+            HardwareAreaRuntime standing = CurrentArea();
+            bool choices = prompt.HasSubject && standing != null && standing.SupplyChoiceAvailable &&
+                !SessionMenuOpen && !SettingsOpen && !SkillScreenOpen && !DatabaseOpen &&
+                !Growth.Shown && !Death.Shown && !RewardOpen && !ExtractOpen;
+            Show(_supplyChoices, choices);
+            var fieldOffer = choices ? standing.SupplySkillOffer : null;
+            _shownSupplySkill = fieldOffer != null ? fieldOffer.DocumentKey : null;
+            Show(_supplySkillPanel, fieldOffer != null);
+            if (fieldOffer != null)
+            {
+                SetText(_supplySkillName, $"임시 스킬 획득: {fieldOffer.DisplayName} · 교체할 슬롯 선택");
+                for (int i = 0; i < _supplySkillSlots.Length; i++)
+                    if (_supplySkillSlots[i] != null)
+                        _supplySkillSlots[i].text = $"[{SkillKey(i)}] {caster?.SlotAsset(i)?.DisplayName ?? "빈 슬롯"} 교체";
+            }
+            if (choices)
+            {
+                _supplyHeal?.SetEnabled(standing.CanClaimSupplyHeal);
+                _supplyReroll?.SetEnabled(standing.CanClaimSupplyReroll);
+            }
             if (!prompt.HasSubject)
                 return;
 
@@ -748,6 +830,26 @@ namespace NeonVoid.UI
             Show(_promptBar, prompt.IsDwell);
             if (prompt.IsDwell)
                 SetBar(_promptBar,prompt.Progress);
+        }
+
+        private void ClaimSupply(bool reroll)
+        {
+            if (SessionMenuOpen || SettingsOpen || SkillScreenOpen || DatabaseOpen ||
+                Growth.Shown || Death.Shown || RewardOpen || ExtractOpen) return;
+            var standing = CurrentArea();
+            if (standing == null || !standing.SupplyChoiceAvailable) return;
+            if (reroll) standing.TryClaimSupplyReroll();
+            else standing.TryClaimSupplyHeal();
+            Redraw();
+        }
+
+        private void ClaimSupplySkill(int slot)
+        {
+            if (SessionMenuOpen || SettingsOpen || SkillScreenOpen || DatabaseOpen ||
+                Growth.Shown || Death.Shown || RewardOpen || ExtractOpen ||
+                string.IsNullOrEmpty(_shownSupplySkill)) return;
+            CurrentArea()?.TryClaimSupplySkill(slot, _shownSupplySkill);
+            Redraw();
         }
 
         private HardwareAreaRuntime CurrentArea()
@@ -860,8 +962,10 @@ namespace NeonVoid.UI
 
         public void OpenSettings()
         {
+            if (SettingsOpen) return;
             Sound(AudioCue.UiClick);
             SettingsOpen = true;
+            if (isActiveAndEnabled && _runner != null) _runner.SetPaused(this, true);
             _graphicsTab = false;
             Capture = KeyCapture.Idle;
             _settingsSignature = string.Empty;
@@ -870,6 +974,7 @@ namespace NeonVoid.UI
 
         public void CloseSettings()
         {
+            if (!SettingsOpen) return;
             _graphics.Close();
             // Written here rather than on every slider step: one drag is a hundred steps, and
             // a hundred file transactions for one decision.
@@ -878,6 +983,9 @@ namespace NeonVoid.UI
 
             Sound(AudioCue.UiClick);
             SettingsOpen = false;
+            _settingsRows?.Clear();
+            _settingsClosedFrame = Time.frameCount;
+            if (_runner != null) _runner.SetPaused(this, false);
             Capture = KeyCapture.Idle;
             _settingsSignature = string.Empty;
             SuspendCombatInput(false);
@@ -1106,11 +1214,14 @@ namespace NeonVoid.UI
         private void SuspendCombatInput(bool suspended)
         {
             if (_router == null)
+                _router = player != null ? player.GetComponent<PlayerInputRouter>() : null;
+            if (_router == null)
                 _router = FindFirstObjectByType<PlayerInputRouter>();
 
             if (_router != null)
                 _router.CombatInputSuspended = suspended || SessionMenuOpen || SettingsOpen ||
-                    SkillScreenOpen || DatabaseOpen || _growthOpen || Death.Shown;
+                    SkillScreenOpen || DatabaseOpen || _growthOpen || DeathOwnsInput ||
+                    RewardOpen || ExtractOpen;
         }
 
         /// <summary>Whether the 스킬 장착 화면 is up. [확정] D-009: 허브 터미널에서만.</summary>
@@ -1141,6 +1252,10 @@ namespace NeonVoid.UI
             SkillScreenOpen = true;
             _chosenSlot = 0;
             _previewSkillKey = null;
+            _skillQuery = string.Empty;
+            _skillCategory = 0;
+            _skillSearch?.SetValueWithoutNotify(string.Empty);
+            _skillFilter?.SetValueWithoutNotify("전체");
             if (_skillPool != null) _skillPool.scrollOffset = Vector2.zero;
             _skillSignature = string.Empty;
             Show(_skillMessage, false);
@@ -1151,6 +1266,8 @@ namespace NeonVoid.UI
         {
             Sound(AudioCue.UiClick);
             SkillScreenOpen = false;
+            _skillSlotRow?.Clear();
+            _skillPool?.Clear();
             _skillSignature = string.Empty;
             SuspendCombatInput(false);
         }
@@ -1163,20 +1280,25 @@ namespace NeonVoid.UI
 
             Sound(AudioCue.UiClick);
             _chosenSlot = slot;
+            _previewSkillKey = null;
             _skillSignature = string.Empty;
+            Show(_skillMessage, false);
+            DrawSkillScreen();
         }
 
         /// <summary>
         /// Puts a skill in the chosen slot. [확정] D-009: 허브 터미널에서만, and the rule for
         /// what happens when it is already in another slot is <see cref="SkillSlots"/>'s.
         /// </summary>
+        private bool CanEditSkills => caster != null && skillLibrary != null &&
+            (hub == null || (SkillScreenOpen &&
+                (hub.Flow == null || hub.Flow.Phase == MissionFlowPhase.Hub) &&
+                hub.IsInReach(HubTerminalKind.Skills)));
+
         public SkillEquipResult EquipSkill(string documentKey)
         {
             string[] before = EquippedSkillKeys();
-            if (caster == null || skillLibrary == null ||
-                (hub != null && (!SkillScreenOpen ||
-                    (hub.Flow != null && hub.Flow.Phase != MissionFlowPhase.Hub) ||
-                    !hub.IsInReach(HubTerminalKind.Skills))) ||
+            if (!CanEditSkills ||
                 (!string.IsNullOrEmpty(documentKey) && skillLibrary.Find(documentKey) == null))
             {
                 Sound(AudioCue.UiRefuse);
@@ -1217,7 +1339,7 @@ namespace NeonVoid.UI
 
             string[] equipped = EquippedSkillKeys();
             CombatStats stats = player != null ? player.Stats : CombatStats.StartingVaccine();
-            string signature = $"{_chosenSlot}|{_previewSkillKey}|{string.Join(",", equipped)}|{stats.AttackDamage:R}|{stats.AbilityPower:R}|{stats.SkillHaste:R}|{SkillKey(0)}|{SkillKey(1)}|{SkillKey(2)}";
+            string signature = $"{_chosenSlot}|{_previewSkillKey}|{_skillQuery}|{_skillCategory}|{CanEditSkills}|{string.Join(",", equipped)}|{stats.AttackDamage:R}|{stats.AbilityPower:R}|{stats.SkillHaste:R}|{SkillKey(0)}|{SkillKey(1)}|{SkillKey(2)}";
             if (signature == _skillSignature)
                 return;
 
@@ -1225,7 +1347,8 @@ namespace NeonVoid.UI
 
             SetText(
                 _skillSubtitle,
-                $"[{SkillKey(_chosenSlot)}] 슬롯에 넣을 스킬을 선택하세요.");
+                CanEditSkills ? $"[{SkillKey(_chosenSlot)}] 슬롯 · 스킬을 선택한 뒤 장착하세요." :
+                    "읽기 전용 · 허브 스킬 터미널 범위에서 장착할 수 있습니다.");
 
             RebuildSkillSlots(equipped);
             RebuildSkillPool(equipped, stats);
@@ -1252,18 +1375,22 @@ namespace NeonVoid.UI
                 var panel = new VisualElement();
                 panel.AddToClassList("skill-slot");
                 Toggle(panel, SkillSlotChosen, i == _chosenSlot);
-                var select = new Button(() => ChooseSkillSlot(slot))
+                var select = new Button()
                 {
                     text = $"[{SkillKey(i)}] " + (i == _chosenSlot ? "선택 중" : "선택"),
                     name = $"skillSelect{i}",
                 };
+                BindDynamicClick(select, () => CanUseGameplayModal && SkillScreenOpen, () => ChooseSkillSlot(slot));
                 select.AddToClassList("skill-slot__select");
                 panel.Add(select);
                 panel.Add(Line("skill-slot__name", asset != null ? asset.DisplayName : "비어 있음"));
+                panel.Add(Line("skill-row__detail", asset != null ? SkillPresentation.RoleName(asset.Shape.Kind) : "미장착"));
                 if (asset != null && i == _chosenSlot)
                 {
-                    var clear = new Button(() => EquipSkill(SkillSlots.Empty)) { text = "장착 해제" };
+                    var clear = new Button() { text = "장착 해제" };
+                    BindDynamicClick(clear, () => CanUseGameplayModal && SkillScreenOpen && _chosenSlot == slot, () => EquipSkill(SkillSlots.Empty));
                     clear.AddToClassList("skill-slot__clear");
+                    clear.SetEnabled(CanEditSkills);
                     panel.Add(clear);
                 }
 
@@ -1273,36 +1400,49 @@ namespace NeonVoid.UI
 
         private void RebuildSkillPool(string[] equipped, CombatStats stats)
         {
-            if (_skillPool == null || _skillPreview == null || skillLibrary == null)
-                return;
-
+            if (_skillPool == null || _skillPreview == null) return;
             Vector2 scroll = _skillPool.scrollOffset;
             _skillPool.Clear();
-            SkillAsset selected = skillLibrary.Find(_previewSkillKey) ?? skillLibrary.Find(equipped[_chosenSlot]);
-            foreach (SkillAsset asset in skillLibrary.All)
+            _skillPreview.Clear();
+            _skillActionKey = null;
+            _skillEquipSelected?.SetEnabled(false);
+            SetText(_skillChange, "장착할 스킬을 선택하세요.");
+            var visible = new List<SkillAsset>();
+            if (skillLibrary != null)
+                foreach (SkillAsset asset in skillLibrary.All)
+                    if (SkillPresentation.Matches(asset, _skillQuery, _skillCategory))
+                        visible.Add(asset);
+
+            SetText(_skillCount, $"스킬 {visible.Count} / {skillLibrary?.All.Count ?? 0}");
+            SkillAsset selected = visible.Find(a => a.DocumentKey == _previewSkillKey) ??
+                visible.Find(a => a.DocumentKey == equipped[_chosenSlot]);
+            if (selected == null && visible.Count > 0) selected = visible[0];
+
+            foreach (SkillAsset asset in visible)
             {
-                if (asset == null) continue;
-                selected ??= asset;
                 int inSlot = SkillSlots.IndexOf(equipped, asset.DocumentKey);
-                var item = new Button(() =>
-                {
-                    _previewSkillKey = asset.DocumentKey;
-                    DrawSkillScreen();
-                })
+                var item = new Button()
                 {
                     name = "skillChoice_" + asset.DocumentKey,
-                    text = asset.DisplayName + (inSlot >= 0 ? $"   [{SkillKey(inSlot)}]" : ""),
+                    text = asset.DisplayName + (inSlot >= 0 ? $"  [{SkillKey(inSlot)}]" : "") +
+                        "\n" + SkillPresentation.Summary(asset, stats),
                 };
+                BindDynamicClick(item, () => CanUseGameplayModal && SkillScreenOpen, () =>
+                {
+                    _previewSkillKey = asset.DocumentKey;
+                    Show(_skillMessage, false);
+                    DrawSkillScreen();
+                });
                 item.AddToClassList("terminal-picker");
+                item.AddToClassList("skill-browser-item");
                 item.EnableInClassList("terminal-picker--selected", selected == asset);
                 _skillPool.Add(item);
             }
             _skillPool.scrollOffset = scroll;
-
-            _skillPreview.Clear();
             if (selected == null)
             {
-                _skillPreview.Add(Line("skill-row__detail", "표시할 스킬이 없습니다."));
+                _skillPreview.Add(Line("skill-row__detail", "조건에 맞는 스킬이 없습니다."));
+                if (_skillEquipSelected != null) _skillEquipSelected.text = "선택 없음";
                 return;
             }
 
@@ -1311,21 +1451,37 @@ namespace NeonVoid.UI
             var previewHeader = new VisualElement();
             previewHeader.AddToClassList("terminal-header");
             previewHeader.Add(SkillRangePreview.Create(selected.Shape));
-            previewHeader.Add(Line("terminal-preview__title", selected.DisplayName));
+            var title = new VisualElement();
+            title.AddToClassList("skill-preview-heading");
+            title.Add(Line("terminal-preview__title", selected.DisplayName));
+            title.Add(Line("skill-row__detail", SkillPresentation.RoleName(selected.Shape.Kind) +
+                (equippedIn >= 0 ? $" · [{SkillKey(equippedIn)}] 장착 중" : " · 미장착")));
+            previewHeader.Add(title);
             _skillPreview.Add(previewHeader);
+            _skillPreview.Add(Line("skill-preview-caption", "현재 능력치 기준 · 방어력 적용 전"));
             foreach (string detail in SkillPresentation.Describe(selected, stats))
                 _skillPreview.Add(Line("skill-row__detail", detail));
 
-            var equip = new Button(() => EquipSkill(key))
+            // Preview the exact same pure slot operation as the actual equip.
+            // Merely browsing never changes the caster's loadout.
+            SkillEquipResult plan = SkillSlots.Equip(equipped, _chosenSlot, key);
+            string change = "";
+            for (int i = 0; i < equipped.Length; i++)
             {
-                name = "skillEquipSelected",
-                text = equippedIn == _chosenSlot ? "이 슬롯에 장착됨" :
-                    equippedIn >= 0 ? $"[{SkillKey(_chosenSlot)}] 슬롯과 교환" : $"[{SkillKey(_chosenSlot)}] 슬롯에 장착",
-            };
-            equip.AddToClassList("reward-slot__take");
-            equip.AddToClassList("terminal-action");
-            equip.SetEnabled(equippedIn != _chosenSlot);
-            _skillPreview.Add(equip);
+                if (equipped[i] == plan.Slots[i]) continue;
+                string before = skillLibrary.Find(equipped[i])?.DisplayName ?? "비어 있음";
+                string after = skillLibrary.Find(plan.Slots[i])?.DisplayName ?? "비어 있음";
+                if (change.Length > 0) change += "\n";
+                change += $"[{SkillKey(i)}] {before} → {after}";
+            }
+            SetText(_skillChange, change.Length > 0 ? change : "이미 선택한 슬롯에 장착되어 있습니다.");
+            _skillActionKey = key;
+            if (_skillEquipSelected != null)
+            {
+                _skillEquipSelected.text = equippedIn == _chosenSlot ? "장착됨" :
+                    equippedIn >= 0 ? "슬롯 교환" : "선택 슬롯에 장착";
+                _skillEquipSelected.SetEnabled(CanEditSkills && plan.Changed);
+            }
         }
 
         /// <summary>Whether a 보상 화면 is on screen. For a test.</summary>
@@ -1341,6 +1497,8 @@ namespace NeonVoid.UI
             Sound(result.Ok ? AudioCue.UiConfirm : AudioCue.UiRefuse);
             _rewardSignature = string.Empty;
             DrawReward();
+            DrawExtract();
+            SuspendCombatInput(false);
             return result;
         }
 
@@ -1366,6 +1524,9 @@ namespace NeonVoid.UI
             Sound(AudioCue.UiClick);
             rewards.Session.Dismiss();
             _rewardSignature = string.Empty;
+            DrawReward();
+            DrawExtract();
+            SuspendCombatInput(false);
         }
 
         /// <summary>
@@ -1377,7 +1538,7 @@ namespace NeonVoid.UI
             get
             {
                 HardwareAreaRuntime standing = CurrentArea();
-                return standing != null && standing.IsExtractionArmed && !_extractDismissed;
+                return !RewardOpen && standing != null && standing.IsExtractionArmed && !_extractDismissed;
             }
         }
 
@@ -1406,12 +1567,19 @@ namespace NeonVoid.UI
             _databaseMoveNotice = string.Empty;
             _databaseSearch?.SetValueWithoutNotify(string.Empty);
             _databaseFilter = null;
+            _databaseGrade = _databaseOrder = _databasePage = 0;
+            _databaseSelectedId = null;
+            _databaseSelected = null;
+            _databaseRarity?.SetValueWithoutNotify("전체");
+            _databaseSort?.SetValueWithoutNotify("보관 위치");
             _drawnDatabaseRows = null;
         }
 
         public void CloseDatabaseScreen()
         {
             _databaseOpen = false;
+            _databaseSlots?.Clear();
+            _databaseFilters?.Clear();
             SuspendCombatInput(false);
             _drawnDatabaseRows = null;
             Show(_databaseScreen, false);
@@ -1431,18 +1599,20 @@ namespace NeonVoid.UI
             PluginDatabaseSheet sheet = database.Sheet;
             SetText(_databaseCounts, $"보관 {sheet.ArchiveCount} · 출전 {sheet.LoadoutCount} · 개수 제한 없음");
 
-            string note = database.LastRefusal.Length > 0 ? database.LastRefusal : sheet.Unavailable;
+            bool canMove = sheet.CanMove && CanEditDatabase;
+            string note = !CanEditDatabase ? "읽기 전용 · 허브 데이터베이스 터미널 범위에서 이동할 수 있습니다." :
+                database.LastRefusal.Length > 0 ? database.LastRefusal : sheet.Unavailable;
             SetText(_databaseScreen.Q<Label>("databaseFeedback"), note.Length == 0 ? _databaseMoveNotice : "");
             Show(_databaseNote, note.Length > 0);
             SetText(_databaseNote, note);
 
             if(ReferenceEquals(_drawnDatabaseRows,sheet.Rows) && _drawnDatabaseFilter==_databaseFilter &&
-                _drawnDatabaseNote==note && _drawnDatabaseCanMove==sheet.CanMove)
+                _drawnDatabaseNote==note && _drawnDatabaseCanMove==canMove)
                 return;
             _drawnDatabaseRows=sheet.Rows;
             _drawnDatabaseFilter=_databaseFilter;
             _drawnDatabaseNote=note;
-            _drawnDatabaseCanMove=sheet.CanMove;
+            _drawnDatabaseCanMove=canMove;
             SetText(
                 _databaseSubtitle,
                 sheet.IsEmpty
@@ -1465,81 +1635,109 @@ namespace NeonVoid.UI
                 AddDatabaseFilter(_databaseFilters, PluginHolding.Loadout, $"출전 {sheet.LoadoutCount}");
             }
 
-            IReadOnlyList<PluginDatabaseRow> rows = sheet.Rows;
-            if (sheet.VisibleCount(_databaseFilter) == 0)
-            {
-                _databaseSlots.Add(Line("database-risk", "표시할 플러그인이 없습니다."));
-                return;
-            }
-            PluginHolding? previous = null;
-            int displayed = 0;
+            var rows = sheet.Filtered(_databaseFilter, _databaseQuery, _databaseGrade, _databaseOrder);
+            int pages = Mathf.Max(1, (rows.Count + DatabasePageSize - 1) / DatabasePageSize);
+            _databasePage = Mathf.Clamp(_databasePage, 0, pages - 1);
+            int first = _databasePage * DatabasePageSize;
+            int last = Mathf.Min(rows.Count, first + DatabasePageSize);
+            SetText(_databaseResults, $"검색 결과 {rows.Count} / {sheet.Rows.Count}");
+            SetText(_databasePageLabel, $"{_databasePage + 1} / {pages}");
+            _databasePrev?.SetEnabled(_databasePage > 0);
+            _databaseNext?.SetEnabled(_databasePage + 1 < pages);
 
-            for (int i = 0; i < rows.Count; ++i)
+            _databaseSelected = null;
+            for (int i = first; i < last; i++)
+                if (rows[i].InstanceId == _databaseSelectedId) _databaseSelected = rows[i];
+            if (!_databaseSelected.HasValue && first < last) _databaseSelected = rows[first];
+            _databaseSelectedId = _databaseSelected?.InstanceId;
+            for (int i = first; i < last; i++)
             {
                 PluginDatabaseRow row = rows[i];
-                if (_databaseQuery.Length > 0 &&
-                    row.Name.IndexOf(_databaseQuery, System.StringComparison.OrdinalIgnoreCase) < 0 &&
-                    row.Effect.IndexOf(_databaseQuery, System.StringComparison.OrdinalIgnoreCase) < 0)
-                    continue;
-                if (_databaseFilter.HasValue && row.Holding != _databaseFilter.Value)
-                    continue;
-                if (previous != row.Holding)
+                var button = new Button()
                 {
-                    _databaseSlots.Add(Line("database-section", PluginDatabaseSheet.LabelOf(row.Holding)));
-                    previous = row.Holding;
-                }
-
-                var panel = new VisualElement();
-                panel.AddToClassList("learn-slot");
-                if (row.Holding == PluginHolding.Loadout)
-                    panel.AddToClassList("learn-slot--chosen");
-                if (row.Rarity == PluginRarity.Rare)
-                    panel.AddToClassList("learn-slot--rare");
-
-                var head = new VisualElement();
-                head.AddToClassList("learn-slot__row");
-
-                var titles = new VisualElement();
-                titles.Add(Line(
-                    "learn-slot__grade",
-                    row.IsKnownHere
-                        ? $"{PluginCardTexts.LabelOf(row.Rarity)} · {PluginDatabaseSheet.LabelOf(row.Holding)}"
-                        : PluginDatabaseSheet.LabelOf(row.Holding)));
-                titles.Add(Line("learn-slot__name", row.Name + " · " + row.LevelLabel));
-                head.Add(titles);
-
-                var move = new Button(() => MovePlugin(row))
-                {
-                    text = row.Holding == PluginHolding.Archive ? "출전에 넣기" : "보관함으로",
+                    text = row.Name + " · " + row.LevelLabel + "\n" +
+                        row.GradeLabel + " · " + PluginDatabaseSheet.LabelOf(row.Holding),
+                    name = "databaseChoice" + i,
                 };
-                move.AddToClassList("learn-slot__pick");
-                move.AddToClassList("reward-slot__take");
-                move.SetEnabled(sheet.CanMove);
-                head.Add(move);
+                BindDynamicClick(button, () => CanUseGameplayModal && DatabaseOpen, () =>
+                {
+                    _databaseSelectedId = row.InstanceId;
+                    _drawnDatabaseRows = null;
+                    DrawDatabase();
+                });
+                button.AddToClassList("terminal-picker");
+                button.AddToClassList("database-picker");
+                button.EnableInClassList("terminal-picker--selected", row.InstanceId == _databaseSelectedId);
+                button.EnableInClassList("database-picker--rare", row.IsKnownHere && row.Rarity == PluginRarity.Rare);
+                button.EnableInClassList("database-picker--legendary", row.IsKnownHere && row.Rarity == PluginRarity.Legendary);
+                _databaseSlots.Add(button);
+            }
+            if (rows.Count == 0)
+                _databaseSlots.Add(Line("database-risk", "조건에 맞는 플러그인이 없습니다."));
+            DrawDatabaseDetail(sheet);
+        }
 
-                panel.Add(head);
-                panel.Add(Line("learn-slot__effect", row.Effect));
+        private void DrawDatabaseDetail(in PluginDatabaseSheet sheet)
+        {
+            _databaseDetail?.Clear();
+            _databaseMove?.SetEnabled(false);
+            if (!_databaseSelected.HasValue)
+            {
+                _databaseDetail?.Add(Line("database-risk", "플러그인을 선택하세요."));
+                if (_databaseMove != null) _databaseMove.text = "선택 없음";
+                return;
+            }
+
+            var row = _databaseSelected.Value;
+            if (_databaseDetail != null)
+            {
+                _databaseDetail.Add(Line("terminal-preview__title", row.Name));
+                _databaseDetail.Add(Line("learn-slot__grade", row.GradeLabel + " · " + row.LevelLabel));
+                _databaseDetail.Add(Line("database-section", "효과 (기본 설명)"));
+                _databaseDetail.Add(Line("learn-slot__effect", row.Effect));
+                if (row.IsKnownHere)
+                {
+                    _databaseDetail.Add(Line("database-section", "성장 및 보유"));
+                    _databaseDetail.Add(Line("database-destination", row.LevelProgressLabel));
+                    var owned = sheet.CountDefinition(row.ProposalId);
+                    _databaseDetail.Add(Line("database-destination",
+                        $"동일 종류 보유 {owned.archive + owned.loadout}개 · 보관 {owned.archive} / 출전 {owned.loadout}"));
+                    _databaseDetail.Add(Line("database-destination", "개별 저장 인스턴스 수이며 런 내 중첩 레벨과 다릅니다."));
+                }
+                _databaseDetail.Add(Line("database-section", "보관 위치 및 이동 결과"));
+                _databaseDetail.Add(Line("learn-slot__grade",
+                    PluginDatabaseSheet.LabelOf(row.Holding) + " → " + PluginDatabaseSheet.LabelOf(row.MovesTo)));
                 var risk = Line("database-risk", row.RiskLabel);
                 risk.EnableInClassList("database-risk--exposed", row.Holding == PluginHolding.Loadout);
-                panel.Add(risk);
-                panel.Add(Line("database-destination", row.PreviewRisk));
+                _databaseDetail.Add(risk);
+                _databaseDetail.Add(Line("database-destination", row.PreviewRisk));
+                _databaseDetail.Add(Line("database-destination", "인스턴스: " + row.InstanceId));
                 if (!row.IsKnownHere)
-                    panel.Add(Line("database-destination", "인스턴스: " + row.InstanceId));
-                _databaseSlots.Add(panel);
-                displayed++;
+                    _databaseDetail.Add(Line("database-risk", "현재 빌드에서는 전투 효과를 확인할 수 없습니다."));
             }
-            if (displayed == 0)
-                _databaseSlots.Add(Line("database-risk", "검색과 일치하는 플러그인이 없습니다."));
+            if (_databaseMove != null)
+            {
+                _databaseMove.text = row.Holding == PluginHolding.Archive ? "선택 항목 출전" : "선택 항목 보관";
+                _databaseMove.SetEnabled(sheet.CanMove && CanEditDatabase);
+            }
+        }
+
+        private void ResetDatabaseBrowse()
+        {
+            _databasePage = 0;
+            _databaseSelectedId = null;
+            _drawnDatabaseRows = null;
+            DrawDatabase();
         }
 
         private void AddDatabaseFilter(VisualElement parent, PluginHolding? holding, string label)
         {
-            var button = new Button(() =>
+            var button = new Button() { text = label };
+            BindDynamicClick(button, () => CanUseGameplayModal && DatabaseOpen, () =>
             {
                 _databaseFilter = holding;
-                _drawnDatabaseRows = null;
-                DrawDatabase();
-            }) { text = label };
+                ResetDatabaseBrowse();
+            });
             button.AddToClassList("database-filter");
             button.EnableInClassList("database-filter--selected", _databaseFilter == holding);
             parent.Add(button);
@@ -1547,8 +1745,13 @@ namespace NeonVoid.UI
 
         private void MovePlugin(PluginDatabaseRow row)
         {
-            if (database == null)
+            if (!CanEditDatabase || !database.CanMove)
+            {
+                Sound(AudioCue.UiRefuse);
+                _drawnDatabaseRows = null;
+                DrawDatabase();
                 return;
+            }
 
             bool moved = database.TryMove(row);
             _databaseMoveNotice = moved ? $"{row.Name} · " +
@@ -1558,6 +1761,7 @@ namespace NeonVoid.UI
             // Redrawn either way: a refusal is as much a change to what the screen says as a
             // move is, and the signature would otherwise hold the old list.
             _drawnDatabaseRows = null;
+            DrawDatabase();
         }
 
         private void DrawExtract()
@@ -1568,12 +1772,14 @@ namespace NeonVoid.UI
                 // Stepped off the pad: the refusal to extract is spent, and the screen may open
                 // again the next time they stand on it.
                 _extractDismissed = false;
+                _drawnExtractArea = null;
                 _extractSignature = string.Empty;
+                _extractSlots?.Clear();
                 Show(_extractScreen, false);
                 return;
             }
 
-            bool open = !_extractDismissed;
+            bool open = ExtractOpen;
             Show(_extractScreen, open);
             if (_extractScreen == null || !open)
                 return;
@@ -1588,10 +1794,13 @@ namespace NeonVoid.UI
             SetText(_extractNote, note);
 
             string signature =
-                $"{learning.Candidates.Count}|{learning.ChosenCount}|{note}|{standing.name}";
-            if (signature == _extractSignature)
+                $"{learning.Candidates.Count}|{learning.ChosenCount}|{note}";
+            foreach (var candidate in learning.Candidates)
+                signature += $"|{candidate.DocumentKey}:{candidate.ProposalId}:{candidate.Rarity}:{learning.IsChosen(candidate.DocumentKey)}";
+            if (ReferenceEquals(_drawnExtractArea, standing) && signature == _extractSignature)
                 return;
 
+            _drawnExtractArea = standing;
             _extractSignature = signature;
             SetText(
                 _extractSubtitle,
@@ -1660,10 +1869,11 @@ namespace NeonVoid.UI
                 titles.Add(Line("learn-slot__name", text.Name));
                 row.Add(titles);
 
-                var pick = new Button(() => ToggleLearn(standing, key))
+                var pick = new Button()
                 {
                     text = chosen ? "해제" : "학습",
                 };
+                BindDynamicClick(pick, () => CanUseGameplayModal && ExtractOpen && ReferenceEquals(standing, CurrentArea()), () => ToggleLearn(standing, key));
                 pick.AddToClassList("learn-slot__pick");
                 pick.AddToClassList("reward-slot__take");
 
@@ -1680,17 +1890,18 @@ namespace NeonVoid.UI
 
         private void ToggleLearn(HardwareAreaRuntime standing, string documentKey)
         {
-            if (standing == null)
+            if (standing == null || standing != CurrentArea() || !ExtractOpen)
                 return;
 
             standing.Learning.Toggle(documentKey);
             _extractSignature = string.Empty;
+            DrawExtract();
         }
 
         private void ConfirmExtraction()
         {
             HardwareAreaRuntime standing = CurrentArea();
-            if (standing == null)
+            if (standing == null || !ExtractOpen)
                 return;
 
             // Through the area runtime, so the button and the key press are the same path and
@@ -1698,11 +1909,14 @@ namespace NeonVoid.UI
             standing.RequestExtraction();
         }
 
-        private void KeepExploring()
+        public void KeepExploring()
         {
+            if (!ExtractOpen) return;
             _extractDismissed = true;
             _extractSignature = string.Empty;
+            _extractSlots?.Clear();
             Show(_extractScreen, false);
+            SuspendCombatInput(false);
         }
 
         private void DrawReward()
@@ -1712,6 +1926,7 @@ namespace NeonVoid.UI
 
             if (_rewardScreen == null || !open)
             {
+                _rewardSlots?.Clear();
                 _rewardSignature = string.Empty;
                 return;
             }
@@ -1719,12 +1934,12 @@ namespace NeonVoid.UI
             RewardSession session = rewards.Session;
             RewardScreen screen = session.Screen;
 
-            SetText(_rewardRerolls, $"의뢰 공용 리롤 {session.RerollsLeft} / {NeonVoid.Core.DesignConstants.InitialRewardRerolls}");
+            SetText(_rewardRerolls, $"의뢰 공용 리롤 {session.RerollsLeft} / {session.TotalRerollsGranted}");
             Show(_rewardRefusal, session.LastRefusal.Length > 0);
             SetText(_rewardRefusal, session.LastRefusal);
 
             PluginLoadout held = session.Loadout;
-            string signature = $"{screen}|{session.RerollsLeft}|{session.LastRefusal}|{held?.OwnedCount ?? -1}";
+            string signature = $"{session.OfferRevision}|{screen}|{session.ScreensThisMission}|{session.IsChallenge}|{session.RewardLevel}|{session.PendingCount}|{session.RerollsLeft}|{session.LastRefusal}|{held?.OwnedCount ?? -1}";
             foreach (RewardCard card in screen.Cards)
                 if (!card.IsEmpty)
                     signature += $"|{held?.LevelOf(card.Definition.ProposalId) ?? 0}:{held?.IsSuppressed(card.Definition.ProposalId) ?? false}";
@@ -1732,7 +1947,10 @@ namespace NeonVoid.UI
                 return;
 
             _rewardSignature = signature;
-            SetText(_rewardSubtitle, $"구역 정화 보상 · {screen.Offered}장 중 1장 선택 · 의뢰 소지 {held?.OwnedCount ?? 0}개");
+            string source = session.IsChallenge ? "정예 도전 보상" :
+                session.RewardLevel > 0 ? $"의뢰 Lv.{session.RewardLevel} 달성 보상" : "구역 정화 보상";
+            string pending = session.PendingCount > 0 ? $" · 대기 {session.PendingCount}회" : string.Empty;
+            SetText(_rewardSubtitle, $"{source} · {screen.Offered}장 중 1장 선택 · 의뢰 소지 {held?.OwnedCount ?? 0}개{pending}");
             RebuildRewardSlots(session, screen);
         }
 
@@ -1742,6 +1960,7 @@ namespace NeonVoid.UI
                 return;
 
             _rewardSlots.Clear();
+            long revision = session.OfferRevision;
 
             for (int i = 0; i < screen.Cards.Count; ++i)
             {
@@ -1759,7 +1978,8 @@ namespace NeonVoid.UI
                     panel.Add(Line("reward-slot__grade", "—"));
                     panel.Add(Line("reward-slot__name", "남은 후보 없음"));
                     panel.Add(Line("reward-slot__effect", "이 등급과 그 아래에 줄 수 있는 플러그인이 없습니다."));
-                    var rerollEmpty = new Button(() => RerollReward(slot)) { name = $"rewardReroll{slot}", text = "이 카드 리롤" };
+                    var rerollEmpty = new Button() { name = $"rewardReroll{slot}", text = "이 카드 리롤" };
+                    BindDynamicClick(rerollEmpty, () => CanUseGameplayModal && RewardOpen, () => { if (ReferenceEquals(rewards?.Session, session) && session.IsCurrentOffer(revision)) RerollReward(slot); });
                     rerollEmpty.AddToClassList("reward-slot__reroll");
                     rerollEmpty.SetEnabled(session.RerollsLeft > 0);
                     panel.Add(rerollEmpty);
@@ -1796,12 +2016,14 @@ namespace NeonVoid.UI
                 var buttons = new VisualElement();
                 buttons.AddToClassList("reward-slot__buttons");
 
-                var take = new Button(() => TakeReward(slot)) { name = $"rewardTake{slot}", text = preview.Owned ? "강화" : "획득" };
+                var take = new Button() { name = $"rewardTake{slot}", text = preview.Owned ? "강화" : "획득" };
+                BindDynamicClick(take, () => CanUseGameplayModal && RewardOpen, () => { if (ReferenceEquals(rewards?.Session, session) && session.IsCurrentOffer(revision)) TakeReward(slot); });
                 take.AddToClassList("reward-slot__take");
                 take.SetEnabled(session.Loadout != null && !preview.AtCap);
                 buttons.Add(take);
 
-                var reroll = new Button(() => RerollReward(slot)) { name = $"rewardReroll{slot}", text = "이 카드 리롤" };
+                var reroll = new Button() { name = $"rewardReroll{slot}", text = "이 카드 리롤" };
+                BindDynamicClick(reroll, () => CanUseGameplayModal && RewardOpen, () => { if (ReferenceEquals(rewards?.Session, session) && session.IsCurrentOffer(revision)) RerollReward(slot); });
                 reroll.AddToClassList("reward-slot__reroll");
                 reroll.SetEnabled(session.RerollsLeft > 0);
                 buttons.Add(reroll);
@@ -1851,7 +2073,7 @@ namespace NeonVoid.UI
 
                 var slider = new SliderInt(0, AudioMix.FullPercent);
                 slider.AddToClassList("volume-row__slider");
-                slider.RegisterValueChangedCallback(change => OnVolumeChanged(bus, change.newValue));
+                BindValue<int>(slider, change => OnVolumeChanged(bus, change.newValue));
                 row.Add(slider);
 
                 var value = new Label();
@@ -1861,7 +2083,7 @@ namespace NeonVoid.UI
 
                 var mute = new Toggle("음소거");
                 mute.AddToClassList("volume-row__mute");
-                mute.RegisterValueChangedCallback(change => OnMuteChanged(bus, change.newValue));
+                BindValue<bool>(mute, change => OnMuteChanged(bus, change.newValue));
                 row.Add(mute);
 
                 _volumeRows[index] = row;
@@ -2006,10 +2228,11 @@ namespace NeonVoid.UI
 
                 bool listening = Capture.IsListening && Capture.BindingId == slot.BindingId;
                 string id = slot.BindingId;
-                var cap = new Button(() => BeginCapture(id))
+                var cap = new Button()
                 {
                     text = listening ? "키를 누르세요" : slot.DisplayKey,
                 };
+                BindDynamicClick(cap, () => SettingsOpen && !_graphicsTab, () => BeginCapture(id));
                 cap.AddToClassList("key-row__cap");
                 Toggle(cap, KeyCapChanged, slot.IsOverridden);
                 Toggle(cap, KeyCapListening, listening);
@@ -2061,6 +2284,12 @@ namespace NeonVoid.UI
         {
             if (!InHub || !hub.IsInReach(HubTerminalKind.Growth)) return;
             _growthOpen = true;
+            _growthBatch = 1;
+            _growthCategory = 0;
+            _growthResetPending = false;
+            _growthQuantity?.SetValueWithoutNotify("1단계");
+            _growthFilter?.SetValueWithoutNotify("전체");
+            _drawnGrowthRows = null;
             if (_growthRows != null) _growthRows.scrollOffset = Vector2.zero;
             Sound(AudioCue.UiClick);
             SuspendCombatInput(true);
@@ -2069,6 +2298,8 @@ namespace NeonVoid.UI
         public void CloseGrowthScreen()
         {
             _growthOpen = false;
+            _growthRows?.Clear();
+            _growthResetPending = false;
             Show(_growthPanel, false);
             SuspendCombatInput(false);
         }
@@ -2080,7 +2311,7 @@ namespace NeonVoid.UI
 
             bool inTheHub = hub.Flow == null || hub.Flow.Phase == MissionFlowPhase.Hub;
             bool atTerminal = inTheHub && hub.IsInReach(HubTerminalKind.Growth);
-            return GrowthSheet.From(hub.Growth, _growthOpen && atTerminal);
+            return _growthOpen && atTerminal ? hub.Growth.ReadSheet(_growthBatch) : GrowthSheet.Closed;
         }
 
         private void DrawGrowth(in GrowthSheet sheet)
@@ -2094,8 +2325,19 @@ namespace NeonVoid.UI
 
             bool rowsChanged=!ReferenceEquals(_drawnGrowthRows,sheet.Rows);
             if(rowsChanged)
-                SetText(_growthPoints, $"미사용 {sheet.UnusedPoints}p · 투자 {sheet.PointsSpent}p · 연결 {sheet.ConnectedCount}/{sheet.Rows.Count}");
-            var vaccine = save != null && save.Store != null ? save.Store.Snapshot.vaccine : null;
+            {
+                SetText(_growthPoints, $"미사용 {sheet.UnusedPoints}p · 투자 {sheet.PointsSpent}p");
+                long total = (long)sheet.UnusedPoints + sheet.PointsSpent;
+                if (_growthBudget != null)
+                {
+                    _growthBudget.value = total > 0 ? (float)((double)sheet.PointsSpent / total) : 0f;
+                    _growthBudget.title = $"투자 {sheet.PointsSpent} / {total}p";
+                }
+                int affordable = 0;
+                foreach (var row in sheet.Rows) if (row.Affordable) affordable++;
+                SetText(_growthSummary, $"{_growthBatch}단계 기준 투자 가능 {affordable} / {sheet.ConnectedCount}종 · 영구 투자 수치 (전투 보정 전)");
+            }
+            var vaccine = save != null ? save.Store?.Snapshot?.vaccine : null;
             SetText(_growthPanel.Q<Label>("growthIdentity"), vaccine == null
                 ? "백신 저장 정보 없음"
                 : $"영구 백신 Lv.{vaccine.permanentLevel} · 누적 {vaccine.permanentXp} XP · 복제 {vaccine.copiesRemaining}회");
@@ -2109,11 +2351,15 @@ namespace NeonVoid.UI
             Show(_growthRefusal, sheet.Refusal.Length > 0);
             SetText(_growthRefusal, sheet.Refusal);
 
-            if (_growthRedistribute != null && rowsChanged)
+            if (!sheet.CanInvest || sheet.PointsSpent <= 0) _growthResetPending = false;
+            if (_growthRedistribute != null)
             {
-                _growthRedistribute.text = $"무료 재분배 ({sheet.PointsSpent}p 회수)";
+                string text = _growthResetPending ? $"확인: 모든 투자 초기화 ({sheet.PointsSpent}p)" :
+                    $"무료 재분배 ({sheet.PointsSpent}p 회수)";
+                if (_growthRedistribute.text != text) _growthRedistribute.text = text;
                 _growthRedistribute.SetEnabled(sheet.CanInvest && sheet.PointsSpent > 0);
             }
+            Show(_growthResetCancel, _growthResetPending);
 
             // The table is twenty-two rows and changes only when a purchase lands. Rebuilding
             // it sixty times a second would be work for nothing.
@@ -2127,16 +2373,26 @@ namespace NeonVoid.UI
             if (_growthRows == null)
                 return;
 
+            Vector2 scroll = _growthRows.scrollOffset;
             _growthRows.Clear();
+            int displayed = 0;
 
             for (int pass = 0; pass < 2; pass++)
             {
                 if (pass == 1 && sheet.ConnectedCount == sheet.Rows.Count) continue;
-                _growthRows.Add(Line("growth-section", pass == 0 ? "투자 가능 능력치" : "아직 연결되지 않은 능력치"));
+                bool heading = false;
                 for (int i = 0; i < sheet.Rows.Count; ++i)
                 {
                 GrowthSheetRow row = sheet.Rows[i];
                 if (row.Connected != (pass == 0)) continue;
+                if (_growthCategory == 1 && !row.Affordable) continue;
+                if (_growthCategory == 2 && row.Steps <= 0) continue;
+                if (!heading)
+                {
+                    _growthRows.Add(Line("growth-section", pass == 0 ? "능력치" : "아직 연결되지 않은 능력치"));
+                    heading = true;
+                }
+                displayed++;
 
                 var line = new VisualElement();
                 line.AddToClassList("growth-row");
@@ -2152,6 +2408,9 @@ namespace NeonVoid.UI
                 if (row.Connected)
                 {
                     left.Add(GrowthValues(row));
+                    left.Add(Line("growth-row__remaining", $"누적 투자 {row.InvestedPoints}p · 이번 비용 {row.Cost}p"));
+                    if (row.CapLabel.Length > 0)
+                        left.Add(Line("growth-row__remaining", row.CapLabel));
                 }
                 else
                 {
@@ -2169,7 +2428,9 @@ namespace NeonVoid.UI
                 if (row.Affordable)
                 {
                     InvestableStat stat = row.Stat;
-                    var buy = new Button(() => Buy(stat)) { text = $"+1 · {row.Cost}p" };
+                    int steps = row.RequestedSteps;
+                    var buy = new Button() { text = $"+{steps} · {row.Cost}p" };
+                    BindDynamicClick(buy, () => CanUseGameplayModal && _growthOpen, () => Buy(stat, steps));
                     left.Add(Line("growth-row__remaining", $"투자 후 잔여 {sheet.UnusedPoints - row.Cost}p"));
                     buy.AddToClassList("growth-row__buy");
                     line.Add(buy);
@@ -2188,6 +2449,8 @@ namespace NeonVoid.UI
                 _growthRows.Add(line);
                 }
             }
+            if (displayed == 0) _growthRows.Add(Line("growth-row__reason", "조건에 맞는 능력치가 없습니다."));
+            _growthRows.scrollOffset = scroll;
         }
 
         /// <summary>
@@ -2249,22 +2512,33 @@ namespace NeonVoid.UI
             }
         }
 
-        private void Buy(InvestableStat stat)
+        private void Buy(InvestableStat stat, int steps)
         {
-            if (hub == null || hub.Growth == null)
-                return;
-
-            // The sound follows the save's answer, not the click: a purchase the store refused
-            // must not be confirmed in the player's ear.
-            Sound(hub.Growth.TryInvest(stat) ? AudioCue.UiConfirm : AudioCue.UiRefuse);
+            var sheet = GatherGrowth();
+            if (!sheet.Shown || !sheet.CanInvest || steps != _growthBatch) return;
+            foreach (var row in sheet.Rows)
+                if (row.Stat == stat && row.Affordable)
+                {
+                    _growthResetPending = false;
+                    Sound(hub.Growth.TryInvest(stat, steps) ? AudioCue.UiConfirm : AudioCue.UiRefuse);
+                    DrawGrowth(GatherGrowth());
+                    return;
+                }
         }
 
         private void Redistribute()
         {
-            if (hub == null || hub.Growth == null)
+            var sheet = GatherGrowth();
+            if (!sheet.Shown || !sheet.CanInvest || sheet.PointsSpent <= 0) return;
+            if (!_growthResetPending)
+            {
+                _growthResetPending = true;
+                DrawGrowth(sheet);
                 return;
-
+            }
+            _growthResetPending = false;
             Sound(hub.Growth.TryRedistribute() ? AudioCue.UiConfirm : AudioCue.UiRefuse);
+            DrawGrowth(GatherGrowth());
         }
 
         /// <summary>
@@ -2280,9 +2554,7 @@ namespace NeonVoid.UI
             RunDeathLedger ledger = deaths.Ledger;
             if (deaths.ResultDismissed)
                 return DeathScreenSnapshot.None;
-            VaccineSaveState vaccine = save != null && save.Store != null
-                ? save.Store.Snapshot.vaccine
-                : null;
+            VaccineSaveState vaccine = save != null ? save.Store?.Snapshot?.vaccine : null;
 
             return DeathScreenSnapshot.From(
                 ledger.Phase,
@@ -2291,13 +2563,21 @@ namespace NeonVoid.UI
                 commitConnected: deaths.HasCommitService,
                 vaccineAlive: deaths.VaccineSurvivedCommit,
                 clonesRemaining: vaccine != null ? vaccine.copiesRemaining : 0,
-                deathCount: vaccine != null ? vaccine.deathCount : 0);
+                deathCount: vaccine != null ? vaccine.deathCount : 0,
+                numbersAvailable: vaccine != null);
         }
 
         public void ContinueAfterDeath()
         {
-            if (deaths != null && deaths.DismissSettledResult())
-                Redraw();
+            if (SettingsOpen || deaths == null || !deaths.DismissSettledResult())
+                return;
+
+            // Do not depend on another simulation tick or a successful panel rebind to
+            // remove an acknowledged result and release its input block.
+            Death = DeathScreenSnapshot.None;
+            DrawDeath(Death);
+            SuspendCombatInput(false);
+            Redraw();
         }
 
         private void DrawDeath(DeathScreenSnapshot death)
@@ -2358,14 +2638,89 @@ namespace NeonVoid.UI
                 label.text = text;
         }
 
+        // A queued callback from a removed card must not act on a newly opened
+        // screen. Check the actual current UXML subtree as well as modal state.
+        private bool CanUseDynamicControl(Button button)
+        {
+            if (!isActiveAndEnabled || button == null || !button.enabledInHierarchy ||
+                _boundHud == null || _document == null ||
+                !ReferenceEquals(_document.rootVisualElement?.Q("hud"), _boundHud))
+                return false;
+            for (VisualElement element = button; element != null; element = element.parent)
+                if (ReferenceEquals(element, _boundHud)) return true;
+            return false;
+        }
+
+        private void BindDynamicClick(Button button, System.Func<bool> allowed, System.Action action)
+        {
+            button.clicked += () =>
+            {
+                if (CanUseDynamicControl(button) && allowed()) action();
+            };
+        }
+
+        private bool CanUseGameplayModal => !SettingsOpen && !DeathOwnsInput;
+
+        private void BindClick(Button button, System.Action action)
+        {
+            if (button == null) return;
+            button.clicked += action;
+            _unbindControls.Add(() => button.clicked -= action);
+        }
+
+        private void BindValue<T>(INotifyValueChanged<T> control, EventCallback<ChangeEvent<T>> callback)
+        {
+            if (control == null) return;
+            control.RegisterValueChangedCallback(callback);
+            _unbindControls.Add(() => control.UnregisterValueChangedCallback(callback));
+        }
+
+        private void UnbindHud()
+        {
+            foreach (var release in _unbindControls) release();
+            _unbindControls.Clear();
+            _areaMap?.RemoveFromHierarchy();
+            _areaMap = null;
+            _boundHud = null;
+            _drawnExtractArea = null;
+            _hasDrawnSnapshot = false;
+            _skillSignature = _rewardSignature = _extractSignature =
+                _settingsSignature = _deathSignature = string.Empty;
+            _drawnBoard.Clear();
+            _drawnGrowthRows = null;
+            _drawnDatabaseRows = null;
+        }
+
         private bool Bind()
         {
-            if (_bound)
+            VisualElement documentRoot = _document != null ? _document.rootVisualElement : null;
+            VisualElement root = documentRoot?.Q("hud");
+            // UIDocument may preserve its outer root while replacing the UXML subtree.
+            if (root != null && ReferenceEquals(root, _boundHud))
                 return true;
 
-            VisualElement root = _document != null ? _document.rootVisualElement : null;
-            if (root == null)
+            if (_boundHud != null)
+            {
+                _graphics.Close();
+                _actorVitals.Clear();
+                UnbindHud();
+            }
+            if (root == null) return false;
+
+            // Validate before registering any event. A failed bind can be retried
+            // without accumulating callbacks on an incomplete document.
+            bool complete = root.Q<ProgressBar>("healthBar") != null &&
+                root.Q<ProgressBar>("manaBar") != null && root.Q("areaPanel") != null;
+            for (int i = 0; complete && i < HudSnapshot.SkillSlots; i++)
+                complete = root.Q<ProgressBar>($"skillBar{i}") != null;
+            if (!complete)
+            {
+                if (!ReferenceEquals(_invalidHud, root))
+                    Debug.LogError($"{name}: the HUD document is missing required elements.", this);
+                _invalidHud = root;
                 return false;
+            }
+            _invalidHud = null;
 
             _actorVitalsLayer = root.Q("actorVitalsLayer");
 
@@ -2399,42 +2754,106 @@ namespace NeonVoid.UI
             _sessionReopen = root.Q<Button>("sessionReopen");
             _sessionControls = root.Q<Label>("sessionControls");
             _sessionGuide = root.Q<Button>("sessionGuide");
-            if (_sessionGuide != null) _sessionGuide.clicked += ToggleOnboarding;
-            if (_sessionEnter != null) _sessionEnter.clicked += EnterSession;
-            if (_sessionSettings != null) _sessionSettings.clicked += OpenSettings;
-            if (_sessionQuit != null) _sessionQuit.clicked += Application.Quit;
+            if (_sessionGuide != null) BindClick(_sessionGuide, ToggleOnboarding);
+            if (_sessionEnter != null) BindClick(_sessionEnter, EnterSession);
+            if (_sessionSettings != null) BindClick(_sessionSettings, OpenSettings);
+            if (_sessionQuit != null) BindClick(_sessionQuit, Application.Quit);
             _sessionTitle = root.Q<Button>("sessionTitle");
-            if (_sessionTitle != null) _sessionTitle.clicked += ReturnToTitle;
-            if (_sessionReopen != null) _sessionReopen.clicked += OpenSessionMenu;
+            if (_sessionTitle != null) BindClick(_sessionTitle, ReturnToTitle);
+            if (_sessionReopen != null) BindClick(_sessionReopen, OpenSessionMenu);
 
             _skillScreen = root.Q<VisualElement>("skillScreen");
             _skillSubtitle = root.Q<Label>("skillSubtitle");
             _skillSlotRow = root.Q<VisualElement>("skillSlotRow");
             _skillPool = root.Q<ScrollView>("skillPool");
             _skillPreview = root.Q("skillPreview");
+            _skillSearch = root.Q<TextField>("skillSearch");
+            _skillFilter = root.Q<DropdownField>("skillFilter");
+            _skillCount = root.Q<Label>("skillCount");
+            _skillChange = root.Q<Label>("skillChange");
+            _skillEquipSelected = root.Q<Button>("skillEquipSelected");
+            if (_skillFilter != null)
+            {
+                _skillFilter.choices = new List<string> { "전체", "공격", "이동", "생존" };
+                _skillFilter.SetValueWithoutNotify("전체");
+                BindValue<string>(_skillFilter, _ =>
+                {
+                    _skillCategory = _skillFilter.index;
+                    _skillSignature = string.Empty;
+                    DrawSkillScreen();
+                });
+            }
+            BindValue<string>(_skillSearch, change =>
+            {
+                _skillQuery = change.newValue ?? string.Empty;
+                _skillSignature = string.Empty;
+                DrawSkillScreen();
+            });
+            if (_skillEquipSelected != null)
+                BindClick(_skillEquipSelected, () =>
+                {
+                    if (!string.IsNullOrEmpty(_skillActionKey))
+                    {
+                        EquipSkill(_skillActionKey);
+                        DrawSkillScreen();
+                    }
+                });
             _skillMessage = root.Q<Label>("skillMessage");
             _skillClose = root.Q<Button>("skillClose");
 
             if (_skillClose != null)
-                _skillClose.clicked += CloseSkillScreen;
+                BindClick(_skillClose, CloseSkillScreen);
 
             _databaseScreen = root.Q<VisualElement>("databaseScreen");
             _databaseSubtitle = root.Q<Label>("databaseSubtitle");
             _databaseSlots = root.Q<VisualElement>("databaseSlots");
             _databaseFilters = root.Q("databaseFilters");
             _databaseSearch = root.Q<TextField>("databaseSearch");
-            _databaseSearch?.RegisterValueChangedCallback(change =>
+            _databaseRarity = root.Q<DropdownField>("databaseRarity");
+            _databaseSort = root.Q<DropdownField>("databaseSort");
+            _databaseDetail = root.Q("databaseDetail");
+            _databaseResults = root.Q<Label>("databaseResults");
+            _databasePageLabel = root.Q<Label>("databasePageLabel");
+            _databasePrev = root.Q<Button>("databasePrev");
+            _databaseNext = root.Q<Button>("databaseNext");
+            _databaseMove = root.Q<Button>("databaseMove");
+            if (_databaseRarity != null)
+            {
+                _databaseRarity.choices = new List<string> { "전체", "일반", "레어", "전설", "신화", "알 수 없음" };
+                _databaseRarity.SetValueWithoutNotify("전체");
+                BindValue<string>(_databaseRarity, _ =>
+                {
+                    _databaseGrade = _databaseRarity.index;
+                    ResetDatabaseBrowse();
+                });
+            }
+            if (_databaseSort != null)
+            {
+                _databaseSort.choices = new List<string> { "보관 위치", "등급 높은 순", "레벨 높은 순", "이름 순" };
+                _databaseSort.SetValueWithoutNotify("보관 위치");
+                BindValue<string>(_databaseSort, _ =>
+                {
+                    _databaseOrder = _databaseSort.index;
+                    ResetDatabaseBrowse();
+                });
+            }
+            if (_databasePrev != null) BindClick(_databasePrev, () => { _databasePage--; _drawnDatabaseRows = null; DrawDatabase(); });
+            if (_databaseNext != null) BindClick(_databaseNext, () => { _databasePage++; _drawnDatabaseRows = null; DrawDatabase(); });
+            if (_databaseMove != null) BindClick(_databaseMove, () =>
+            {
+                if (_databaseSelected.HasValue) MovePlugin(_databaseSelected.Value);
+            });
+            BindValue<string>(_databaseSearch, change =>
             {
                 _databaseQuery = (change.newValue ?? string.Empty).Trim();
-                _drawnDatabaseRows = null;
-                DrawDatabase();
+                ResetDatabaseBrowse();
             });
             _databaseNote = root.Q<Label>("databaseNote");
             _databaseCounts = root.Q<Label>("databaseCounts");
             _databaseClose = root.Q<Button>("databaseClose");
 
             if (_databaseClose != null)
-                _databaseClose.clicked += CloseDatabaseScreen;
+                BindClick(_databaseClose, CloseDatabaseScreen);
 
             _extractScreen = root.Q<VisualElement>("extractScreen");
             _extractSubtitle = root.Q<Label>("extractSubtitle");
@@ -2455,9 +2874,9 @@ namespace NeonVoid.UI
             }
 
             if (_extractConfirm != null)
-                _extractConfirm.clicked += ConfirmExtraction;
+                BindClick(_extractConfirm, ConfirmExtraction);
             if (_extractCancel != null)
-                _extractCancel.clicked += KeepExploring;
+                BindClick(_extractCancel, KeepExploring);
 
             _rewardScreen = root.Q<VisualElement>("rewardScreen");
             _rewardSubtitle = root.Q<Label>("rewardSubtitle");
@@ -2467,7 +2886,7 @@ namespace NeonVoid.UI
             _rewardDismiss = root.Q<Button>("rewardDismiss");
 
             if (_rewardDismiss != null)
-                _rewardDismiss.clicked += DismissReward;
+                BindClick(_rewardDismiss, DismissReward);
 
             _settingsVolumes = root.Q<VisualElement>("settingsVolumes");
             BuildVolumeRows();
@@ -2475,18 +2894,18 @@ namespace NeonVoid.UI
             _settingsScreen = root.Q<VisualElement>("settingsScreen");
             var graphicsTab = root.Q<Button>("settingsGraphicsTab");
             var inputTab = root.Q<Button>("settingsInputTab");
-            if (graphicsTab != null) graphicsTab.clicked += () =>
+            if (graphicsTab != null) BindClick(graphicsTab, () =>
             {
                 Capture = KeyCapture.Idle;
                 _graphicsTab = true;
                 DrawSettings();
-            };
-            if (inputTab != null) inputTab.clicked += () =>
+            });
+            if (inputTab != null) BindClick(inputTab, () =>
             {
                 _graphics.Close();
                 _graphicsTab = false;
                 DrawSettings();
-            };
+            });
             _settingsMessage = root.Q<Label>("settingsMessage");
             _settingsConflicts = root.Q<Label>("settingsConflicts");
             _settingsRows = root.Q<ScrollView>("settingsRows");
@@ -2494,21 +2913,54 @@ namespace NeonVoid.UI
             _settingsClose = root.Q<Button>("settingsClose");
 
             if (_settingsReset != null)
-                _settingsReset.clicked += ResetAllKeys;
+                BindClick(_settingsReset, ResetAllKeys);
             if (_settingsClose != null)
-                _settingsClose.clicked += CloseSettings;
+                BindClick(_settingsClose, CloseSettings);
 
             _growthPanel = root.Q<VisualElement>("growthScreen");
             var growthClose = root.Q<Button>("growthClose");
-            if (growthClose != null) growthClose.clicked += CloseGrowthScreen;
+            if (growthClose != null) BindClick(growthClose, CloseGrowthScreen);
             _growthPoints = root.Q<Label>("growthPoints");
             _growthUnavailable = root.Q<Label>("growthUnavailable");
             _growthRedistribute = root.Q<Button>("growthRedistribute");
             _growthRows = root.Q<ScrollView>("growthRows");
             _growthRefusal = root.Q<Label>("growthRefusal");
+            _growthBudget = root.Q<ProgressBar>("growthBudget");
+            _growthSummary = root.Q<Label>("growthSummary");
+            _growthQuantity = root.Q<DropdownField>("growthQuantity");
+            _growthFilter = root.Q<DropdownField>("growthFilter");
+            _growthResetCancel = root.Q<Button>("growthResetCancel");
+            if (_growthQuantity != null)
+            {
+                _growthQuantity.choices = new List<string> { "1단계", "5단계", "10단계" };
+                _growthQuantity.SetValueWithoutNotify("1단계");
+                BindValue<string>(_growthQuantity, _ =>
+                {
+                    _growthBatch = _growthQuantity.index == 2 ? 10 : _growthQuantity.index == 1 ? 5 : 1;
+                    _growthResetPending = false;
+                    _drawnGrowthRows = null;
+                    DrawGrowth(GatherGrowth());
+                });
+            }
+            if (_growthFilter != null)
+            {
+                _growthFilter.choices = new List<string> { "전체", "투자 가능", "투자한 능력치" };
+                _growthFilter.SetValueWithoutNotify("전체");
+                BindValue<string>(_growthFilter, _ =>
+                {
+                    _growthCategory = _growthFilter.index;
+                    _drawnGrowthRows = null;
+                    DrawGrowth(GatherGrowth());
+                });
+            }
+            if (_growthResetCancel != null) BindClick(_growthResetCancel, () =>
+            {
+                _growthResetPending = false;
+                DrawGrowth(GatherGrowth());
+            });
 
             if (_growthRedistribute != null)
-                _growthRedistribute.clicked += Redistribute;
+                BindClick(_growthRedistribute, Redistribute);
 
             _deathScreen = root.Q<VisualElement>("deathScreen");
             _deathTitle = root.Q<Label>("deathTitle");
@@ -2523,9 +2975,9 @@ namespace NeonVoid.UI
             _deathContinue = root.Q<Button>("deathContinue");
             _deathRetry = root.Q<Button>("deathRetry");
             _deathTitleButton = root.Q<Button>("deathReturnTitle");
-            if (_deathContinue != null) _deathContinue.clicked += ContinueAfterDeath;
-            if (_deathRetry != null) _deathRetry.clicked += () => deaths?.RetryCommit();
-            if (_deathTitleButton != null) _deathTitleButton.clicked += LoadTitle;
+            if (_deathContinue != null) BindClick(_deathContinue, ContinueAfterDeath);
+            if (_deathRetry != null) BindClick(_deathRetry, () => deaths?.RetryCommit());
+            if (_deathTitleButton != null) BindClick(_deathTitleButton, LoadTitle);
 
             _boardPanel = root.Q<VisualElement>("boardPanel");
             _boardRows = root.Q<VisualElement>("boardRows");
@@ -2534,6 +2986,20 @@ namespace NeonVoid.UI
             _promptSubject = root.Q<Label>("promptSubject");
             _promptDetail = root.Q<Label>("promptDetail");
             _promptBar = root.Q<ProgressBar>("promptBar");
+            _supplyChoices = root.Q("supplyChoices");
+            _supplyHeal = root.Q<Button>("supplyHeal");
+            _supplyReroll = root.Q<Button>("supplyReroll");
+            if (_supplyHeal != null) BindClick(_supplyHeal, () => ClaimSupply(false));
+            if (_supplyReroll != null) BindClick(_supplyReroll, () => ClaimSupply(true));
+            _supplySkillPanel = root.Q("supplySkillPanel");
+            _supplySkillName = root.Q<Label>("supplySkillName");
+            for (int i = 0; i < _supplySkillSlots.Length; i++)
+            {
+                int slot = i;
+                _supplySkillSlots[i] = root.Q<Button>($"supplySkill{slot}");
+                if (_supplySkillSlots[i] != null)
+                    BindClick(_supplySkillSlots[i], () => ClaimSupplySkill(slot));
+            }
             _onboardingPanel = root.Q<VisualElement>("onboardingPanel");
             _onboardingTitle = root.Q<Label>("onboardingTitle");
             _onboardingDetail = root.Q<Label>("onboardingDetail");
@@ -2546,22 +3012,10 @@ namespace NeonVoid.UI
             _extractionGauge = root.Q<VisualElement>("extractionGauge");
             _extractionBar = root.Q<ProgressBar>("extractionBar");
 
-            if (_healthBar == null || _manaBar == null || _areaPanel == null)
-            {
-                Debug.LogError(
-                    $"{name}: the HUD document is missing elements the controller writes to. " +
-                    "Is NeonVoidHud.uxml assigned to the UIDocument?", this);
-                return false;
-            }
-
-            VisualElement hud = root.Q("hud");
-            if (hud != null)
-            {
-                _areaMap = new AreaMinimap();
-                _areaMap.style.display = DisplayStyle.None;
-                hud.Add(_areaMap);
-            }
-            _bound = true;
+            _areaMap = new AreaMinimap();
+            _areaMap.style.display = DisplayStyle.None;
+            root.Add(_areaMap);
+            _boundHud = root;
             return true;
         }
 

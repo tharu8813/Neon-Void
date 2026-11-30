@@ -169,13 +169,23 @@ namespace NeonVoid.Missions.Generation
         public int[] DistanceField(AreaCell start)
         {
             var distances = new int[Width * Height];
+            FillDistanceField(start, distances, new Queue<AreaCell>());
+            return distances;
+        }
+
+        /// <summary>Same BFS as DistanceField, using caller-owned scratch storage.
+        /// No previously computed distance is retained in the destination.</summary>
+        internal void FillDistanceField(AreaCell start, int[] distances, Queue<AreaCell> queue)
+        {
+            if (distances == null || distances.Length != Width * Height)
+                throw new ArgumentException("Distance buffer must match the grid.", nameof(distances));
+            if (queue == null) throw new ArgumentNullException(nameof(queue));
+            queue.Clear();
             for (int i = 0; i < distances.Length; ++i)
                 distances[i] = Unreachable;
 
             if (!IsWalkable(start))
-                return distances;
-
-            var queue = new Queue<AreaCell>();
+                return;
             distances[Index(start)] = 0;
             queue.Enqueue(start);
 
@@ -190,7 +200,6 @@ namespace NeonVoid.Missions.Generation
                 Visit(new AreaCell(cell.X, cell.Y - 1), next, distances, queue);
             }
 
-            return distances;
         }
 
         /// <summary>Steps from a distance field, or <see cref="Unreachable"/>.</summary>

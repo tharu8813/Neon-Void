@@ -57,6 +57,8 @@ namespace NeonVoid.Combat.Projectiles
         private bool _returning;
         private bool _released;
         private bool _thrown;
+        private long _flightVersion;
+        private bool IsCurrentFlight(long version) => _thrown && _flightVersion == version;
         private System.Action _returned;
         private SimulationRunner _runner;
         private CombatSurfaceVisual _visual;
@@ -92,6 +94,7 @@ namespace NeonVoid.Combat.Projectiles
             float onHitEffectScale,
             System.Action returned)
         {
+            _flightVersion++;
             _attacker = attacker;
             _attackerStats = attacker != null ? attacker.Stats : CombatStats.StartingVaccine();
             _damage = damage;
@@ -136,6 +139,7 @@ namespace NeonVoid.Combat.Projectiles
         {
             if (!_thrown)
                 return;
+            long version = _flightVersion;
 
             // A boomerang whose thrower is gone has nothing to return to. It is dropped rather
             // than left flying, and dropping it releases the hold - the dead player's attack
@@ -169,8 +173,8 @@ namespace NeonVoid.Combat.Projectiles
 
                 if (toHome.sqrMagnitude <= DraftCatchRadiusUnits * DraftCatchRadiusUnits)
                 {
-                    Harvest();
-                    Despawn();
+                    Harvest(version);
+                    if (IsCurrentFlight(version)) Despawn();
                     return;
                 }
 
@@ -180,7 +184,7 @@ namespace NeonVoid.Combat.Projectiles
             float step = _speedUnitsPerSecond * (float)SimulationClock.TickDeltaSeconds;
             transform.position += _direction * step;
 
-            Harvest();
+            Harvest(version);
         }
 
         /// <summary>
@@ -191,7 +195,7 @@ namespace NeonVoid.Combat.Projectiles
         /// drafted speed, so nothing is tunnelled through.
         /// </para>
         /// </summary>
-        private void Harvest()
+        private void Harvest(long version)
         {
             using var inside = CombatPhysicsQuery.Overlap(
                 transform.position, _areaRadiusUnits);
@@ -210,25 +214,38 @@ namespace NeonVoid.Combat.Projectiles
 
                 bool crit = _attacker.RollCrit(_damage);
                 DamageOutcome outcome = actor.ReceiveDamage(_damage, _attackerStats, crit);
-                if (outcome.Lifesteal.Total > 0f)
+                if (!IsCurrentFlight(version)) return;
+                if (_attacker != null && outcome.Lifesteal.Total > 0f)
                     _attacker.Heal(outcome.Lifesteal.Total);
+                if (!IsCurrentFlight(version)) return;
 
                 // 탄환 적중 like any other basic attack landing, and flagged as area damage is
                 // not this layer's call - the request carries that. What matters here is that
                 // G10/G17 keep triggering off the basic attack after L02 replaces its shape.
-                _attacker.NotifyHitLanded(
-                    actor, _damage, outcome, HitOrigin.Projectile, _onHitEffectScale);
+                if (_attacker != null)
+                    _attacker.NotifyHitLanded(
+                        actor, _damage, outcome, HitOrigin.Projectile, _onHitEffectScale);
+                if (!IsCurrentFlight(version)) return;
             }
+        }
+
+        internal void CancelForTransition()
+        {
+            if (_thrown) Despawn();
+            else if (_pool != null) _pool.Return(this);
         }
 
         private void Despawn()
         {
             if(!_thrown) return;
             _thrown=false;
+            long version = _flightVersion;
             if(_runner!=null) _runner.Unregister(this);
-            Release();
             _attacker=null;
             _hitThisLeg.Clear();
+            Release();
+            // A release subscriber may start a new flight before this one unwinds.
+            if (_flightVersion != version) return;
             if(_pool!=null) _pool.Return(this);
             else Destroy(gameObject);
         }

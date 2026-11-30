@@ -38,7 +38,9 @@ namespace NeonVoid.Missions.Generation
             AreaCell purification,
             AreaCell extraction,
             List<AreaEnemySpawn> enemies = null,
-            List<AreaCell> hazards = null)
+            List<AreaCell> hazards = null,
+            AreaCell? supplyCell = null,
+            AreaCell? challengeCell = null)
         {
             if (grid == null)
                 throw new ArgumentNullException(nameof(grid));
@@ -64,6 +66,8 @@ namespace NeonVoid.Missions.Generation
             Extraction = extraction;
             _enemies = enemies ?? new List<AreaEnemySpawn>();
             _hazards = hazards ?? new List<AreaCell>();
+            SupplyCell = supplyCell;
+            ChallengeCell = challengeCell;
         }
 
         public AreaSpec Spec { get; }
@@ -116,6 +120,16 @@ namespace NeonVoid.Missions.Generation
         /// </summary>
         public IReadOnlyList<AreaCell> Hazards => _hazards;
 
+        /// <summary>Optional one-use recovery station, absent on legacy or crowded layouts.</summary>
+        public AreaCell? SupplyCell { get; }
+
+        /// <summary>Version 7 offers a choice instead of automatically consuming healing.</summary>
+        public bool SelectableSupply => Spec.GeneratorVersion >= 7 && SupplyCell.HasValue;
+        public bool FieldSkillSupply => Spec.GeneratorVersion >= 8 && SupplyCell.HasValue;
+
+        /// <summary>Optional elite-room reward terminal. Uses existing enemy population.</summary>
+        public AreaCell? ChallengeCell { get; }
+
         /// <summary>정예 among them. GDD v1 section 5.4 budgets three per area.</summary>
         public int EliteCount
         {
@@ -148,6 +162,8 @@ namespace NeonVoid.Missions.Generation
                 yield return Boss;
                 yield return Purification;
                 yield return Extraction;
+                if (SupplyCell.HasValue) yield return SupplyCell.Value;
+                if (ChallengeCell.HasValue) yield return ChallengeCell.Value;
 
                 for (int i = 0; i < _enemies.Count; ++i)
                     yield return _enemies[i].Cell;
@@ -172,7 +188,9 @@ namespace NeonVoid.Missions.Generation
         public string ReceiptLine() =>
             $"gen=v{Spec.GeneratorVersion};key={Spec.GenerationKey};effectiveSeed={EffectiveSeed};" +
             $"attempts={AttemptsUsed};rooms={_rooms.Count};walkable={Grid.WalkableCount};" +
-            $"enemies={_enemies.Count};elites={EliteCount}";
+            $"enemies={_enemies.Count};elites={EliteCount}" +
+            (Spec.GeneratorVersion >= 5 ? $";supply={(SupplyCell.HasValue ? SupplyCell.Value.ToString() : "none")}" : string.Empty) +
+            (Spec.GeneratorVersion >= 6 ? $";challenge={(ChallengeCell.HasValue ? ChallengeCell.Value.ToString() : "none")}" : string.Empty);
 
         public override string ToString() => ReceiptLine();
     }

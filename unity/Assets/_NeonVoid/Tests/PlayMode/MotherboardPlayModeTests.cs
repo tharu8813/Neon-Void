@@ -230,12 +230,24 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return _arena.Tick(DwellTicks + 2);
             AreaBuildResult area = _motherboard.CurrentArea;
             GameObject areaRoot = area.Root;
+            Vector3 areaPosition = area.Origin + area.Layout.WorldPositionOf(area.Layout.Start);
+            Vector2 oldPoint = new Vector2(areaPosition.x, areaPosition.z);
+            Assert.IsTrue(NeonVoid.Player.CameraPlaceBounds.TryFind(oldPoint, out _));
+            bool observedLeave = false;
+            _motherboard.AreaLeft += hardware =>
+            {
+                observedLeave = true;
+                Assert.IsFalse(NeonVoid.Player.CameraPlaceBounds.TryFind(oldPoint, out _),
+                    "old camera bounds survived the synchronous area retirement");
+                Assert.IsNull(_motherboard.CurrentArea);
+            };
 
             yield return ClearTheStandingArea();
 
             Assert.IsTrue(Flow.TryReturnToMotherboard(), Flow.LastRefusal);
             yield return _arena.Tick(2);
 
+            Assert.IsTrue(observedLeave);
             Assert.IsNull(_motherboard.CurrentArea, "the area is still standing");
             Assert.IsTrue(areaRoot == null, "the area's objects were left in the scene");
             Assert.AreEqual(MissionFlowPhase.Motherboard, Flow.Phase);

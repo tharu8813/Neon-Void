@@ -1,5 +1,6 @@
 using System;
 using NeonVoid.Combat.Status;
+using NeonVoid.Missions;
 
 namespace NeonVoid.Combat.AI
 {
@@ -58,6 +59,28 @@ namespace NeonVoid.Combat.AI
         /// <summary>Ticks before its projectile despawns.</summary>
         public int ProjectileLifetimeTicks;
 
+        // Zero-initialized legacy archetypes retain one shot and the original 60-degree
+        // contact half-angle. Values below are draft data, not new permanent rules.
+        public int ProjectileCount;
+        public float ProjectileSpreadDegrees;
+        public float ContactHalfAngleDegrees;
+        public float ContactSlowMagnitude;
+        public int ContactSlowTicks;
+        public float AllyRegenerationMagnitude;
+        public int AllyRegenerationTicks;
+
+        public int EffectiveProjectileCount => Math.Max(1, ProjectileCount);
+        public float EffectiveContactHalfAngle => ContactHalfAngleDegrees > 0f ? ContactHalfAngleDegrees : 60f;
+
+        public float ProjectileAngleAt(int index)
+        {
+            if (index < 0 || index >= EffectiveProjectileCount)
+                throw new ArgumentOutOfRangeException(nameof(index));
+            return (index - (EffectiveProjectileCount - 1) * 0.5f) * ProjectileSpreadDegrees;
+        }
+
+        public float ContactFacingDot => (float)Math.Cos(EffectiveContactHalfAngle * Math.PI / 180.0);
+
         /// <summary>The buff a support hands its allies, or None.</summary>
         public StatusEffectId SupportStatus;
 
@@ -91,6 +114,21 @@ namespace NeonVoid.Combat.AI
                 throw new InvalidOperationException("An archetype needs its docs/01 id for traceability.");
 
             Brain.Validate();
+            if (ProjectileCount < 0 || ProjectileCount > 5 ||
+                float.IsNaN(ProjectileSpreadDegrees) || float.IsInfinity(ProjectileSpreadDegrees) ||
+                ProjectileSpreadDegrees < 0f || ProjectileSpreadDegrees > 30f ||
+                (EffectiveProjectileCount > 1 && (AttackMode != EnemyAttackMode.Projectile ||
+                    ProjectileSpreadDegrees <= 0f)))
+                throw new InvalidOperationException($"{DocumentId}: invalid projectile fan.");
+            if (float.IsNaN(ContactHalfAngleDegrees) || float.IsInfinity(ContactHalfAngleDegrees) ||
+                ContactHalfAngleDegrees < 0f || ContactHalfAngleDegrees > 90f ||
+                float.IsNaN(ContactSlowMagnitude) || ContactSlowMagnitude < 0f || ContactSlowMagnitude > 0.5f ||
+                (ContactSlowMagnitude > 0f && (AttackMode != EnemyAttackMode.Contact || ContactSlowTicks < 1)))
+                throw new InvalidOperationException($"{DocumentId}: invalid contact pattern.");
+            if (float.IsNaN(AllyRegenerationMagnitude) || float.IsInfinity(AllyRegenerationMagnitude) ||
+                AllyRegenerationMagnitude < 0f ||
+                (AllyRegenerationMagnitude > 0f && (!Brain.UsesSupport || AllyRegenerationTicks < 1)))
+                throw new InvalidOperationException($"{DocumentId}: invalid regeneration support.");
 
             if (MoveSpeedUnitsPerSecond < 0f || float.IsNaN(MoveSpeedUnitsPerSecond))
                 throw new InvalidOperationException($"{DocumentId}: movement speed must be finite and not negative.");
@@ -157,6 +195,52 @@ namespace NeonVoid.Combat.AI
             EnemyArchetypeId.Guardian => Guardian(),
             _ => Chaser(),
         };
+
+        /// <summary>Hardware-specific behaviour applied to generated enemies only.
+        /// Existing prototype archetypes retain their original contract.</summary>
+        public static EnemyArchetype ForHardware(HardwareId hardware, EnemyArchetypeId role, int purified)
+        {
+            if (!HardwareIds.IsArea(hardware)) throw new ArgumentOutOfRangeException(nameof(hardware));
+            if (purified < 0 || purified >= HardwareIds.All.Length)
+                throw new ArgumentOutOfRangeException(nameof(purified));
+            EnemyArchetype value = Of(role);
+            switch (hardware)
+            {
+                case HardwareId.Cpu when role == EnemyArchetypeId.Chaser:
+                    value.WindupTicks = 18;
+                    value.Brain.AttackIntervalTicks = 54;
+                    value.ContactHalfAngleDegrees = 45f;
+                    break;
+                case HardwareId.Gpu when role == EnemyArchetypeId.Ranged:
+                    value.ProjectileCount = purified >= 2 ? 5 : 3;
+                    value.ProjectileSpreadDegrees = 14f;
+                    value.WindupTicks = 36;
+                    value.Brain.AttackIntervalTicks = 108;
+                    value.ProjectileSpeedUnitsPerSecond = 10f;
+                    break;
+                case HardwareId.Ram when role == EnemyArchetypeId.Support:
+                    value.SupportMagnitude = 0.20f;
+                    value.AllyRegenerationMagnitude = 0.6f;
+                    value.AllyRegenerationTicks = 120;
+                    break;
+                case HardwareId.Ssd when role == EnemyArchetypeId.Charger:
+                    value.Brain.ChargeTelegraphTicks = 30;
+                    value.Brain.ChargeSpeedMultiplier = 4.8f;
+                    value.Brain.ChargeRecoverTicks = 54;
+                    break;
+                case HardwareId.Ssd when role == EnemyArchetypeId.Ranged:
+                    value.ProjectileSpeedUnitsPerSecond = 17f;
+                    value.WindupTicks = 24;
+                    break;
+                case HardwareId.Hdd when role == EnemyArchetypeId.Guardian:
+                    value.ContactHalfAngleDegrees = 80f;
+                    value.ContactSlowMagnitude = 0.20f;
+                    value.ContactSlowTicks = 60;
+                    value.WindupTicks = 48;
+                    break;
+            }
+            return value;
+        }
 
         /// <summary>`enemy.chaser` - 접근·접촉. The values P2-01 was verified with.</summary>
         public static EnemyArchetype Chaser() => new EnemyArchetype

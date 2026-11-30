@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from run_unity_local import ROOT, git
+from run_unity_local import ROOT, git, verify_editor_version
 from verify_balance_trials import EXPORT_TEST, validate, write_comparison
 
 
@@ -45,6 +45,7 @@ def run(root, editor, evidence_dir=None):
         evidence["exit_code"] = result.returncode
         if result.returncode != 0:
             raise ValueError(f"Unity exited {result.returncode}")
+        evidence["actual_editor_version"] = verify_editor_version(log, version)
         reports = validate(directory, native, version)
         if git(root, "rev-parse", "HEAD") != head or git(
                 root, "status", "--porcelain", "--untracked-files=all"):

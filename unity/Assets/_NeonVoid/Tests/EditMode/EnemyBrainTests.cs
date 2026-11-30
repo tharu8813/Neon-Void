@@ -42,6 +42,143 @@ namespace NeonVoid.Tests
             Assert.IsFalse(EnemyBrain.Decide(ref state,empty,Config()).HasTarget);
         }
 
+        [Test]
+        public void AttackPressureSpacesStartsAndServesWaitingActorsInOrder()
+        {
+            var pressure = new EnemyAttackPressure(2, 2);
+            Assert.IsTrue(pressure.TryBegin(1, 0));
+            Assert.IsFalse(pressure.TryBegin(2, 0));
+            Assert.IsFalse(pressure.TryBegin(3, 0));
+            Assert.IsFalse(pressure.TryBegin(3, 1));
+            Assert.IsFalse(pressure.TryBegin(2, 1));
+            Assert.IsFalse(pressure.TryBegin(3, 2));
+            Assert.IsTrue(pressure.TryBegin(2, 2));
+            Assert.AreEqual(2, pressure.ActiveCount);
+            Assert.IsFalse(pressure.TryBegin(3, 3));
+            Assert.IsFalse(pressure.TryBegin(3, 4));
+            pressure.Release(1);
+            Assert.IsFalse(pressure.TryBegin(1, 4), "a recently finished actor cannot cut the queue");
+            Assert.IsTrue(pressure.TryBegin(3, 4));
+            Assert.AreEqual(2, pressure.ActiveCount);
+        }
+
+        [Test]
+        public void AttackPressureDiscardsCancelledAndStaleWaiters()
+        {
+            var pressure = new EnemyAttackPressure(1, 0);
+            Assert.IsTrue(pressure.TryBegin(1, 0));
+            Assert.IsFalse(pressure.TryBegin(2, 0));
+            Assert.IsFalse(pressure.TryBegin(3, 0));
+            pressure.Release(2);
+            pressure.Release(1);
+            Assert.IsTrue(pressure.TryBegin(4, 3), "a vanished waiter must not block the area");
+            Assert.AreEqual(0, pressure.WaitingCount);
+            Assert.AreEqual(2, EnemyAttackPressure.ForArea(0).Capacity);
+            Assert.AreEqual(3, EnemyAttackPressure.ForArea(2).Capacity);
+        }
+
+        [Test]
+        public void DeniedAttackDoesNotSpendCooldownOrSuppressSupport()
+        {
+            var state = EnemyBrainState.Fresh();
+            var config = EnemyBrainConfig.Support();
+            var perception = See(Vector2.zero, Alive(Player, 1f, 0f));
+            var denied = EnemyBrain.Decide(ref state, perception, config, allowNewAttack: false);
+            Assert.IsFalse(denied.WantsAttack);
+            Assert.IsTrue(denied.WantsSupport);
+            Assert.AreEqual(0, state.AttackCooldownTicks);
+            var accepted = EnemyBrain.Decide(ref state, perception, config);
+            Assert.IsTrue(accepted.WantsAttack);
+            Assert.IsFalse(accepted.WantsSupport);
+        }
+
+        [Test]
+        public void DeniedChargeWaitsWithoutWarningButExistingChargeContinues()
+        {
+            var state = EnemyBrainState.Fresh();
+            var config = EnemyBrainConfig.Charger();
+            var perception = See(Vector2.zero, Alive(Player, 4f, 0f));
+            var denied = EnemyBrain.Decide(ref state, perception, config, allowNewAttack: false);
+            Assert.AreEqual(EnemyChargePhase.None, denied.ChargePhase);
+            Assert.AreEqual(0, state.AttackCooldownTicks);
+            Assert.AreEqual(EnemyChargePhase.Telegraph,
+                EnemyBrain.Decide(ref state, perception, config).ChargePhase);
+            Assert.AreEqual(EnemyChargePhase.Telegraph,
+                EnemyBrain.Decide(ref state, perception, config, allowNewAttack: false).ChargePhase);
+        }
+
+        [Test]
+        public void ChasersFanOutDeterministicallyWithoutLosingApproach()
+        {
+            var config = EnemyBrainConfig.Chaser();
+            var perception = See(Vector2.zero, Alive(Player, 4f, 0f));
+            var state = EnemyBrainState.Fresh();
+            var intent = EnemyBrain.Decide(ref state, perception, config);
+            Vector2 a = EnemyTacticalSteering.Direction(intent, perception, config, EnemyArchetypeId.Chaser, 0);
+            Vector2 b = EnemyTacticalSteering.Direction(intent, perception, config, EnemyArchetypeId.Chaser, 1);
+            Assert.Greater(a.x, 0f);
+            Assert.Greater(b.x, 0f);
+            Assert.Greater(a.y, 0f);
+            Assert.Less(b.y, 0f);
+            Assert.AreEqual(a, EnemyTacticalSteering.Direction(intent, perception, config, EnemyArchetypeId.Chaser, 0));
+            Assert.AreEqual(intent.MoveXZ, EnemyTacticalSteering.Direction(intent, perception, config, EnemyArchetypeId.Chaser, -1));
+        }
+
+        [TestCase(EnemyArchetypeId.Ranged, 8f)]
+        [TestCase(EnemyArchetypeId.Support, 10f)]
+        public void RearLineRolesStrafeWithinBandButRetreatWhenCrowded(EnemyArchetypeId role, float distance)
+        {
+            var config = role == EnemyArchetypeId.Ranged ? EnemyBrainConfig.Ranged() : EnemyBrainConfig.Support();
+            var state = EnemyBrainState.Fresh();
+            var perception = See(Vector2.zero, Alive(Player, distance, 0f));
+            var intent = EnemyBrain.Decide(ref state, perception, config, allowNewAttack: false);
+            Assert.AreEqual(Vector2.zero, intent.MoveXZ);
+            Vector2 move = EnemyTacticalSteering.Direction(intent, perception, config, role, 0);
+            Assert.AreEqual(0f, move.x, 0.0001f);
+            Assert.Greater(move.y, 0f);
+
+            perception = See(Vector2.zero, Alive(Player, 1f, 0f));
+            intent = EnemyBrain.Decide(ref state, perception, config, allowNewAttack: false);
+            Assert.Less(intent.MoveXZ.x, 0f);
+            Assert.AreEqual(intent.MoveXZ, EnemyTacticalSteering.Direction(intent, perception, config, role, 0));
+        }
+
+        [Test]
+        public void SteeringNeverOverridesAttackRootStunOrOccludedApproach()
+        {
+            var config = EnemyBrainConfig.Chaser().ForScene(true);
+            var state = EnemyBrainState.Fresh();
+            var perception = See(Vector2.zero, Alive(Player, 2f, 0f));
+            var attack = EnemyBrain.Decide(ref state, perception, config);
+            Assert.IsTrue(attack.WantsAttack);
+            Assert.AreEqual(attack.MoveXZ, EnemyTacticalSteering.Direction(attack, perception, config, EnemyArchetypeId.Chaser, 0));
+            var idle = new EnemyIntent(Vector2.zero, 1f, Vector2.right, false, Player);
+            var rooted = new EnemyPerception(Vector2.zero, perception.Candidates, rooted: true);
+            var stunned = new EnemyPerception(Vector2.zero, perception.Candidates, stunned: true);
+            Assert.AreEqual(Vector2.zero, EnemyTacticalSteering.Direction(idle, rooted, config, EnemyArchetypeId.Chaser, 0));
+            Assert.AreEqual(Vector2.zero, EnemyTacticalSteering.Direction(idle, stunned, config, EnemyArchetypeId.Chaser, 0));
+
+            var hidden = See(Vector2.zero, new PerceivedActor(Player, new Vector2(4f, 0f), true, false));
+            var approach = EnemyBrain.Decide(ref state, hidden, config);
+            Assert.AreEqual(Vector2.right, approach.MoveXZ);
+            Assert.AreEqual(approach.MoveXZ, EnemyTacticalSteering.Direction(approach, hidden, config, EnemyArchetypeId.Chaser, 0));
+        }
+
+        [Test]
+        public void GuardianAndChargePhasesKeepAuthoredMovement()
+        {
+            var config = EnemyBrainConfig.Charger();
+            var perception = See(Vector2.zero, Alive(Player, 4f, 0f));
+            foreach (EnemyChargePhase phase in new[] { EnemyChargePhase.Telegraph, EnemyChargePhase.Dashing, EnemyChargePhase.Recover })
+            {
+                var intent = new EnemyIntent(Vector2.right, 1f, Vector2.right, false, Player, phase);
+                Assert.AreEqual(intent.MoveXZ, EnemyTacticalSteering.Direction(intent, perception, config, EnemyArchetypeId.Charger, 0));
+                Assert.AreEqual(intent.MoveXZ, EnemyTacticalSteering.Direction(intent, perception, config, EnemyArchetypeId.Chaser, 0));
+            }
+            var hold = new EnemyIntent(Vector2.zero, 1f, Vector2.right, false, Player);
+            Assert.AreEqual(Vector2.zero, EnemyTacticalSteering.Direction(hold, perception, EnemyBrainConfig.Chaser(), EnemyArchetypeId.Guardian, 0));
+        }
+
         // --- targeting ---------------------------------------------------------------------
 
         [Test]
@@ -185,6 +322,38 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void SceneContactPolicyApproachesCoverRatherThanAttackingThroughIt()
+        {
+            var original = EnemyBrainConfig.Chaser();
+            var config = original.ForScene(true);
+            var state = EnemyBrainState.Fresh();
+            var perception = See(Vector2.zero, new PerceivedActor(Player, new Vector2(1.8f, 0f), true, false));
+            var intent = EnemyBrain.Decide(ref state, perception, config);
+            Assert.IsFalse(intent.WantsAttack);
+            Assert.Greater(intent.MoveXZ.x, 0f);
+            Assert.AreEqual(0, state.AttackCooldownTicks);
+            Assert.IsFalse(original.RequiresLineOfSight);
+            Assert.IsFalse(original.ForScene(false).RequiresLineOfSight);
+        }
+
+        [Test]
+        public void ChargePolicyAlwaysRequiresClearSightEvenOutsideGeneratedArea()
+        {
+            var config = EnemyBrainConfig.Charger().ForScene(false);
+            Assert.IsTrue(config.RequiresLineOfSight);
+            var state = EnemyBrainState.Fresh();
+            var blocked = See(Vector2.zero, new PerceivedActor(Player, new Vector2(6f, 0f), true, false));
+            var clear = See(Vector2.zero, Alive(Player, 6f, 0f));
+            var first = EnemyBrain.Decide(ref state, blocked, config);
+            Assert.AreEqual(EnemyChargePhase.None, first.ChargePhase);
+            Assert.IsFalse(first.WantsAttack);
+            Assert.Greater(first.MoveXZ.x, 0f);
+            Assert.AreEqual(EnemyChargePhase.Telegraph, EnemyBrain.Decide(ref state, clear, config).ChargePhase);
+            Assert.AreEqual(EnemyChargePhase.None, EnemyBrain.Decide(ref state, blocked, config).ChargePhase);
+            Assert.Greater(state.AttackCooldownTicks, 0);
+        }
+
+        [Test]
         public void AContactArchetypeIgnoresLineOfSightEntirely()
         {
             // A chaser is already limited by having to reach its target; casting a ray for it
@@ -209,6 +378,40 @@ namespace NeonVoid.Tests
             Assert.DoesNotThrow(() => EnemyArchetypeCatalog.Ranged().Validate());
             Assert.AreEqual("enemy.chaser", EnemyArchetypeCatalog.Chaser().DocumentId);
             Assert.AreEqual("enemy.ranged", EnemyArchetypeCatalog.Ranged().DocumentId);
+        }
+
+        [Test]
+        public void HardwarePatternsAreDistinctAndEveryProfileValidates()
+        {
+            foreach (var hardware in NeonVoid.Missions.HardwareIds.All)
+            foreach (EnemyArchetypeId role in System.Enum.GetValues(typeof(EnemyArchetypeId)))
+            for (int stage = 0; stage < 5; stage++)
+                EnemyArchetypeCatalog.ForHardware(hardware, role, stage).Validate();
+
+            var cpu = EnemyArchetypeCatalog.ForHardware(NeonVoid.Missions.HardwareId.Cpu, EnemyArchetypeId.Chaser, 0);
+            var gpu = EnemyArchetypeCatalog.ForHardware(NeonVoid.Missions.HardwareId.Gpu, EnemyArchetypeId.Ranged, 0);
+            var ram = EnemyArchetypeCatalog.ForHardware(NeonVoid.Missions.HardwareId.Ram, EnemyArchetypeId.Support, 0);
+            var ssd = EnemyArchetypeCatalog.ForHardware(NeonVoid.Missions.HardwareId.Ssd, EnemyArchetypeId.Charger, 0);
+            var hdd = EnemyArchetypeCatalog.ForHardware(NeonVoid.Missions.HardwareId.Hdd, EnemyArchetypeId.Guardian, 0);
+            Assert.AreEqual(45f, cpu.EffectiveContactHalfAngle);
+            Assert.AreEqual(3, gpu.EffectiveProjectileCount);
+            Assert.Greater(ram.AllyRegenerationMagnitude, 0f);
+            Assert.Greater(ssd.Brain.ChargeSpeedMultiplier, EnemyArchetypeCatalog.Charger().Brain.ChargeSpeedMultiplier);
+            Assert.AreEqual(80f, hdd.EffectiveContactHalfAngle);
+            Assert.Greater(hdd.ContactSlowMagnitude, 0f);
+        }
+
+        [TestCase(0, 3)]
+        [TestCase(2, 5)]
+        public void GpuFanIsSymmetricAndSharesOneAttackBudget(int stage, int count)
+        {
+            var gpu = EnemyArchetypeCatalog.ForHardware(NeonVoid.Missions.HardwareId.Gpu, EnemyArchetypeId.Ranged, stage);
+            Assert.AreEqual(count, gpu.EffectiveProjectileCount);
+            Assert.AreEqual(0f, gpu.ProjectileAngleAt(count / 2));
+            for (int i = 0; i < count; i++)
+                Assert.AreEqual(-gpu.ProjectileAngleAt(count - i - 1), gpu.ProjectileAngleAt(i), 0.001f);
+            var request = NeonVoid.Combat.DamageRequest.BasicAttack(gpu.AdRatio);
+            Assert.AreEqual(request.AdRatio, request.Scaled(1f / count).AdRatio * count, 0.001f);
         }
 
         [Test]
@@ -335,6 +538,20 @@ namespace NeonVoid.Tests
 
             Assert.IsTrue(EnemyBrain.Decide(ref state, inRange, config).WantsAttack,
                 "The enemy never attacked again.");
+        }
+
+        [Test]
+        public void ExistingWindupDoesNotSpendAnotherAttackCooldown()
+        {
+            var config = Config();
+            config.AttackIntervalTicks = 1;
+            var state = EnemyBrainState.Fresh();
+            var perception = See(Vector2.zero, Alive(Player, 1.8f, 0f));
+            Assert.IsTrue(EnemyBrain.Decide(ref state, perception, config).WantsAttack);
+            for (int i = 0; i < 5; i++)
+                Assert.IsFalse(EnemyBrain.Decide(ref state, perception, config, attackWindup: true).WantsAttack);
+            Assert.AreEqual(0, state.AttackCooldownTicks);
+            Assert.IsTrue(EnemyBrain.Decide(ref state, perception, config).WantsAttack);
         }
 
         [Test]

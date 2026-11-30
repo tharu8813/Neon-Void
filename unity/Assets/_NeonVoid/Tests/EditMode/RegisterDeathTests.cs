@@ -551,6 +551,69 @@ namespace NeonVoid.Tests
             StringAssert.Contains("settlement policy threw", ack.FailureReason);
         }
 
+        [Test]
+        public void ACommittedDeathReplayDoesNotDependOnSettlementPolicyStillWorking()
+        {
+            var report = new DeathReport(DeathId.For(1L, 1, 1), 60L);
+            var first = new SaveDeathCommitService(_store);
+            first.RequestDeathCommit(report);
+            Assert.IsTrue(first.LastCommit.Acknowledged);
+            string receipt = first.LastCommit.Result;
+
+            var reopened = new SaveStore(_files, _layout);
+            reopened.Open();
+            var retry = new SaveDeathCommitService(reopened, new ThrowingSettlement());
+            DeathCommitAck ack = default;
+            retry.CommitCompleted += a => ack = a;
+            retry.RequestDeathCommit(report);
+
+            Assert.IsTrue(ack.Succeeded, ack.FailureReason);
+            Assert.IsTrue(ack.VaccineSurvived);
+            Assert.AreEqual(SaveCommitVerdict.AlreadyApplied, retry.LastCommit.Verdict);
+            Assert.AreEqual(receipt, retry.LastCommit.Result);
+            Assert.AreEqual(1, reopened.Snapshot.vaccine.deathCount);
+            Assert.AreEqual(2, reopened.Snapshot.vaccine.copiesRemaining);
+        }
+
+        [Test]
+        public void FailedSettlementReplacesPreviousSuccessfulServiceResult()
+        {
+            var policy = new ToggleSettlement();
+            var service = new SaveDeathCommitService(_store, policy);
+            var acks = new List<DeathCommitAck>();
+            service.CommitCompleted += acks.Add;
+            service.RequestDeathCommit(new DeathReport(DeathId.For(1L, 1, 1), 60L));
+            Assert.IsTrue(service.LastCommit.Acknowledged);
+
+            Assert.IsTrue(_store.Commit(new AllocateRunIdCommand("session-2")).Acknowledged);
+            var next = new DeathReport(DeathId.For(2L, 1, 1), 120L);
+            policy.Throw = true;
+            service.RequestDeathCommit(next);
+            Assert.IsFalse(acks[1].Succeeded);
+            Assert.AreEqual(SaveCommitVerdict.Rejected, service.LastCommit.Verdict);
+            Assert.IsFalse(service.LastCommit.Acknowledged);
+            StringAssert.Contains("settlement policy threw", service.LastCommit.Detail);
+            Assert.AreEqual(1, Vaccine.deathCount);
+            Assert.AreEqual(2, Vaccine.copiesRemaining);
+
+            policy.Throw = false;
+            service.RequestDeathCommit(next);
+            Assert.IsTrue(acks[2].Succeeded, acks[2].FailureReason);
+            Assert.AreEqual(SaveCommitVerdict.Committed, service.LastCommit.Verdict);
+            Assert.AreEqual(2, Vaccine.deathCount);
+            Assert.AreEqual(1, Vaccine.copiesRemaining);
+        }
+
+        private sealed class ToggleSettlement : IDeathSettlementSource
+        {
+            public bool Throw;
+            public DeathSettlement SettlementFor(in DeathReport report)
+            {
+                if (Throw) throw new InvalidOperationException("policy unavailable");
+                return DeathSettlement.None;
+            }
+        }
+
         private sealed class ThrowingSettlement : IDeathSettlementSource
         {
             public DeathSettlement SettlementFor(in DeathReport report) =>

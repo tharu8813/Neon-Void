@@ -27,6 +27,8 @@ namespace NeonVoid.Tests
 
         /// <summary>Paths that refuse to be read.</summary>
         public readonly HashSet<string> ReadDenied = new HashSet<string>(StringComparer.Ordinal);
+        public readonly HashSet<string> DeleteDenied = new HashSet<string>(StringComparer.Ordinal);
+        public readonly HashSet<string> DeleteIgnored = new HashSet<string>(StringComparer.Ordinal);
 
         /// <summary>Replace throws instead of replacing, as if the process died mid-rename.</summary>
         public bool ReplaceFails { get; set; }
@@ -109,7 +111,8 @@ namespace NeonVoid.Tests
         public void Delete(string path)
         {
             LegacyDataGuard.Assert(path);
-            _files.Remove(path);
+            if (DeleteDenied.Contains(path)) throw new SaveIoException($"delete denied: {path}");
+            if (!DeleteIgnored.Contains(path)) _files.Remove(path);
         }
 
         public void EnsureDirectory(string directory) => _directories.Add(directory);

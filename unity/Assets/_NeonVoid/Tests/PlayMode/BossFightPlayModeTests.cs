@@ -77,6 +77,60 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return _arena.Tick(1);
         }
 
+        [UnityTest]
+        public IEnumerator BossFeedbackTracksOnlyLiveLocalHostilesAndReleasesOnDisableOrDefeat()
+        {
+            yield return Arena();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            var host = _arena.Track(new GameObject("Boss feedback lifecycle"));
+            host.SetActive(false);
+            var feedback = host.AddComponent<ScreenShakeFeedback>();
+            feedback.Configure(null, _arena.Player);
+            host.SetActive(true);
+            var hit = new DamageRequest { Flat = 1f, Type = DamageType.True };
+
+            for (int i = 0; i < 3; i++)
+            {
+                _boss.ReceiveDamage(hit, _arena.Player.Stats);
+                _boss.ReceiveDamage(hit, _arena.Player.Stats);
+                Assert.AreEqual(1, feedback.TrackedBossCount, "duplicate hits must not duplicate listeners");
+                _brain.enabled = false;
+                Assert.AreEqual(0, feedback.TrackedBossCount);
+                _boss.ReceiveDamage(hit, _arena.Player.Stats);
+                Assert.AreEqual(0, feedback.TrackedBossCount, "disabled brain must not be watched");
+                _brain.enabled = true;
+            }
+
+            _boss.ReceiveDamage(hit, _arena.Player.Stats);
+            Assert.AreEqual(1, feedback.TrackedBossCount);
+            feedback.enabled = false;
+            Assert.AreEqual(0, feedback.TrackedBossCount);
+            feedback.enabled = true;
+            _boss.ReceiveDamage(hit, _arena.Player.Stats);
+            Assert.AreEqual(1, feedback.TrackedBossCount);
+
+            var ally = _arena.SpawnEnemyNear(_boss, "Friendly brain", 8f);
+            ally.Configure(PrototypeArena.PlayerTeam, PrototypeArena.EnemyStats());
+            ally.gameObject.AddComponent<AreaBossBrain>();
+            ally.ReceiveDamage(hit, _arena.Player.Stats);
+            Assert.AreEqual(1, feedback.TrackedBossCount, "allied brain must not subscribe");
+
+            hit.Flat = _boss.Health.Max * 2f;
+            _boss.ReceiveDamage(hit, _arena.Player.Stats);
+            Assert.IsFalse(_boss.IsAlive);
+            Assert.AreEqual(0, feedback.TrackedBossCount, "defeat must release even before map teardown");
+
+            var next = _arena.SpawnEnemyNear(_arena.Player, "Next boss", 12f);
+            next.gameObject.AddComponent<AreaBossBrain>();
+            hit.Flat = 1f;
+            next.ReceiveDamage(hit, _arena.Player.Stats);
+            Assert.AreEqual(1, feedback.TrackedBossCount);
+            UnityEngine.Object.Destroy(next.gameObject);
+            yield return _arena.Tick(2);
+            Assert.AreEqual(0, feedback.TrackedBossCount, "destroyed brain must not be retained");
+        }
+
         /// <summary>Ticks until the boss has an attack on screen, or fails.</summary>
         private IEnumerator TickToTelegraph(int limit = 400)
         {
@@ -861,6 +915,41 @@ namespace NeonVoid.Tests.PlayModeTests
                     covered, hurt,
                     $"{telegraph.Pattern.Name}: the telegraph said {covered} and the health bar said {hurt}");
             }
+        }
+
+        [UnityTest]
+        public IEnumerator GpuPrecisionZoneCapturesGroundAndHitsOnlyThoseWhoStay()
+        {
+            yield return Arena(AreaBossCatalog.RenderObserver(), "렌더 옵저버");
+            _arena.WithoutPlugins();
+            for (int i = 0; i < 3; ++i)
+            {
+                yield return TickToTelegraph();
+                if (_brain.TryGetTelegraph(out BossTelegraph next) && next.Pattern.TargetGround)
+                    break;
+                yield return TickToResolve();
+            }
+            Assert.IsTrue(_brain.TryGetTelegraph(out BossTelegraph warning));
+            Assert.IsTrue(warning.Pattern.TargetGround);
+            Assert.AreEqual("정밀 장판", warning.Pattern.Name);
+            Assert.AreEqual(PlayerXZ, warning.OriginXZ);
+            Assert.AreEqual(Vector2.zero, warning.FacingXZ);
+            Vector3 captured = _arena.Player.transform.position;
+            var dummyObject = _arena.Track(new GameObject("stayed in precision zone"));
+            dummyObject.transform.position = captured;
+            var dummy = dummyObject.AddComponent<CombatActor>();
+            dummy.Configure(PrototypeArena.PlayerTeam, CombatStats.StartingVaccine());
+
+            TeleportPlayer(captured + Vector3.right * (warning.Pattern.RangeUnits + 2f));
+            yield return _arena.Tick(1);
+            Assert.IsTrue(_brain.TryGetTelegraph(out BossTelegraph afterMove));
+            Assert.AreEqual(warning.OriginXZ, afterMove.OriginXZ);
+            Assert.IsFalse(afterMove.Covers(PlayerXZ));
+            float playerBefore = _arena.Player.Health.Current;
+            float dummyBefore = dummy.Health.Current;
+            yield return TickToResolve();
+            Assert.AreEqual(playerBefore, _arena.Player.Health.Current);
+            Assert.Less(dummy.Health.Current, dummyBefore);
         }
 
         [UnityTest]

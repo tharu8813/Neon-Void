@@ -14,6 +14,7 @@ namespace NeonVoid.Combat.Projectiles
         public int CreatedCount {get;private set;}
         public int ReusedCount {get;private set;}
         public int RetainedCount=>_idle.Count;
+        internal bool IsRetained(LaserBeam beam) => _idle.Contains(beam);
         internal void Take(SimulationRunner runner,Vector3 position,Quaternion rotation,Vector3 size,float radius,Material fallback)
         {
             LaserBeam beam=null;

@@ -67,7 +67,9 @@ namespace NeonVoid.Missions
         [SerializeField, Min(0.1f)] private float consoleRadiusUnits = 2f;
 
         [Tooltip("[초안] ticks held at the console. 60 is one second.")]
-        [SerializeField, Min(1)] private int consoleDwellTicks = 60;
+        [SerializeField, Min(1)] private int consoleDwellTicks = DraftConsoleDwellTicks;
+
+        public const int DraftConsoleDwellTicks = 60;
 
         [Tooltip("[초안] how close counts as standing on the extraction pad.")]
         [SerializeField, Min(0.1f)] private float padRadiusUnits = 2.5f;
@@ -109,6 +111,178 @@ namespace NeonVoid.Missions
 
         /// <summary>Whether <see cref="MissionFlow.TryEnterArea"/> accepted this area.</summary>
         public bool HasEntered => _entered;
+
+        public const float DraftSupplyHealFraction = 0.25f;
+        public const float DraftSupplyReachUnits = 1.5f;
+        private Transform _supply;
+        private AreaRoomGate _supplyGate;
+        private bool _selectableSupply;
+        private bool _fieldSkillSupply;
+        private uint _fieldSkillSeed;
+        private bool _skillOfferResolved;
+        private NeonVoid.Combat.Skills.SkillAsset _skillOffer;
+        private NeonVoid.Combat.Skills.PlayerSkillCaster _fieldCaster;
+        private Plugins.RewardDirector _supplyRewards;
+        public bool SupplyConsumed { get; private set; }
+
+        public void ConfigureSupply(Transform station, AreaRoomGate gate, bool selectable = false,
+            bool fieldSkill = false, uint seed = 0)
+        {
+            _supply = station;
+            _supplyGate = gate;
+            _selectableSupply = selectable;
+            _fieldSkillSupply = fieldSkill;
+            _fieldSkillSeed = seed;
+        }
+
+        private NeonVoid.Combat.CombatActor EligibleSupplyActor()
+        {
+            if (!isActiveAndEnabled || !_entered || SupplyConsumed || _supply == null ||
+                player == null || Flow == null || Flow.Phase != MissionFlowPhase.InArea ||
+                Flow.CurrentArea != area ||
+                (_supplyGate != null && _supplyGate.AliveCount > 0) ||
+                !(DistanceToPlayer(_supply) <= DraftSupplyReachUnits))
+                return null;
+            var actor = player.GetComponent<NeonVoid.Combat.CombatActor>();
+            return actor != null && actor.IsAlive ? actor : null;
+        }
+
+        public bool SupplyChoiceAvailable => _selectableSupply && EligibleSupplyActor() != null;
+
+        public string SupplyEventName => area switch
+        {
+            HardwareId.Cpu => "냉각 복구 단말",
+            HardwareId.Gpu => "렌더링 복구 캐시",
+            HardwareId.Ram => "메모리 백업 단말",
+            HardwareId.Ssd => "전송 복구 노드",
+            HardwareId.Hdd => "섹터 복구 단말",
+            _ => "복구 보급소"
+        };
+
+        public bool CanClaimSupplyHeal
+        {
+            get
+            {
+                var actor = EligibleSupplyActor();
+                return _selectableSupply && actor != null && actor.Health.Current < actor.Health.Max;
+            }
+        }
+
+        public bool CanClaimSupplyReroll
+        {
+            get
+            {
+                if (!SupplyChoiceAvailable) return false;
+                if (_supplyRewards == null)
+                    _supplyRewards = FindFirstObjectByType<Plugins.RewardDirector>();
+                return _supplyRewards != null && _supplyRewards.CanGrantSupplyReroll(area);
+            }
+        }
+
+        /// <summary>One deterministic unowned-in-this-run skill from the existing scene
+        /// library, resolved when the cleared station first becomes available.</summary>
+        public NeonVoid.Combat.Skills.SkillAsset SupplySkillOffer
+        {
+            get
+            {
+                if (!_fieldSkillSupply || !SupplyChoiceAvailable) return null;
+                if (_fieldCaster == null)
+                    _fieldCaster = player.GetComponent<NeonVoid.Combat.Skills.PlayerSkillCaster>();
+                if (_fieldCaster == null) return null;
+                if (!_skillOfferResolved)
+                {
+                    var library = FindFirstObjectByType<NeonVoid.Combat.Skills.SkillLibrary>();
+                    if (library == null) return null;
+                    var candidates = new List<NeonVoid.Combat.Skills.SkillAsset>();
+                    foreach (var asset in library.All)
+                        if (_fieldCaster.CanAcquireFieldSkill(mission, asset))
+                            candidates.Add(asset);
+                    candidates.Sort((a, b) => string.CompareOrdinal(a.DocumentKey, b.DocumentKey));
+                    if (candidates.Count > 0)
+                    {
+                        var rng = new DeterministicRng(_fieldSkillSeed ^ 0x51A117E5u);
+                        _skillOffer = candidates[rng.NextInt(0, candidates.Count)];
+                    }
+                    _skillOfferResolved = true;
+                }
+
+                return _fieldCaster.CanAcquireFieldSkill(mission, _skillOffer) ? _skillOffer : null;
+            }
+        }
+
+        public bool TryClaimSupplySkill(int slot, string expectedKey)
+        {
+            if (HasOutstandingRewards()) return false;
+            var offer = SupplySkillOffer;
+            if (offer == null || offer.DocumentKey != expectedKey ||
+                !_fieldCaster.TryAcquireFieldSkill(mission, offer, slot)) return false;
+            ConsumeSupply();
+            return true;
+        }
+
+        public bool TryClaimSupplyHeal()
+        {
+            if (!_selectableSupply) return false;
+            return HealFromSupply();
+        }
+
+        public bool TryClaimSupplyReroll()
+        {
+            if (!CanClaimSupplyReroll || !_supplyRewards.TryGrantSupplyReroll(area))
+                return false;
+            ConsumeSupply();
+            return true;
+        }
+
+        private bool HealFromSupply()
+        {
+            var actor = EligibleSupplyActor();
+            if (actor == null || actor.Health.Current >= actor.Health.Max) return false;
+            ConsumeSupply();
+            actor.Heal(actor.Health.Max * DraftSupplyHealFraction);
+            return true;
+        }
+
+        private void ConsumeSupply()
+        {
+            // Mark before healing: callbacks cannot consume the same station twice.
+            SupplyConsumed = true;
+            _supply.gameObject.SetActive(false);
+        }
+
+        private void TickSupply(MissionFlow flow)
+        {
+            // v5/v6 layouts retain their automatic heal; v7 requires an explicit choice.
+            if (!_selectableSupply) HealFromSupply();
+        }
+
+        private Transform _challenge;
+        private AreaRoomGate _challengeGate;
+        private Plugins.RewardDirector _challengeRewards;
+        public bool ChallengeConsumed { get; private set; }
+
+        public void ConfigureChallenge(Transform station, AreaRoomGate gate)
+        {
+            _challenge = station;
+            _challengeGate = gate;
+        }
+
+        private void TickChallenge(MissionFlow flow)
+        {
+            if (ChallengeConsumed || _challenge == null || _challengeGate == null ||
+                player == null || flow.Phase != MissionFlowPhase.InArea ||
+                flow.AreaPhase == AreaProgressPhase.Purified || _challengeGate.AliveCount != 0 ||
+                DistanceToPlayer(_challenge) > DraftSupplyReachUnits)
+                return;
+            var actor = player.GetComponent<NeonVoid.Combat.CombatActor>();
+            if (actor == null || !actor.IsAlive) return;
+            if (_challengeRewards == null)
+                _challengeRewards = FindFirstObjectByType<Plugins.RewardDirector>();
+            if (_challengeRewards == null || !_challengeRewards.TryOpenChallenge(area))
+                return;
+            ChallengeConsumed = true;
+            _challenge.gameObject.SetActive(false);
+        }
 
         /// <summary>소목표 still outstanding in this room.</summary>
         public int ObjectivesOutstanding
@@ -343,6 +517,8 @@ namespace NeonVoid.Missions
             if (flow == null)
                 return false;
 
+            if (HasOutstandingRewards()) return false;
+
             if (!_extractionArmed)
             {
                 Debug.LogWarning(
@@ -377,6 +553,8 @@ namespace NeonVoid.Missions
                 return;
 
             WakeNearbyRooms();
+            TickSupply(flow);
+            TickChallenge(flow);
             TickObjectives(flow);
             SyncBossGate(flow);
             TickPurificationConsole(flow);
@@ -467,6 +645,15 @@ namespace NeonVoid.Missions
                 return;
             }
 
+            // A late kill can level the mission while the pad is armed. Do not snapshot
+            // learning candidates until all card offers have been resolved.
+            if (HasOutstandingRewards())
+            {
+                _extractionRequested = false;
+                _learningOffered = false;
+                return;
+            }
+
             OfferTheLearningOnce();
 
             if (!TakeInteract())
@@ -485,6 +672,14 @@ namespace NeonVoid.Missions
         /// 의뢰 is over as far as picking up cards goes.
         /// </para>
         /// </summary>
+        private bool HasOutstandingRewards()
+        {
+            if (_challengeRewards == null)
+                _challengeRewards = FindFirstObjectByType<Plugins.RewardDirector>();
+            return _challengeRewards != null && _challengeRewards.Session != null &&
+                _challengeRewards.Session.IsOpen;
+        }
+
         private void OfferTheLearningOnce()
         {
             if (_learningOffered)
@@ -554,7 +749,7 @@ namespace NeonVoid.Missions
             if (input == null)
                 return requested;
 
-            return requested || input.LastConsumedCommand.InteractPressed;
+            return requested || (!input.CombatInputSuspended && input.LastConsumedCommand.InteractPressed);
         }
 
         /// <summary>
@@ -759,6 +954,14 @@ namespace NeonVoid.Missions
                 return;
             }
 
+            // Do not replace an outstanding optional reward with the mandatory one.
+            if (_challengeRewards != null && _challengeRewards.Session != null &&
+                _challengeRewards.Session.IsOpen && _challengeRewards.Session.IsChallenge)
+            {
+                _console.Reset();
+                return;
+            }
+
             if (!_console.Tick(DistanceToPlayer(purificationConsole)))
                 return;
 
@@ -788,7 +991,14 @@ namespace NeonVoid.Missions
             if (extractionPad == null)
                 return;
 
-            if (_pad.Tick(DistanceToPlayer(extractionPad)) && !_extractionArmed)
+            bool completed = _pad.Tick(DistanceToPlayer(extractionPad));
+            if (!_pad.IsSatisfied)
+            {
+                _extractionArmed = false;
+                return;
+            }
+
+            if (completed && !_extractionArmed)
             {
                 _extractionArmed = true;
                 Debug.Log(

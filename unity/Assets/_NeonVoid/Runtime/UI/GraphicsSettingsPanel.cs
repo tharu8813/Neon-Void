@@ -11,9 +11,10 @@ namespace NeonVoid.UI
     {
         public const float ConfirmSeconds=15f;
         private GraphicsSettingsStore _store;
-        private GraphicsOptions _committed=new GraphicsOptions(), _draft;
+        private GraphicsOptions _committed=new GraphicsOptions(), _draft, _preview;
         private bool _initialized, _pending;
-        private float _deadline;
+        private readonly System.Func<double> _now;
+        private double _deadline;
         private int _oldWidth,_oldHeight;
         private FullScreenMode _oldMode;
         private VisualElement _root,_controls;
@@ -21,6 +22,11 @@ namespace NeonVoid.UI
         private Button _apply,_confirm,_cancel;
         private string _message="";
         public bool Pending => _pending;
+
+        public GraphicsSettingsPanel(System.Func<double> now = null)
+        {
+            _now = now ?? (() => Time.realtimeSinceStartupAsDouble);
+        }
 
         public void Initialize(GlobalSettingsStore settings)
         {
@@ -38,17 +44,22 @@ namespace NeonVoid.UI
 
         public void Open(VisualElement root)
         {
-            if(root==null) return;
+            if(root==null || !_initialized) return;
             if(_root!=root)
             {
+                Close();
                 _root=root;
                 root.Clear();
                 _controls=new VisualElement();
                 root.Add(_controls);
                 _notice=new Label(); _notice.AddToClassList("graphics-notice"); root.Add(_notice);
-                _apply=new Button(Apply){text="적용"}; root.Add(_apply);
-                _confirm=new Button(Confirm){text="변경 유지"}; root.Add(_confirm);
-                _cancel=new Button(Revert){text="이전 화면 복원"}; root.Add(_cancel);
+                _apply=new Button(){text="적용"}; root.Add(_apply);
+                _confirm=new Button(){text="변경 유지"}; root.Add(_confirm);
+                _cancel=new Button(){text="이전 화면 복원"}; root.Add(_cancel);
+                var apply=_apply; var confirm=_confirm; var cancel=_cancel;
+                apply.clicked += () => { if(Owns(apply)) TryApply(_draft); };
+                confirm.clicked += () => { if(Owns(confirm)) Confirm(); };
+                cancel.clicked += () => { if(Owns(cancel) && _pending) Revert(); };
                 Rebuild();
             }
             Refresh();
@@ -76,13 +87,23 @@ namespace NeonVoid.UI
             Toggle("큰 글씨 (주요 안내 및 전투 정보)",_draft.largeText,v=>_draft.largeText=v);
             Toggle("고대비 (주요 패널 배경 및 텍스트)",_draft.highContrast,v=>_draft.highContrast=v);
             _controls.Add(new Label("보스·함정·돌진 경고는 항상 표시됩니다."){pickingMode=PickingMode.Ignore});
-            _controls.Add(new Button(()=>{_draft=new GraphicsOptions();Rebuild();}){text="그래픽 기본값"});
+            var reset=new Button(){text="그래픽 기본값"};
+            reset.clicked += () =>
+            {
+                if(!Owns(reset) || _pending) return;
+                _draft=new GraphicsOptions(); Rebuild();
+            };
+            _controls.Add(reset);
         }
 
         private DropdownField Choice(string label,string[] values,int index,System.Action<int> change)
         {
             var field=new DropdownField(label,new List<string>(values),Mathf.Max(0,index));
-            field.RegisterValueChangedCallback(e=>change(field.index));
+            field.RegisterValueChangedCallback(e=>
+            {
+                if(Owns(field) && !_pending && field.index>=0 && field.index<values.Length)
+                    change(field.index);
+            });
             _controls.Add(field);
             return field;
         }
@@ -90,51 +111,79 @@ namespace NeonVoid.UI
         private void Toggle(string label,bool value,System.Action<bool> change)
         {
             var field=new Toggle(label){value=value};
-            field.RegisterValueChangedCallback(e=>change(e.newValue));
+            field.RegisterValueChangedCallback(e=>
+            {
+                if(Owns(field) && !_pending) change(e.newValue);
+            });
             _controls.Add(field);
         }
 
-        private void Apply()
+        private bool Owns(VisualElement element)
         {
-            if(_pending || !_draft.Valid) return;
-            if(_draft.SameDisplay(_committed))
+            if(_root==null || element==null || element.panel==null ||
+                element.panel!=_root.panel || !element.enabledInHierarchy) return false;
+            for(var current=element; current!=null; current=current.parent)
+                if(ReferenceEquals(current,_root)) return true;
+            return false;
+        }
+
+        /// <summary>Stage an independent copy. A display change is not saved until confirmed.</summary>
+        public bool TryApply(GraphicsOptions requested)
+        {
+            if(_root==null || _pending || requested==null || !requested.Valid) return false;
+            _draft=requested.Copy();
+            _preview=_draft.Copy();
+            if(_preview.SameDisplay(_committed))
             {
-                PresentationOptions.ApplyEngine(_draft,false);
-                Commit();
-                return;
+                PresentationOptions.ApplyEngine(_preview,false);
+                return Commit();
             }
             _oldWidth=Screen.width; _oldHeight=Screen.height; _oldMode=Screen.fullScreenMode;
-            _pending=true; _deadline=Time.unscaledTime+ConfirmSeconds;
-            PresentationOptions.ApplyEngine(_draft,true);
+            _pending=true; _deadline=_now()+ConfirmSeconds;
+            PresentationOptions.ApplyEngine(_preview,true);
             Refresh();
+            return true;
         }
 
-        private void Confirm()
+        public bool Confirm()
         {
-            if(!_pending) return;
-            Commit();
+            if(!_pending || _root==null) return false;
+            // A queued click at or after the deadline is too late, even if the
+            // next update has not yet run the timeout handler.
+            if(_now()>=_deadline)
+            {
+                Revert();
+                return false;
+            }
+            return Commit();
         }
 
-        private void Commit()
+        private bool Commit()
         {
-            if(_store!=null && !_store.Save(_draft,out string detail))
+            if(_store!=null && !_store.Save(_preview,out string detail))
             {
                 Revert();
                 _message="저장 실패 · 이전 설정 복원: "+detail;
+                Refresh();
+                return false;
             }
-            else
-            {
-                _committed=_draft.Copy();
-                _pending=false;
-                _message=_store==null?"이번 실행에만 적용 (저장 미연결)":"그래픽 설정 저장 완료";
-            }
+
+            _committed=_preview.Copy();
+            _draft=_committed.Copy();
+            _preview=null;
+            _pending=false;
+            _message=_store==null?"이번 실행에만 적용 (저장 미연결)":"그래픽 설정 저장 완료";
+            Rebuild();
             Refresh();
+            return true;
         }
 
         public void Revert()
         {
+            if(!_initialized) return;
             bool display=_pending;
             _pending=false;
+            _preview=null;
             PresentationOptions.ApplyEngine(_committed,false);
             if(display && !Application.isEditor)
                 Screen.SetResolution(_oldWidth,_oldHeight,_oldMode);
@@ -147,13 +196,20 @@ namespace NeonVoid.UI
         public void Close()
         {
             if(_pending) Revert();
-            else if(_draft!=null) { _draft=_committed.Copy(); Rebuild(); }
+            else if(_draft!=null) _draft=_committed.Copy();
+            _preview=null;
+            // Retire the generated controls, including any callbacks captured
+            // by the old root. Open will always build a fresh view.
+            _root?.Clear();
+            _root=_controls=null;
+            _notice=null;
+            _apply=_confirm=_cancel=null;
         }
 
         public void Tick()
         {
             if(!_pending) return;
-            if(Time.unscaledTime>=_deadline) Revert();
+            if(_now()>=_deadline) Revert();
             else Refresh();
         }
 
@@ -164,7 +220,7 @@ namespace NeonVoid.UI
             _apply.SetEnabled(!_pending);
             _confirm.style.display=_pending?DisplayStyle.Flex:DisplayStyle.None;
             _cancel.style.display=_pending?DisplayStyle.Flex:DisplayStyle.None;
-            _notice.text=_pending?$"새 화면을 확인하세요 · {Mathf.CeilToInt(_deadline-Time.unscaledTime)}초 후 복원":_message;
+            _notice.text=_pending?$"새 화면을 확인하세요 · {System.Math.Max(0,System.Math.Ceiling(_deadline-_now()))}초 후 복원":_message;
         }
     }
 }

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using NeonVoid.Core;
+using NeonVoid.Combat.Projectiles;
+using NeonVoid.Combat;
 using NeonVoid.Player;
 using UnityEngine;
 
@@ -67,6 +69,7 @@ namespace NeonVoid.Missions
         private readonly HashSet<HubTerminalKind> _explained = new HashSet<HubTerminalKind>();
 
         private SimulationRunner _runner;
+        private MissionFlow _subscribedFlow;
         private GameObject _prototypeRoot;
         private Vector3 _hubStanding;
         private bool _interactRequested;
@@ -166,12 +169,26 @@ namespace NeonVoid.Missions
             }
 
             _runner.Register(this);
+            _subscribedFlow = Flow;
+            if (_subscribedFlow != null)
+                _subscribedFlow.MissionEnded += ClearEndedMissionStatus;
         }
 
         private void OnDisable()
         {
+            if (_subscribedFlow != null)
+                _subscribedFlow.MissionEnded -= ClearEndedMissionStatus;
+            _subscribedFlow = null;
             if (_runner != null)
                 _runner.Unregister(this);
+        }
+
+        private void ClearEndedMissionStatus()
+        {
+            // MissionEnded is only raised after the accepted terminal transition.
+            // Do not let a periodic effect from that run tick before hub relocation.
+            if (player != null)
+                player.GetComponent<CombatActor>()?.ClearMissionStatusEffects();
         }
 
         private void OnDestroy()
@@ -280,6 +297,16 @@ namespace NeonVoid.Missions
             if (mission == null || !mission.TryBeginNextMission())
                 return false;
 
+            // Only an accepted mission resets temporary combat state. Same-run area
+            // transitions deliberately retain cooldowns and status/plug-in progression.
+            CombatEffectPool.ClearActiveForTransition(_runner);
+            if (player != null)
+            {
+                player.GetComponent<CombatActor>()?.ResetMissionTransients();
+                player.GetComponent<AutoAttacker>()?.ResetMissionAttackState();
+                player.GetComponent<PlayerSimulationDriver>()?.ResetMissionMotion();
+            }
+
             // 의뢰 시작 → 메인보드 도착 ([확정] docs/00 section 1). The flow is already on the
             // motherboard; this is the player catching up with it.
             if (motherboard != null)
@@ -335,6 +362,14 @@ namespace NeonVoid.Missions
                 return;
             }
 
+            CombatEffectPool.ClearActiveForTransition(_runner);
+            // Also reconcile if the hub was disabled when the mission ended.
+            ClearEndedMissionStatus();
+            if (player != null)
+            {
+                player.GetComponent<AutoAttacker>()?.ResetMissionAttackState();
+                player.GetComponent<PlayerSimulationDriver>()?.ResetMissionMotion();
+            }
             MovePlayer(_hubStanding);
             _explained.Clear();
 
@@ -366,7 +401,8 @@ namespace NeonVoid.Missions
             bool requested = _interactRequested;
             _interactRequested = false;
 
-            bool pressed = input != null && input.LastConsumedCommand.InteractPressed;
+            bool pressed = input != null && input.IsReady && !input.CombatInputSuspended &&
+                input.LastConsumedCommand.InteractPressed;
             return requested || pressed;
         }
 
@@ -429,6 +465,8 @@ namespace NeonVoid.Missions
             _prototypeRoot.transform.SetParent(transform, worldPositionStays: false);
 
             GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var sharedFloor = Resources.Load<Material>("NV_Floor");
+            if (sharedFloor != null) floor.GetComponent<Renderer>().sharedMaterial = sharedFloor;
             floor.name = "Hub Floor";
             floor.transform.SetParent(_prototypeRoot.transform, worldPositionStays: false);
             floor.transform.position = transform.position + (Vector3.down * 0.25f);

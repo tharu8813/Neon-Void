@@ -90,10 +90,32 @@ namespace NeonVoid.Missions
         private int _objectivesInArea;
         private int _objectivesRequired;
 
-        public MissionFlow(MissionRunState run, IMissionCommitGate commits)
+        private readonly Action<Exception> _notificationError;
+
+        public MissionFlow(MissionRunState run, IMissionCommitGate commits,
+            Action<Exception> notificationError = null)
         {
             _run = run ?? throw new ArgumentNullException(nameof(run));
             _commits = commits ?? throw new ArgumentNullException(nameof(commits));
+            _notificationError = notificationError;
+        }
+
+        // Runtime notifications follow committed state, not the other way around.
+        // With an explicit nonthrowing error reporter, a broken subscriber cannot
+        // prevent later subscribers from observing the same transition. Without
+        // one, preserve fail-fast behavior for pure callers/tests.
+        internal static void Notify(Delegate listeners, Action<Delegate> invoke,
+            Action<Exception> reportError)
+        {
+            if (listeners == null) return;
+            foreach (Delegate listener in listeners.GetInvocationList())
+            {
+                try { invoke(listener); }
+                catch (Exception error) when (reportError != null)
+                {
+                    reportError(error);
+                }
+            }
         }
 
         public MissionFlowPhase Phase { get; private set; } = MissionFlowPhase.Hub;
@@ -245,6 +267,8 @@ namespace NeonVoid.Missions
                 return Refuse($"there is no objective to complete from {Phase}");
             if (AreaPhase != AreaProgressPhase.Objectives)
                 return Refuse($"{_area}'s objectives are already done ({AreaPhase})");
+            if (!_run.IsRunning)
+                return Refuse("the mission is not running");
 
             _objectivesInArea++;
             ObjectivesCompletedInMission++;
@@ -253,10 +277,12 @@ namespace NeonVoid.Missions
             // on purification: the document gives the area a table of 지급 원인 that adds up to
             // its budget, so an area half-cleared is worth less than one cleared out, which is
             // the point of having a table.
-            _run.TryAwardMissionXp(MissionXpBudget.XpForObjective(_purified.Count));
-
+            // XP may synchronously raise MissionLevelAdvanced. Publish the completed
+            // objective/phase first, so listeners cannot repeat the last objective or
+            // observe an unopened boss after the final objective's level-up.
             if (_objectivesInArea >= _objectivesRequired)
                 AreaPhase = AreaProgressPhase.Boss;
+            _run.TryAwardMissionXp(MissionXpBudget.XpForObjective(_purified.Count));
 
             return Accept();
         }
@@ -270,24 +296,29 @@ namespace NeonVoid.Missions
         /// </para>
         /// </summary>
         /// <param name="elite">
-        /// Whether it counted as a 정예. GDD v1 section 5.4 pays 32 for one and 8 for a normal.
+        /// Whether it counted as a 정예. The G3 draft pays twice the normal kill reward.
         /// </param>
         public bool NotifyEnemyKilled(bool elite)
         {
             if (Phase != MissionFlowPhase.InArea)
                 return Refuse($"an enemy died outside an area ({Phase}), so nothing was paid for it");
 
+            // A survivor killed after purification still belongs to the same area.
+            // In particular, the fifth area's last survivor must not request a sixth-area rate.
+            int areaIndex = _purified.Count - (AreaPhase == AreaProgressPhase.Purified ? 1 : 0);
             long xp = elite
-                ? MissionXpBudget.XpForEliteKill(_purified.Count)
-                : MissionXpBudget.XpForNormalKill(_purified.Count);
+                ? MissionXpBudget.XpForEliteKill(areaIndex)
+                : MissionXpBudget.XpForNormalKill(areaIndex);
 
-            if (!_run.TryAwardMissionXp(xp))
+            if (!_run.IsRunning)
                 return Refuse("the mission is not running, so the kill paid nothing");
 
+            // The level-up observer must see the kill count that earned its XP.
             if (elite)
                 ElitesKilledInMission++;
             else
                 EnemiesKilledInMission++;
+            _run.TryAwardMissionXp(xp);
 
             return Accept();
         }
@@ -310,10 +341,14 @@ namespace NeonVoid.Missions
             if (AreaPhase != AreaProgressPhase.Boss)
                 return Refuse($"{_area}'s boss is already down ({AreaPhase})");
 
-            // 보스 처치 120 XP (GDD v1 section 5.4).
-            _run.TryAwardMissionXp(MissionXpBudget.XpForBoss(_purified.Count));
+            if (!_run.IsRunning)
+                return Refuse("the mission is not running");
 
+            // 보스 처치 120 XP (GDD v1 section 5.4). Advance before publishing XP:
+            // a synchronous level-up listener must not defeat the same boss twice
+            // or have a subsequent mission failure overwritten by this transition.
             AreaPhase = AreaProgressPhase.Purification;
+            _run.TryAwardMissionXp(MissionXpBudget.XpForBoss(_purified.Count));
             return Accept();
         }
 
@@ -351,7 +386,9 @@ namespace NeonVoid.Missions
 
             // After the commit and after the state, so a listener that opens a reward screen
             // is reading a purification that is already true.
-            AreaPurified?.Invoke(_area);
+            HardwareId purifiedArea = _area;
+            Notify(AreaPurified, listener => ((Action<HardwareId>)listener)(purifiedArea),
+                _notificationError);
             return Accept();
         }
 
@@ -424,7 +461,7 @@ namespace NeonVoid.Missions
 
             ClearArea();
             Phase = MissionFlowPhase.Extracted;
-            MissionEnded?.Invoke();
+            Notify(MissionEnded, listener => ((Action)listener)(), _notificationError);
             return Accept();
         }
 
@@ -442,7 +479,7 @@ namespace NeonVoid.Missions
             _run.TryFail();
             ClearArea();
             Phase = MissionFlowPhase.Failed;
-            MissionEnded?.Invoke();
+            Notify(MissionEnded, listener => ((Action)listener)(), _notificationError);
             return Accept();
         }
 

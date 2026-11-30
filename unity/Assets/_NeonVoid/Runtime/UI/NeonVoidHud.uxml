@@ -29,6 +29,18 @@
         <ui:Label name="promptSubject" class="prompt__subject" text="" />
         <ui:Label name="promptDetail" class="prompt__detail" text="" />
         <ui:ProgressBar name="promptBar" class="bar bar--prompt hidden" low-value="0" high-value="1" value="0" />
+        <ui:VisualElement name="supplyChoices" class="supply-choices hidden">
+          <ui:Button name="supplyHeal" class="reward-slot__take" text="체력 25% 복구" />
+          <ui:Button name="supplyReroll" class="reward-slot__take" text="리롤 +1" />
+        </ui:VisualElement>
+        <ui:VisualElement name="supplySkillPanel" class="supply-skill-panel hidden">
+          <ui:Label name="supplySkillName" class="prompt__detail" />
+          <ui:VisualElement class="supply-choices">
+            <ui:Button name="supplySkill0" class="reward-slot__take" />
+            <ui:Button name="supplySkill1" class="reward-slot__take" />
+            <ui:Button name="supplySkill2" class="reward-slot__take" />
+          </ui:VisualElement>
+        </ui:VisualElement>
       </ui:VisualElement>
     </ui:VisualElement>
 
@@ -106,6 +118,13 @@
         <ui:VisualElement class="terminal-toolbar">
           <ui:Label name="growthPoints" class="growth__points" text="" picking-mode="Ignore" />
           <ui:Button name="growthRedistribute" class="growth__redistribute" text="무료 재분배" />
+          <ui:Button name="growthResetCancel" class="settings__button hidden" text="취소" />
+        </ui:VisualElement>
+        <ui:ProgressBar name="growthBudget" low-value="0" high-value="1" class="growth-budget" picking-mode="Ignore" />
+        <ui:VisualElement class="terminal-toolbar">
+          <ui:DropdownField name="growthQuantity" label="투자 단위" class="skill-filter" />
+          <ui:DropdownField name="growthFilter" label="필터" class="skill-filter" />
+          <ui:Label name="growthSummary" class="growth-row__remaining" picking-mode="Ignore" />
         </ui:VisualElement>
         <ui:Label name="growthUnavailable" class="growth__unavailable hidden" text="" picking-mode="Ignore" />
         <ui:ScrollView name="growthRows" class="growth__rows terminal-growth-rows" />
@@ -122,9 +141,18 @@
         </ui:VisualElement>
         <ui:Label name="skillSubtitle" class="skills-screen__subtitle" text="" picking-mode="Ignore" />
         <ui:VisualElement name="skillSlotRow" class="skills-screen__slots" />
+        <ui:VisualElement class="terminal-toolbar skill-toolbar">
+          <ui:TextField name="skillSearch" label="검색" class="terminal-search" />
+          <ui:DropdownField name="skillFilter" label="역할" class="skill-filter" />
+          <ui:Label name="skillCount" class="skill-row__detail" picking-mode="Ignore" />
+        </ui:VisualElement>
         <ui:VisualElement class="terminal-skill-body">
           <ui:ScrollView name="skillPool" class="terminal-browser" />
           <ui:ScrollView name="skillPreview" class="terminal-preview" />
+        </ui:VisualElement>
+        <ui:VisualElement class="skill-confirm-row">
+          <ui:Label name="skillChange" class="skill-change" picking-mode="Ignore" />
+          <ui:Button name="skillEquipSelected" class="reward-slot__take skill-confirm-button" text="선택 없음" />
         </ui:VisualElement>
         <ui:Label name="skillMessage" class="terminal-feedback hidden" text="" picking-mode="Ignore" />
       </ui:VisualElement>
@@ -170,10 +198,24 @@
         <ui:VisualElement class="terminal-toolbar">
           <ui:VisualElement name="databaseFilters" class="database-filters" />
           <ui:TextField name="databaseSearch" class="terminal-search" label="검색" />
+          <ui:DropdownField name="databaseRarity" label="등급" class="skill-filter" />
+          <ui:DropdownField name="databaseSort" label="정렬" class="skill-filter" />
+          <ui:Label name="databaseResults" class="database-destination" picking-mode="Ignore" />
         </ui:VisualElement>
-        <ui:ScrollView name="databaseScroll" class="terminal-database-rows">
-          <ui:VisualElement name="databaseSlots" class="learn__slots" />
-        </ui:ScrollView>
+        <ui:VisualElement class="terminal-skill-body">
+          <ui:VisualElement class="database-browser">
+            <ui:ScrollView name="databaseScroll" class="terminal-database-rows">
+              <ui:VisualElement name="databaseSlots" class="learn__slots" />
+            </ui:ScrollView>
+            <ui:VisualElement class="database-pages">
+              <ui:Button name="databasePrev" text="이전" />
+              <ui:Label name="databasePageLabel" text="1 / 1" picking-mode="Ignore" />
+              <ui:Button name="databaseNext" text="다음" />
+            </ui:VisualElement>
+          </ui:VisualElement>
+          <ui:ScrollView name="databaseDetail" class="terminal-preview" />
+        </ui:VisualElement>
+        <ui:Button name="databaseMove" class="reward-slot__take skill-confirm-button" text="선택 없음" />
         <ui:Label name="databaseNote" class="reward__refusal hidden" text="" picking-mode="Ignore" />
         <ui:VisualElement name="databaseFooter" class="reward__footer">
           <ui:Label name="databaseCounts" class="reward__rerolls" text="" picking-mode="Ignore" />

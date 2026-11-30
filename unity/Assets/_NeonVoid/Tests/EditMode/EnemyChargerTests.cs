@@ -258,6 +258,75 @@ namespace NeonVoid.Tests
             Assert.AreEqual(EnemyChargePhase.None, state.ChargePhase);
         }
 
+        [Test]
+        public void LostTargetDoesNotResumeAnOldCharge()
+        {
+            var config = Config();
+            var state = EnemyBrainState.Fresh();
+            Run(ref state, config, 4f, config.ChargeTelegraphTicks);
+            Assert.AreEqual(EnemyChargePhase.Dashing, state.ChargePhase);
+            EnemyBrain.Decide(ref state, new EnemyPerception(Vector2.zero, Array.Empty<PerceivedActor>()), config);
+            Assert.AreEqual(EnemyChargePhase.None, state.ChargePhase);
+            var next = EnemyBrain.Decide(ref state, See(At(2f, 0f)), config);
+            Assert.IsFalse(next.WantsAttack);
+            Assert.AreNotEqual(EnemyChargePhase.Dashing, next.ChargePhase);
+        }
+
+        [Test]
+        public void AReplacementTargetDoesNotInheritTheOldWarning()
+        {
+            var config = Config();
+            var state = EnemyBrainState.Fresh();
+            Run(ref state, config, 4f, config.ChargeTelegraphTicks);
+            var replacement = new PerceivedActor(Player + 1, new Vector2(2f, 0f), true);
+            var next = EnemyBrain.Decide(ref state, See(replacement), config);
+            Assert.AreEqual(Player + 1, next.TargetActorId);
+            Assert.AreNotEqual(EnemyChargePhase.Dashing, next.ChargePhase);
+            Assert.IsFalse(next.WantsAttack);
+        }
+
+        [Test]
+        public void AChargeCannotHitBehindItOrThroughCover()
+        {
+            var config = Config();
+            config.RequiresLineOfSight = true;
+            var state = EnemyBrainState.Fresh();
+            Run(ref state, config, 4f, config.ChargeTelegraphTicks);
+            Assert.IsFalse(EnemyBrain.Decide(ref state, See(At(-1f, 0f)), config).WantsAttack);
+            Assert.IsFalse(EnemyBrain.Decide(ref state, See(At(0f, 1f)), config).WantsAttack);
+            var covered = new PerceivedActor(Player, new Vector2(1f, 0f), true, false);
+            Assert.IsFalse(EnemyBrain.Decide(ref state, See(covered), config).WantsAttack);
+            Assert.IsFalse(state.ChargeHasHit);
+            Assert.IsTrue(EnemyBrain.Decide(ref state, See(At(1f, 0f)), config).WantsAttack);
+            Assert.IsFalse(EnemyBrain.Decide(ref state, See(At(1f, 0f)), config).WantsAttack);
+        }
+
+        [Test]
+        public void RootInterruptsAChargeWithoutAnInvisibleHit()
+        {
+            var config = Config();
+            var state = EnemyBrainState.Fresh();
+            Run(ref state, config, 4f, config.ChargeTelegraphTicks);
+            var rooted = new EnemyPerception(Vector2.zero, new[] { At(1f, 0f) }, rooted: true);
+            var intent = EnemyBrain.Decide(ref state, rooted, config);
+            Assert.IsFalse(intent.WantsAttack);
+            Assert.AreEqual(Vector2.zero, intent.MoveXZ);
+            Assert.AreEqual(EnemyChargePhase.None, state.ChargePhase);
+        }
+
+        [Test]
+        public void LosingSightDuringWarningCancelsIt()
+        {
+            var config = Config();
+            config.RequiresLineOfSight = true;
+            var state = EnemyBrainState.Fresh();
+            Run(ref state, config, 4f, 1);
+            var covered = new PerceivedActor(Player, new Vector2(4f, 0f), true, false);
+            var next = EnemyBrain.Decide(ref state, See(covered), config);
+            Assert.AreEqual(EnemyChargePhase.None, next.ChargePhase);
+            Assert.IsFalse(next.WantsAttack);
+        }
+
         // --- the data refuses an unfair charge ---------------------------------------------
 
         [Test]

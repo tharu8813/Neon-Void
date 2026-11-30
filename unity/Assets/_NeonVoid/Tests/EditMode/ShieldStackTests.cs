@@ -222,6 +222,34 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void ExpiredLayerCannotBeResurrectedByMergeOrRemainInTotalsAfterHit()
+        {
+            var shields = With(ShieldAbsorptionOrder.NewestFirst, ShieldRefreshRule.Merge);
+            shields.Grant(Periodic, 20f, 0L, 5);
+            shields.Grant(Periodic, 7f, 6L, 10);
+            Assert.AreEqual(7f, shields.Total);
+            Assert.AreEqual(6L, shields.LayerAt(0).GrantedAtTick);
+            var hit = shields.Absorb(3f, 17L);
+            Assert.AreEqual(0f, hit.Absorbed);
+            Assert.AreEqual(3f, hit.Remainder);
+            Assert.AreEqual(0, shields.LayerCount);
+        }
+
+        [Test]
+        public void MassExpiryKeepsSurvivorOrderAndIndependentLayers()
+        {
+            var shields = With(ShieldAbsorptionOrder.NewestFirst);
+            for (int i = 0; i < 2000; ++i)
+                shields.Grant(Periodic, 1f, 0L, i % 2 == 0 ? 5 : 10);
+            Assert.AreEqual(2000, shields.LayerCount);
+            Assert.AreEqual(0, shields.Expire(5));
+            Assert.AreEqual(1000, shields.Expire(6));
+            Assert.AreEqual(1000f, shields.Total);
+            Assert.AreEqual(1000, shields.Expire(11));
+            Assert.IsFalse(shields.HasAny);
+        }
+
+        [Test]
         public void AShieldWithNoTimerNeverExpires()
         {
             ShieldStack shields = With(ShieldAbsorptionOrder.NewestFirst);
@@ -276,6 +304,7 @@ namespace NeonVoid.Tests
 
             Assert.Throws<ArgumentOutOfRangeException>(() => shields.Grant(Periodic, 0f, 0L, 0));
             Assert.Throws<ArgumentOutOfRangeException>(() => shields.Grant(Periodic, -5f, 0L, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => shields.Grant(Periodic, float.PositiveInfinity, 0L, 0));
             Assert.Throws<ArgumentException>(() => shields.Grant("  ", 5f, 0L, 0));
         }
 

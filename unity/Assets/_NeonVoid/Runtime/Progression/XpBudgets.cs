@@ -34,17 +34,19 @@ namespace NeonVoid.Progression
         // XpForArea is the budget those causes are supposed to sum to, not something handed over
         // on arrival. DraftBudgetAddsUp holds the arithmetic.
 
-        /// <summary>[초안 v0.1] 일반 적 처치 16 XP.</summary>
-        public const long DraftXpPerNormalKill = 16L;
+        // G3 draft: fewer bodies, more XP per defeat. Preserve the original
+        // nominal kill budget (480 XP) and elite-to-normal reward ratio.
+        /// <summary>[G3 초안] 일반 적 처치 24 XP (previously 16).</summary>
+        public const long DraftXpPerNormalKill = 24L;
 
-        /// <summary>[초안 v0.1] 예상 횟수 24 - the normal enemies one area is budgeted for.</summary>
-        public const int DraftNormalKillsPerArea = 24;
+        /// <summary>[G3 초안] 16 normal enemies per nominal area (previously 24).</summary>
+        public const int DraftNormalKillsPerArea = 16;
 
-        /// <summary>[초안 v0.1] 정예 적 처치 32 XP.</summary>
-        public const long DraftXpPerEliteKill = 32L;
+        /// <summary>[G3 초안] 정예 적 처치 48 XP (previously 32).</summary>
+        public const long DraftXpPerEliteKill = 48L;
 
-        /// <summary>[초안 v0.1] 예상 횟수 3.</summary>
-        public const int DraftElitesPerArea = 3;
+        /// <summary>[G3 초안] 2 elites per nominal area (previously 3).</summary>
+        public const int DraftElitesPerArea = 2;
 
         /// <summary>[초안 v0.1] 주요 목표 달성 40 XP.</summary>
         public const long DraftXpPerObjective = 40L;

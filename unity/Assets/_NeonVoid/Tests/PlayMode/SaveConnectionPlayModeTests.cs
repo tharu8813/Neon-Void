@@ -91,6 +91,46 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator MissionEndObserverExceptionCannotPreventDeathCommit()
+        {
+            _arena = PrototypeArena.Build();
+            SaveStore store = NewStore();
+            AddDirector(true, store);
+            int ended = 0;
+            _arena.Mission.Flow.MissionEnded += () => throw new InvalidOperationException("mission end observer fixture");
+            _arena.Mission.Flow.MissionEnded += () => ended++;
+            LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("mission end observer fixture"));
+            PrototypeArena.Kill(_arena.Player);
+            Assert.AreEqual(1, ended);
+            Assert.AreEqual(RunDeathPhase.Committed, _arena.DeathDirector.Ledger.Phase);
+            Assert.IsTrue(_arena.Player.IsAlive);
+            var reopened = NewStore();
+            Assert.AreEqual(SaveOpenVerdict.Loaded, reopened.Open().Verdict);
+            Assert.AreEqual(1, reopened.Snapshot.vaccine.deathCount);
+            Assert.AreEqual(2, reopened.Snapshot.vaccine.copiesRemaining);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator PlayerDamageObserverExceptionCannotPreventVerifiedDeathCommit()
+        {
+            _arena = PrototypeArena.Build();
+            SaveStore store = NewStore();
+            AddDirector(true, store);
+            _arena.Player.DamageTaken += (actor, outcome) =>
+                throw new InvalidOperationException("player damage observer fixture");
+            LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("player damage observer fixture"));
+            PrototypeArena.Kill(_arena.Player);
+            Assert.AreEqual(RunDeathPhase.Committed, _arena.DeathDirector.Ledger.Phase);
+            Assert.IsTrue(_arena.Player.IsAlive);
+            var reopened = NewStore();
+            Assert.AreEqual(SaveOpenVerdict.Loaded, reopened.Open().Verdict);
+            Assert.AreEqual(1, reopened.Snapshot.vaccine.deathCount);
+            Assert.AreEqual(2, reopened.Snapshot.vaccine.copiesRemaining);
+            yield return null;
+        }
+
+        [UnityTest]
         public IEnumerator ADeathInAPlayingSceneSpendsACloneOnDisk()
         {
             _arena = PrototypeArena.Build();
@@ -119,6 +159,137 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(2, reopened.Snapshot.vaccine.copiesRemaining);
             Assert.AreEqual(1, reopened.Snapshot.vaccine.deathCount);
             Assert.AreEqual(1, reopened.Snapshot.runsStarted, "The run id was not taken from the save.");
+        }
+
+        // Delay delivery only: the actual acknowledgement is produced by the real store
+        // over the fixture's temporary directory, never fabricated by a mock save.
+        private sealed class DeferredDeathAcknowledgement : IDeathCommitService
+        {
+            private readonly SaveDeathCommitService _service;
+            private DeathCommitAck _pending;
+            public DeferredDeathAcknowledgement(SaveStore store)
+            {
+                _service = new SaveDeathCommitService(store);
+                _service.CommitCompleted += ack => _pending = ack;
+            }
+
+            public event Action<DeathCommitAck> CommitCompleted;
+            public int Subscribers => CommitCompleted?.GetInvocationList().Length ?? 0;
+            public SaveCommitResult LastCommit => _service.LastCommit;
+            public void RequestDeathCommit(in DeathReport report) => _service.RequestDeathCommit(report);
+            public void Deliver() => CommitCompleted?.Invoke(_pending);
+        }
+
+        [UnityTest]
+        public IEnumerator DeathDirectorKeepsPendingAckWhenDisabledButUnsubscribesOnDestroy()
+        {
+            _arena = PrototypeArena.Build();
+            SaveStore store = NewStore();
+            AddDirector(true, store);
+            var director = _arena.DeathDirector;
+            var previous = new DeferredDeathAcknowledgement(store);
+            var current = new DeferredDeathAcknowledgement(store);
+            director.RegisterCommitService(previous);
+            Assert.AreEqual(1, previous.Subscribers);
+            director.RegisterCommitService(current);
+            Assert.AreEqual(0, previous.Subscribers);
+            Assert.AreEqual(1, current.Subscribers);
+            director.RegisterCommitService(current);
+            Assert.AreEqual(1, current.Subscribers, "registration duplicated the listener");
+
+            PrototypeArena.Kill(_arena.Player);
+            Assert.AreEqual(RunDeathPhase.AwaitingCommit, director.Ledger.Phase);
+            Assert.IsTrue(current.LastCommit.Acknowledged);
+            Assert.AreEqual(2, store.Snapshot.vaccine.copiesRemaining);
+            Assert.IsFalse(_arena.Player.IsAlive);
+
+            director.enabled = false;
+            Assert.AreEqual(1, current.Subscribers);
+            current.Deliver();
+            Assert.AreEqual(RunDeathPhase.Committed, director.Ledger.Phase);
+            Assert.IsTrue(_arena.Player.IsAlive);
+
+            UnityEngine.Object.Destroy(director);
+            yield return null;
+            Assert.IsTrue(director == null);
+            Assert.AreEqual(0, current.Subscribers, "destroyed director retained by save service");
+            current.Deliver();
+            Assert.AreEqual(2, store.Snapshot.vaccine.copiesRemaining);
+            Assert.AreEqual(1, store.Snapshot.vaccine.deathCount);
+        }
+
+        // Real store write followed by a fault at the delivery boundary. No fabricated success.
+        private sealed class ThrowingDeathDelivery : IDeathCommitService
+        {
+            private readonly SaveDeathCommitService _service;
+            private DeathCommitAck _ack;
+            public bool ThrowBeforeWrite;
+            public bool ThrowAfterWrite;
+
+            public ThrowingDeathDelivery(SaveStore store)
+            {
+                _service = new SaveDeathCommitService(store);
+                _service.CommitCompleted += ack => _ack = ack;
+            }
+
+            public event Action<DeathCommitAck> CommitCompleted;
+            public SaveCommitResult LastCommit => _service.LastCommit;
+            public void RequestDeathCommit(in DeathReport report)
+            {
+                if (ThrowBeforeWrite) throw new IOException("before receipt");
+                _service.RequestDeathCommit(report);
+                if (ThrowAfterWrite) throw new IOException("after receipt");
+                DeliverAgain();
+            }
+
+            public void DeliverAgain() => CommitCompleted?.Invoke(_ack);
+        }
+
+        [UnityTest]
+        public IEnumerator FailedDeathDeliveryCanRetryTheSameReceiptWithoutASecondCloneCharge()
+        {
+            _arena = PrototypeArena.Build();
+            SaveStore store = NewStore();
+            AddDirector(true, store);
+            var director = _arena.DeathDirector;
+            var service = new ThrowingDeathDelivery(store) { ThrowBeforeWrite = true };
+            director.RegisterCommitService(service);
+            int revivals = 0;
+            _arena.Player.Revived += actor => revivals++;
+
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("save service threw: before receipt"));
+            PrototypeArena.Kill(_arena.Player);
+            DeathId identity = director.Ledger.RegisteredDeathId;
+            Assert.AreEqual(RunDeathPhase.CommitFailed, director.Ledger.Phase);
+            Assert.IsFalse(director.Ledger.MayReleaseResults);
+            Assert.IsFalse(_arena.Player.IsAlive);
+            Assert.AreEqual(3, store.Snapshot.vaccine.copiesRemaining);
+
+            service.ThrowBeforeWrite = false;
+            service.ThrowAfterWrite = true;
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("save service threw: after receipt"));
+            Assert.IsTrue(director.RetryCommit());
+            Assert.AreEqual(identity, director.Ledger.RegisteredDeathId);
+            Assert.AreEqual(RunDeathPhase.CommitFailed, director.Ledger.Phase);
+            Assert.IsFalse(_arena.Player.IsAlive);
+            Assert.IsFalse(director.Ledger.MayReleaseResults);
+            Assert.AreEqual(2, store.Snapshot.vaccine.copiesRemaining);
+
+            service.ThrowAfterWrite = false;
+            Assert.IsTrue(director.RetryCommit());
+            Assert.AreEqual(SaveCommitVerdict.AlreadyApplied, service.LastCommit.Verdict);
+            Assert.AreEqual(identity, director.Ledger.RegisteredDeathId);
+            Assert.AreEqual(RunDeathPhase.Committed, director.Ledger.Phase);
+            Assert.IsTrue(_arena.Player.IsAlive);
+            Assert.AreEqual(1, revivals);
+            service.DeliverAgain();
+            Assert.AreEqual(1, revivals);
+            Assert.IsFalse(director.RetryCommit());
+            var reopened = NewStore();
+            Assert.AreEqual(SaveOpenVerdict.Loaded, reopened.Open().Verdict);
+            Assert.AreEqual(1, reopened.Snapshot.vaccine.deathCount);
+            Assert.AreEqual(2, reopened.Snapshot.vaccine.copiesRemaining);
+            yield return null;
         }
 
         [UnityTest]
@@ -376,7 +547,18 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsFalse(death.LastChance, "the first of four deaths read as the last chance");
             Assert.IsNotEmpty(death.Unsettled, "D-012 and D-006/D-007 went unmentioned");
 
+            // Settings owns the modal action while it is open, even if a stale
+            // death button or keyboard shortcut asks to continue.
+            hud.OpenSettings();
             hud.ContinueAfterDeath();
+            Assert.IsFalse(_arena.DeathDirector.ResultDismissed);
+            Assert.IsTrue(hud.GatherDeath().Shown);
+            hud.CloseSettings();
+            Assert.IsTrue(hud.GatherDeath().Shown);
+            hud.ContinueAfterDeath();
+            Assert.IsFalse(hud.Death.Shown, "the result should be dismissed immediately, without a simulation tick");
+            Assert.IsTrue(_arena.Player.IsAlive);
+            Assert.IsTrue(_arena.Player.GetComponent<CharacterController>().enabled);
             yield return _arena.Tick(2);
             Assert.IsFalse(hud.GatherDeath().Shown, "the settled report was drawn again after dismissal");
             Assert.AreEqual(RunDeathPhase.Committed, _arena.DeathDirector.Ledger.Phase);

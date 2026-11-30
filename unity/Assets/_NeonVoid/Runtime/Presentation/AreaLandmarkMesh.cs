@@ -191,6 +191,121 @@ namespace NeonVoid.Presentation
             }
         }
 
+        // Each edge costs at most 16 vertices. Cap decorative work independently of grid
+        // size; this must never change a generated layout or consume its random stream.
+        public const int MaxCorridorEdges = 512;
+        public const int MaxCorridorVertices = MaxCorridorEdges * 16;
+
+        /// <summary>Surface-only circuit traces along real corridor edges and room entrances.
+        /// No hazard/station cells, colliders, navigation changes or fabricated connections.</summary>
+        public static Mesh BuildCorridorDetails(AreaLayout layout)
+        {
+            if (layout == null) throw new ArgumentNullException(nameof(layout));
+            var g = new Geometry { Scale = Vector3.one };
+            var grid = layout.Grid;
+            var theme = AreaTerrainTheme.For(layout.Spec.Hardware);
+            float u = layout.CellSizeUnits;
+            var reserved = new HashSet<AreaCell>(layout.Hazards)
+                { layout.Start, layout.Boss, layout.Purification, layout.Extraction };
+            foreach (var objective in layout.Objectives) reserved.Add(objective);
+            var roomCells = new HashSet<AreaCell>();
+            foreach (var room in layout.Rooms)
+                for (int z = room.MinY; z <= room.MaxY; z++)
+                    for (int x = room.MinX; x <= room.MaxX; x++)
+                        roomCells.Add(new AreaCell(x, z));
+
+            var edges = new List<(AreaCell from, AreaCell to, bool doorway)>();
+            for (int z = 0; z < grid.Height; z++)
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    var from = new AreaCell(x, z);
+                    if (!grid.IsWalkable(from) || reserved.Contains(from)) continue;
+                    AddEdge(from, new AreaCell(x + 1, z));
+                    AddEdge(from, new AreaCell(x, z + 1));
+                }
+
+            // Prioritize entrances, then sample the remaining edges evenly when capped.
+            var doors = new List<(AreaCell from, AreaCell to, bool doorway)>();
+            var routes = new List<(AreaCell from, AreaCell to, bool doorway)>();
+            foreach (var edge in edges)
+                if (edge.doorway) doors.Add(edge); else routes.Add(edge);
+            DrawSample(doors, Mathf.Min(doors.Count, MaxCorridorEdges));
+            DrawSample(routes, Mathf.Min(routes.Count, Mathf.Max(0, MaxCorridorEdges - doors.Count)));
+
+            var mesh = new Mesh { name = "Hardware corridor circuits (runtime)" };
+            mesh.SetVertices(g.Vertices);
+            mesh.SetColors(g.Colors);
+            mesh.SetTriangles(g.Indices, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+
+            void AddEdge(AreaCell from, AreaCell to)
+            {
+                if (!grid.IsWalkable(to) || reserved.Contains(to)) return;
+                bool a = roomCells.Contains(from), b = roomCells.Contains(to);
+                if (a && b) return;
+                edges.Add((from, to, a != b));
+            }
+
+            void DrawSample(List<(AreaCell from, AreaCell to, bool doorway)> list, int count)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    var edge = list[(int)((long)i * list.Count / count)];
+                    Vector3 a = layout.WorldPositionOf(edge.from) + Vector3.up * 0.012f;
+                    Vector3 b = layout.WorldPositionOf(edge.to) + Vector3.up * 0.012f;
+                    Vector3 dir = (b - a).normalized;
+                    Vector3 side = Vector3.Cross(Vector3.up, dir);
+                    Vector3 mid = (a + b) * 0.5f;
+                    Color trace = Color.Lerp(theme.Floor, theme.Accent, 0.55f);
+                    Color detail = Color.Lerp(theme.Floor, theme.Secondary, 0.65f);
+                    float margin = u * 0.13f;
+                    if (edge.doorway)
+                    {
+                        // A threshold on a real room-to-corridor boundary, not a barrier.
+                        g.Trace(mid - side * u * 0.34f, mid + side * u * 0.34f, detail, u * 0.035f);
+                        Vector3 strip = dir * u * 0.10f;
+                        g.Trace(mid + strip - side * u * 0.24f, mid + strip + side * u * 0.24f,
+                            trace, u * 0.02f);
+                        continue;
+                    }
+                    switch (theme.Motif)
+                    {
+                        case AreaTerrainMotif.HeatSink:
+                            g.Trace(a, b, trace, u * 0.028f);
+                            for (int k = -1; k <= 1; k++)
+                            {
+                                Vector3 center = mid + dir * k * u * 0.24f;
+                                g.Trace(center - side * u * 0.20f, center + side * u * 0.20f, detail, u * 0.016f);
+                            }
+                            break;
+                        case AreaTerrainMotif.Raster:
+                            g.Trace(a + side * margin, mid + side * margin, trace, u * 0.035f);
+                            g.Trace(mid - side * margin, b - side * margin, detail, u * 0.035f);
+                            g.Trace(mid - side * margin, mid + side * margin, trace, u * 0.018f);
+                            break;
+                        case AreaTerrainMotif.MemoryPages:
+                            for (int k = -1; k <= 1; k++)
+                            {
+                                Vector3 center = mid + dir * k * u * 0.26f;
+                                g.Trace(center - side * u * 0.26f, center + side * u * 0.26f, detail, u * 0.04f);
+                            }
+                            break;
+                        case AreaTerrainMotif.Rails:
+                            g.Trace(a - side * margin, b - side * margin, trace, u * 0.028f);
+                            g.Trace(a + side * margin, b + side * margin, trace, u * 0.028f);
+                            g.Trace(mid - side * u * 0.22f, mid + side * u * 0.22f, detail, u * 0.022f);
+                            break;
+                        case AreaTerrainMotif.Platters:
+                            g.Trace(a, mid - dir * u * 0.16f, trace, u * 0.03f);
+                            g.Trace(mid + dir * u * 0.16f, b, trace, u * 0.03f);
+                            g.Trace(mid - side * u * 0.24f, mid + side * u * 0.24f, detail, u * 0.045f);
+                            break;
+                    }
+                }
+            }
+        }
+
         public static Mesh BuildDeck(bool motherboard, float radius, float halfSpan)
         {
             var geometry = new Geometry { Scale = Vector3.one };
@@ -295,9 +410,9 @@ namespace NeonVoid.Presentation
                 Quad(p3,p0,p4,p7,Shade(color,0.82f));
             }
 
-            public void Trace(Vector3 start, Vector3 end, Color color)
+            public void Trace(Vector3 start, Vector3 end, Color color, float halfWidth = 0.055f)
             {
-                Vector3 cross = Vector3.Cross(Vector3.up, (end - start).normalized) * 0.055f;
+                Vector3 cross = Vector3.Cross(Vector3.up, (end - start).normalized) * halfWidth;
                 Quad(start - cross, end - cross, end + cross, start + cross, color);
             }
 

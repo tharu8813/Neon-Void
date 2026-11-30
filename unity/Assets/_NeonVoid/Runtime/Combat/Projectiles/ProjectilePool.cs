@@ -16,6 +16,7 @@ namespace NeonVoid.Combat.Projectiles
         public int CreatedCount { get; private set; }
         public int ReusedCount { get; private set; }
         public int RetainedCount => _idle.Count;
+        internal bool IsRetained(CombatProjectile shot) => _idle.Contains(shot);
 
         public static CombatProjectile Rent(SimulationRunner runner,string shotName,Vector3 position,
             float diameter,Material fallback)

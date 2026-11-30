@@ -43,7 +43,7 @@ namespace NeonVoid.Progression
         private bool _captured;
         private int _purchases;
         private readonly GrowthSheetCache _sheetCache=new GrowthSheetCache();
-        public GrowthSheet ReadSheet()=>_sheetCache.Read(Uninvested,Vaccine,CanInvest,LastRefusal);
+        public GrowthSheet ReadSheet(int requestedSteps = 1)=>_sheetCache.Read(Uninvested,Vaccine,CanInvest,LastRefusal,requestedSteps);
 
         /// <summary>Why the last refused call was refused. Empty after one that succeeded.</summary>
         public string LastRefusal { get; private set; } = string.Empty;

@@ -44,7 +44,10 @@ namespace NeonVoid.Presentation
         private NeonVoid.UI.ScreenEffectsOverlay Overlay =>
             _overlay != null ? _overlay : (_overlay = FindFirstObjectByType<NeonVoid.UI.ScreenEffectsOverlay>());
         private PluginProcDirector _procs;
-        private readonly HashSet<AreaBossBrain> _bosses = new HashSet<AreaBossBrain>();
+        private readonly Dictionary<AreaBossBrain, System.Action<BossPhase>> _bosses =
+            new Dictionary<AreaBossBrain, System.Action<BossPhase>>();
+
+        public int TrackedBossCount => _bosses.Count;
 
         public void Configure(ScreenShake target, CombatActor vaccine)
         {
@@ -86,8 +89,12 @@ namespace NeonVoid.Presentation
             if (_procs != null) _procs.ProcSound -= OnProc;
             CombatActor.AnyDamageTaken -= OnAnyDamage;
 
-            foreach (AreaBossBrain boss in _bosses)
-                if (boss != null) boss.PhaseChanged -= OnBossPhase;
+            foreach (var entry in _bosses)
+            {
+                if (entry.Key == null) continue;
+                entry.Key.PhaseChanged -= entry.Value;
+                entry.Key.Deactivated -= ForgetBoss;
+            }
             _bosses.Clear();
         }
 
@@ -124,17 +131,48 @@ namespace NeonVoid.Presentation
                 Kick(ShakeStrength.Explosion);
         }
 
+        private bool IsLocalHostile(CombatActor actor) =>
+            player != null && actor != null && actor != player &&
+            player.IsHostileTo(actor) && actor.gameObject.scene == player.gameObject.scene;
+
+        private void WatchBoss(AreaBossBrain boss)
+        {
+            if (boss == null || !boss.isActiveAndEnabled || _bosses.ContainsKey(boss)) return;
+            System.Action<BossPhase> handler = phase => OnBossPhase(boss, phase);
+            _bosses.Add(boss, handler);
+            boss.PhaseChanged += handler;
+            boss.Deactivated += ForgetBoss;
+        }
+
+        private void ForgetBoss(AreaBossBrain boss)
+        {
+            if (ReferenceEquals(boss, null) || !_bosses.TryGetValue(boss, out var handler)) return;
+            _bosses.Remove(boss);
+            boss.PhaseChanged -= handler;
+            boss.Deactivated -= ForgetBoss;
+        }
+
         private void OnAnyDamage(CombatActor actor, DamageOutcome outcome)
         {
             if (actor == null || actor == player || outcome.HealthRemoved <= 0f)
                 return;
 
             AreaBossBrain boss = actor.GetComponent<AreaBossBrain>();
-            if (boss != null && _bosses.Add(boss))
-                boss.PhaseChanged += OnBossPhase;
+            if (!IsLocalHostile(actor))
+            {
+                ForgetBoss(boss);
+                return;
+            }
 
             if (!outcome.Killed)
+            {
+                WatchBoss(boss);
                 return;
+            }
+
+            ForgetBoss(boss);
+            // A confirmed hostile defeat in the player's scene, not an awarded kill/XP.
+            CombatBurstVisual.Defeat(player, actor.transform.position, boss != null);
 
             Kick(boss != null ? ShakeStrength.BossKilled : ShakeStrength.EnemyKilled);
             if (_hitstop != null) _hitstop.Request(boss != null ? Hitstop.BossKilled : Hitstop.EnemyKilled);
@@ -145,14 +183,17 @@ namespace NeonVoid.Presentation
             }
         }
 
-        private void OnBossPhase(BossPhase phase)
+        private void OnBossPhase(AreaBossBrain boss, BossPhase phase)
         {
-            Kick(ShakeStrength.BossPhase);
-            if (phase != BossPhase.Overclocked || _overlay == null)
+            if (boss == null || !boss.isActiveAndEnabled || !IsLocalHostile(boss.Boss) ||
+                !boss.Boss.IsAlive)
+            {
+                ForgetBoss(boss);
                 return;
-            foreach (AreaBossBrain boss in _bosses)                                // game.py: "PHASE n"
-                if (boss != null && boss.isActiveAndEnabled)
-                    Overlay.Pop(boss.transform.position, "OVERCLOCK", NeonVoid.UI.ScreenEffectsOverlay.Boss, 1.2f);
+            }
+            Kick(ShakeStrength.BossPhase);
+            if (phase == BossPhase.Overclocked && Overlay != null)
+                Overlay.Pop(boss.transform.position, "OVERCLOCK", NeonVoid.UI.ScreenEffectsOverlay.Boss, 1.2f);
         }
     }
 }

@@ -34,6 +34,117 @@ namespace NeonVoid.Tests
             return guard;
         }
 
+        [Test]
+        public void NestedDrainCannotConsumeOuterBudgetOrReorderPendingWork()
+        {
+            var queue = new ProcQueue(Guard(), maxEventsPerDrain: 2);
+            queue.TryEnqueue(Explosion, 1, EnemyA, ProcChainPath.Root, 0);
+            queue.TryEnqueue(Explosion, 1, EnemyB, ProcChainPath.Root, 0);
+            queue.TryEnqueue(Explosion, 1, EnemyC, ProcChainPath.Root, 0);
+            var visited = new List<int>();
+            var report = queue.Drain((evt, q) =>
+            {
+                visited.Add(evt.TargetActorId);
+                Assert.Throws<System.InvalidOperationException>(() =>
+                    q.DrainChecked((nested, sameQueue) =>
+                    {
+                        Assert.Fail("nested resolver executed");
+                        return true;
+                    }));
+            });
+            CollectionAssert.AreEqual(new[] { EnemyA, EnemyB }, visited);
+            Assert.AreEqual(2, report.Resolved);
+            Assert.IsTrue(report.BudgetExhausted);
+            Assert.AreEqual(1, report.Abandoned.Count);
+            Assert.AreEqual(EnemyC, report.Abandoned[0].TargetActorId);
+        }
+
+        [Test]
+        public void ResolverExceptionReleasesDrainGuardWithoutReplayingDequeuedEffect()
+        {
+            var queue = new ProcQueue(Guard());
+            queue.TryEnqueue(Explosion, 1, EnemyA, ProcChainPath.Root, 0);
+            queue.TryEnqueue(Explosion, 1, EnemyB, ProcChainPath.Root, 0);
+            Assert.Throws<System.InvalidOperationException>(() =>
+                queue.Drain((evt, q) => throw new System.InvalidOperationException("resolver fixture")));
+            Assert.AreEqual(1, queue.PendingCount);
+            var visited = new List<int>();
+            var report = queue.Drain((evt, q) => visited.Add(evt.TargetActorId));
+            CollectionAssert.AreEqual(new[] { EnemyB }, visited);
+            Assert.AreEqual(1, report.Resolved);
+            Assert.IsFalse(queue.HasPendingReport);
+        }
+
+        [Test]
+        public void SkippedEventsStillConsumeBudgetAndRetainFifoOrder()
+        {
+            var queue = new ProcQueue(Guard(), maxEventsPerDrain: 2);
+            queue.TryEnqueue(Explosion, 1, EnemyA, ProcChainPath.Root, 0);
+            queue.TryEnqueue(Explosion, 1, EnemyB, ProcChainPath.Root, 0);
+            queue.TryEnqueue(Explosion, 1, EnemyC, ProcChainPath.Root, 0);
+            var visited = new List<int>();
+            var report = queue.DrainChecked((evt, q) =>
+            {
+                visited.Add(evt.TargetActorId);
+                return evt.TargetActorId == EnemyB;
+            });
+            CollectionAssert.AreEqual(new[] { EnemyA, EnemyB }, visited);
+            Assert.AreEqual(1, report.Resolved);
+            Assert.AreEqual(1, report.Skipped);
+            Assert.AreEqual(2, report.Processed);
+            Assert.IsTrue(report.BudgetExhausted);
+            Assert.AreEqual(EnemyC, report.Abandoned[0].TargetActorId);
+            Assert.IsFalse(queue.HasPendingReport);
+        }
+
+        [Test]
+        public void RefusalWithoutQueuedWorkStillNeedsAReport()
+        {
+            var queue = new ProcQueue(Guard());
+            queue.TryEnqueue(Explosion, 1, EnemyA, ProcChainPath.Root.Append(Explosion, EnemyA), 0);
+            Assert.AreEqual(0, queue.PendingCount);
+            Assert.IsTrue(queue.HasPendingReport);
+            var report = queue.DrainChecked((evt, q) => throw new System.InvalidOperationException());
+            Assert.AreEqual(1, report.BlockedByCycle);
+            Assert.AreEqual(0, report.Processed);
+            Assert.IsFalse(queue.HasPendingReport);
+        }
+
+        [Test]
+        public void ExpiredCooldownsArePrunedWithoutRemovingActiveReservations()
+        {
+            var guard = Guard();
+            guard.Register(ProcEffectRule.SelfChaining(ChainLightning, 3, internalCooldownTicks: 30));
+            for (int i = 0; i < 2000; i++)
+                guard.NoteFired(ChainLightning, 100 + i, 10L);
+            guard.NoteFired(ChainLightning, EnemyA, 39L);
+
+            Assert.AreEqual(2001, guard.TrackedCooldownCount);
+            Assert.AreEqual(0, guard.PruneExpiredCooldowns(39L));
+            Assert.AreEqual(2000, guard.PruneExpiredCooldowns(40L));
+            Assert.AreEqual(1, guard.TrackedCooldownCount);
+            Assert.IsTrue(guard.Evaluate(ChainLightning, 100, ProcChainPath.Root, 40L).IsAllowed);
+            Assert.AreEqual(ProcVerdict.BlockedByInternalCooldown,
+                guard.Evaluate(ChainLightning, EnemyA, ProcChainPath.Root, 40L).Verdict);
+            Assert.AreEqual(1, guard.PruneExpiredCooldowns(69L));
+            Assert.AreEqual(0, guard.TrackedCooldownCount);
+        }
+
+        [Test]
+        public void CooldownPruningKeepsRefreshedEntriesAndClearsAtRunBoundary()
+        {
+            var guard = Guard();
+            guard.Register(ProcEffectRule.SelfChaining(ChainLightning, 3, internalCooldownTicks: 10));
+            guard.NoteFired(ChainLightning, EnemyA, 0L);
+            guard.NoteFired(ChainLightning, EnemyA, 10L);
+            Assert.AreEqual(0, guard.PruneExpiredCooldowns(10L));
+            Assert.AreEqual(ProcVerdict.BlockedByInternalCooldown,
+                guard.Evaluate(ChainLightning, EnemyA, ProcChainPath.Root, 19L).Verdict);
+            guard.ResetCooldowns();
+            Assert.AreEqual(0, guard.TrackedCooldownCount);
+            Assert.IsTrue(guard.Evaluate(ChainLightning, EnemyA, ProcChainPath.Root, 0L).IsAllowed);
+        }
+
         // --- the legal chain --------------------------------------------------------------
 
         [Test]

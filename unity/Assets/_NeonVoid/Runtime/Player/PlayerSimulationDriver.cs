@@ -49,6 +49,8 @@ namespace NeonVoid.Player
         private PlayerMotionState _state;
         private bool _bankedDash;
         private Vector2 _bankedDashDirection;
+        private ulong _bankedDashRevision;
+        private PlayerInputRouter _bankedDashRouter;
         private SimulationRunner _runner;
 
         // Optional: movement does not require combat. A driver with no actor beside it is
@@ -57,6 +59,17 @@ namespace NeonVoid.Player
 
         /// <summary>Authoritative movement state as of the last completed tick.</summary>
         public PlayerMotionState State => _state;
+
+        public bool CombatInputSuspended => inputRouter != null && inputRouter.CombatInputSuspended;
+
+        /// <summary>Combat uses the current logic tick's aim, never the previous render frame.</summary>
+        public bool TryGetCombatAim(out Vector3 direction)
+        {
+            Vector2 facing = _state.FacingXZ;
+            direction = new Vector3(facing.x, 0f, facing.y);
+            return inputRouter != null && inputRouter.IsReady &&
+                direction.sqrMagnitude > PlayerMotionSimulation.MovementDeadZoneSqr;
+        }
         public int DashCooldownTotalTicks => motionConfig.DashCooldownTicks;
         public float EffectiveWalkBaseSpeed => motionConfig.MoveSpeedUnitsPerSecond +
             (_actor != null ? _actor.BaseStats.MoveSpeedBonus : 0f);
@@ -98,8 +111,27 @@ namespace NeonVoid.Player
         /// still decide whether it actually happens.
         /// </para>
         /// </summary>
+        public void ResetMissionMotion()
+        {
+            _bankedDash = false;
+            _bankedDashDirection = Vector2.zero;
+            _bankedDashRouter = null;
+            _state.DashTicksRemaining = 0;
+            _state.DashCooldownTicksRemaining = 0;
+            _state.DashDirectionXZ = Vector2.zero;
+            inputRouter?.DiscardLatchedActions();
+        }
+
         public void RequestDash(Vector2 directionXZ)
         {
+            // This API banks a player dash as if a key had been pressed; it
+            // must not bypass the modal input boundary or queue a dead actor's input.
+            if (!isActiveAndEnabled || (_actor != null && !_actor.IsAlive) ||
+                (inputRouter != null && (!inputRouter.IsReady || inputRouter.CombatInputSuspended)))
+                return;
+
+            _bankedDashRouter = inputRouter;
+            _bankedDashRevision = inputRouter != null ? inputRouter.InputBoundaryRevision : 0;
             // The direction comes with it because [확정] docs/08 C05 makes a dash follow the
             // movement vector and never the cursor - a banked press with no direction would
             // either do nothing or have to invent one.
@@ -145,6 +177,10 @@ namespace NeonVoid.Player
 
         private void OnDisable()
         {
+            inputRouter?.DiscardLatchedActions();
+            _bankedDash = false;
+            _bankedDashDirection = Vector2.zero;
+            _bankedDashRouter = null;
             if (_runner != null)
                 _runner.Unregister(this);
         }
@@ -171,7 +207,13 @@ namespace NeonVoid.Player
             // The CharacterController is disabled by ActorDeathReaction at this point, so
             // calling Move would warn as well as being wrong.
             if (_actor != null && !_actor.IsAlive)
+            {
+                inputRouter?.DiscardLatchedActions();
+                _bankedDash = false;
+                _bankedDashDirection = Vector2.zero;
+                _bankedDashRouter = null;
                 return;
+            }
 
             // The player obeys 구속 / 속박 / 정지 through the same function the enemies use.
             // Until this was passed, enemies respected a slow and the player did not.
@@ -179,8 +221,16 @@ namespace NeonVoid.Player
 
             if (_bankedDash)
             {
-                command = command.WithDash(_bankedDashDirection);
+                // A modal can open AND close between two ticks. Checking only
+                // whether it is open now would replay the pre-modal request.
+                bool sameBoundary = ReferenceEquals(_bankedDashRouter, inputRouter) &&
+                    (inputRouter == null || (inputRouter.IsReady && !inputRouter.CombatInputSuspended &&
+                        _bankedDashRevision == inputRouter.InputBoundaryRevision));
+                if (sameBoundary)
+                    command = command.WithDash(_bankedDashDirection);
                 _bankedDash = false;
+                _bankedDashDirection = Vector2.zero;
+                _bankedDashRouter = null;
             }
 
             bool wasDashing = _state.IsDashing;
@@ -199,6 +249,8 @@ namespace NeonVoid.Player
             // simulation too instead of letting the rules walk through it on their own ledger.
             Vector3 resolved = transform.position;
             _state.PositionXZ = new Vector2(resolved.x, resolved.z);
+            _state.FacingXZ = PlayerMotionSimulation.ResolveFacing(
+                _state.PositionXZ, command.AimWorldXZ, _state.FacingXZ);
 
             // Last, so the state a listener reads is the reconciled one.
             if (dashBegan)

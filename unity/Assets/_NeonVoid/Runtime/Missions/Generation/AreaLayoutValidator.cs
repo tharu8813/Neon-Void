@@ -119,6 +119,56 @@ namespace NeonVoid.Missions.Generation
             if (!verdict.IsValid)
                 return verdict;
 
+            if (layout.SupplyCell.HasValue)
+            {
+                AreaCell supply = layout.SupplyCell.Value;
+                if (layout.Spec.GeneratorVersion < 5)
+                    return AreaLayoutVerdict.Invalid("legacy maps cannot contain a supply station");
+                bool optionalRoom = false;
+                foreach (AreaRoom room in layout.Rooms)
+                {
+                    if (!room.Contains(supply)) continue;
+                    if (room.Contains(layout.Start) || room.Contains(layout.Boss)) break;
+                    bool required = false;
+                    foreach (AreaCell objective in layout.Objectives)
+                        if (room.Contains(objective)) { required = true; break; }
+                    optionalRoom = !required;
+                    break;
+                }
+                if (!optionalRoom)
+                    return AreaLayoutVerdict.Invalid("supply station is not in an optional room");
+                foreach (AreaCell hazard in layout.Hazards)
+                    if (supply.Equals(hazard))
+                        return AreaLayoutVerdict.Invalid("supply station overlaps a hazard");
+            }
+
+            if (layout.ChallengeCell.HasValue)
+            {
+                AreaCell challenge = layout.ChallengeCell.Value;
+                if (layout.Spec.GeneratorVersion < 6)
+                    return AreaLayoutVerdict.Invalid("legacy maps cannot contain a challenge terminal");
+                int roomIndex = -1;
+                for (int i = 0; i < layout.Rooms.Count; i++)
+                    if (layout.Rooms[i].Contains(challenge)) { roomIndex = i; break; }
+                if (roomIndex < 0)
+                    return AreaLayoutVerdict.Invalid("challenge terminal is outside a room");
+                AreaRoom room = layout.Rooms[roomIndex];
+                if (room.Contains(layout.Start) || room.Contains(layout.Boss) ||
+                    (layout.SupplyCell.HasValue && room.Contains(layout.SupplyCell.Value)))
+                    return AreaLayoutVerdict.Invalid("challenge room overlaps a reserved room");
+                foreach (AreaCell objective in layout.Objectives)
+                    if (room.Contains(objective))
+                        return AreaLayoutVerdict.Invalid("challenge room contains a required objective");
+                bool hasElite = false;
+                foreach (var enemy in layout.Enemies)
+                    if (enemy.RoomIndex == roomIndex && enemy.IsElite) { hasElite = true; break; }
+                if (!hasElite)
+                    return AreaLayoutVerdict.Invalid("challenge room has no elite");
+                foreach (AreaCell hazard in layout.Hazards)
+                    if (challenge.Equals(hazard))
+                        return AreaLayoutVerdict.Invalid("challenge terminal overlaps a hazard");
+            }
+
             return CheckSizeBudget(layout);
         }
 

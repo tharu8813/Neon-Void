@@ -35,6 +35,49 @@ namespace NeonVoid.Combat.AI
         Overclocked = 2,
     }
 
+    /// <summary>Draft second-phase pacing. Does not change geometry or damage.</summary>
+    public readonly struct BossPhaseProfile
+    {
+        public readonly string Name;
+        public readonly float HealthThreshold;
+        public readonly int WarningPercent;
+        public readonly int RecoveryPercent;
+        public readonly int GimmickIntervalPercent;
+        public readonly int PatternsPerCooling;
+        public readonly int CoolingTicks;
+
+        public BossPhaseProfile(string name, float healthThreshold, int warningPercent,
+            int recoveryPercent, int gimmickIntervalPercent, int patternsPerCooling, int coolingTicks)
+        {
+            Name = name;
+            HealthThreshold = healthThreshold;
+            WarningPercent = warningPercent;
+            RecoveryPercent = recoveryPercent;
+            GimmickIntervalPercent = gimmickIntervalPercent;
+            PatternsPerCooling = patternsPerCooling;
+            CoolingTicks = coolingTicks;
+            Validate();
+        }
+
+        public void Validate()
+        {
+            if (string.IsNullOrWhiteSpace(Name) || float.IsNaN(HealthThreshold) ||
+                HealthThreshold <= 0f || HealthThreshold >= 1f ||
+                WarningPercent < 1 || WarningPercent > 100 ||
+                RecoveryPercent < 1 || RecoveryPercent > 100 ||
+                GimmickIntervalPercent < 1 || GimmickIntervalPercent > 100 ||
+                PatternsPerCooling < 1 || CoolingTicks < 1)
+                throw new ArgumentException("Invalid boss phase pacing.");
+        }
+
+        public static BossPhaseProfile Default => new BossPhaseProfile("오버클럭",
+            BossPatternCycle.DraftOverclockAtHealthFraction,
+            BossPatternCycle.DraftOverclockTelegraphPercent,
+            BossPatternCycle.DraftOverclockRecoveryPercent,
+            BossPatternCycle.DraftOverclockRecoveryPercent,
+            BossPatternCycle.DraftPatternsPerCooling, BossPatternCycle.DraftCoolingTicks);
+    }
+
     /// <summary>What one tick of the cycle produced.</summary>
     public readonly struct BossTickOutcome
     {
@@ -106,6 +149,7 @@ namespace NeonVoid.Combat.AI
         private readonly BossPattern[] _patterns;
         private readonly BossPattern _gimmick;
         private readonly int _gimmickIntervalTicks;
+        public BossPhaseProfile PhaseProfile { get; }
 
         private int _ticksLeftInActivity;
         private int _patternIndex;
@@ -113,8 +157,10 @@ namespace NeonVoid.Combat.AI
         private int _gimmickTicksUntilTelegraph;
         private int _gimmickTelegraphTicksLeft;
 
-        public BossPatternCycle(BossPattern[] patterns, in BossPattern gimmick, int gimmickIntervalTicks)
+        public BossPatternCycle(BossPattern[] patterns, in BossPattern gimmick, int gimmickIntervalTicks,
+            BossPhaseProfile? phaseProfile = null)
         {
+            PhaseProfile = phaseProfile ?? BossPhaseProfile.Default;
             _patterns = patterns ?? throw new ArgumentNullException(nameof(patterns));
             _gimmick = gimmick;
             _gimmickIntervalTicks = gimmickIntervalTicks;
@@ -192,7 +238,7 @@ namespace NeonVoid.Combat.AI
         {
             if (Phase != BossPhase.Fighting || float.IsNaN(fraction))
                 return false;
-            if (fraction > DraftOverclockAtHealthFraction)
+            if (Activity == BossActivity.Finished || fraction > PhaseProfile.HealthThreshold)
                 return false;
 
             Phase = BossPhase.Overclocked;
@@ -248,11 +294,11 @@ namespace NeonVoid.Combat.AI
                     break;
 
                 case BossActivity.Recovering:
-                    if (Phase == BossPhase.Overclocked && _patternsSinceCooling >= DraftPatternsPerCooling)
+                    if (Phase == BossPhase.Overclocked && _patternsSinceCooling >= PhaseProfile.PatternsPerCooling)
                     {
                         _patternsSinceCooling = 0;
                         Activity = BossActivity.Cooling;
-                        _ticksLeftInActivity = DraftCoolingTicks;
+                        _ticksLeftInActivity = PhaseProfile.CoolingTicks;
                         break;
                     }
 
@@ -278,7 +324,7 @@ namespace NeonVoid.Combat.AI
             if (Phase != BossPhase.Overclocked)
                 return ticks;
 
-            int shortened = ((ticks * DraftOverclockTelegraphPercent) + 50) / 100;
+            int shortened = ((ticks * PhaseProfile.WarningPercent) + 50) / 100;
             return shortened < BossPattern.MinTelegraphTicks ? BossPattern.MinTelegraphTicks : shortened;
         }
 
@@ -319,8 +365,7 @@ namespace NeonVoid.Combat.AI
                     $"{_gimmick.TelegraphTicks}, so it would never be off.");
             }
 
-            if (DraftOverclockAtHealthFraction <= 0f || DraftOverclockAtHealthFraction >= 1f)
-                throw new InvalidOperationException("the overclock threshold has to be a fraction between 0 and 1.");
+            PhaseProfile.Validate();
         }
 
         private bool TickGimmick()
@@ -353,7 +398,7 @@ namespace NeonVoid.Combat.AI
             if (Phase != BossPhase.Overclocked)
                 return _gimmickIntervalTicks;
 
-            int shortened = ((_gimmickIntervalTicks * DraftOverclockRecoveryPercent) + 50) / 100;
+            int shortened = ((_gimmickIntervalTicks * PhaseProfile.GimmickIntervalPercent) + 50) / 100;
             int floor = _gimmick.TelegraphTicks + DesignConstants.SimulationTicksPerSecond;
             return shortened < floor ? floor : shortened;
         }
@@ -363,7 +408,7 @@ namespace NeonVoid.Combat.AI
             if (Phase != BossPhase.Overclocked)
                 return ticks < 1 ? 1 : ticks;
 
-            int shortened = ((ticks * DraftOverclockRecoveryPercent) + 50) / 100;
+            int shortened = ((ticks * PhaseProfile.RecoveryPercent) + 50) / 100;
             return shortened < 1 ? 1 : shortened;
         }
 

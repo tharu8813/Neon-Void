@@ -143,7 +143,10 @@ namespace NeonVoid.Tests.PlayModeTests
             CombatProjectile[] first =
                 Object.FindObjectsByType<CombatProjectile>(FindObjectsSortMode.None);
             Assert.AreEqual(1, first.Length, "the one shot never went off");
-            int theOnlyShot = first[0].GetInstanceID();
+            CombatProjectile theOnlyShot = first[0];
+            var pool = _arena.Runner.GetComponent<NeonVoid.Combat.Projectiles.ProjectilePool>();
+            Assert.IsNotNull(pool);
+            int rentals = pool.CreatedCount + pool.ReusedCount;
 
             // Long enough for that shot to cross the arena and resolve, and for anything it
             // provoked to appear.
@@ -154,10 +157,12 @@ namespace NeonVoid.Tests.PlayModeTests
                 CombatProjectile[] now =
                     Object.FindObjectsByType<CombatProjectile>(FindObjectsSortMode.None);
 
+                Assert.AreEqual(rentals, pool.CreatedCount + pool.ReusedCount,
+                    $"an additional projectile was rented on tick {tick}, even if it reused the same object");
                 for (int i = 0; i < now.Length; ++i)
                 {
-                    Assert.AreEqual(
-                        theOnlyShot, now[i].GetInstanceID(),
+                    Assert.AreSame(
+                        theOnlyShot, now[i],
                         $"a second shot appeared on tick {tick}, so 추적 응답 feeds itself");
                 }
             }

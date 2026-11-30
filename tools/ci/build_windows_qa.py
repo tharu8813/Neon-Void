@@ -256,14 +256,15 @@ def run(root, editor, version, evidence_dir=None):
     evidence = {"head": head, "version": version, "status": "failed", "scope": "internal QA only"}
     print(f"Build evidence: {directory}", flush=True)
     try:
-        with tempfile.TemporaryDirectory(prefix="source-", dir=directory) as source:
+        # Avoid long Unity/Mono import and player paths beneath nested evidence folders.
+        with tempfile.TemporaryDirectory(prefix="nvqa-") as source:
             staging = Path(source)
             export_source(root, head, staging)
             project = staging / "unity"
             (project / ".neonvoid-qa-stage").write_text(head, encoding="utf-8")
             editor_version = (project / "ProjectSettings/ProjectVersion.txt").read_text(
                 encoding="utf-8").splitlines()[0].split(":", 1)[1].strip()
-            player = directory / "player"
+            player = staging / "player"
             player.mkdir()
             native = directory / "build-report.json"
             env = dict(os.environ, NV_QA_PROJECT=str(project), NV_QA_EXE=str(player / EXE),
@@ -282,6 +283,7 @@ def run(root, editor, version, evidence_dir=None):
             archive = directory / f"NeonVoid-{version}-win-x64-{head[:12]}.zip"
             sha = package(player, archive, report, staging / "third_party/manifest.csv",
                           staging / "docs/RELEASE_GATES.md")
+            shutil.move(str(player), str(directory / "player"))
             (directory / (archive.name + ".sha256")).write_text(
                 f"{sha}  {archive.name}\n", encoding="ascii")
             evidence.update(archive=archive.name, archive_sha256=sha,

@@ -39,6 +39,9 @@ namespace NeonVoid.UI
         private VisualElement _deleteDialog;
         private Label _deleteMessage;
         private Button _cancelDelete;
+        private readonly ISaveFileSystem _files = new DiskSaveFileSystem();
+
+        private string SaveRoot() => VaccineSaveDirector.RootFor(writeToRealSaveDirectory);
 
         /// <summary>Which screen is showing. Read by tests.</summary>
         public bool SlotsOpen => _slots != null && _slots.style.display == DisplayStyle.Flex;
@@ -94,6 +97,9 @@ namespace NeonVoid.UI
             _cardRow = new VisualElement { name = "titleCards" };
             _cardRow.AddToClassList("title-cards");
             _slots.Add(_cardRow);
+            var slotHint = new Label("1–3 시작 · Shift + 1–3 삭제 확인 · Esc 뒤로");
+            slotHint.AddToClassList("title-hint");
+            _slots.Add(slotHint);
             _status = new Label(string.Empty) { name = "titleStatus" };
             _status.AddToClassList("title-status");
             _slots.Add(_status);
@@ -147,7 +153,7 @@ namespace NeonVoid.UI
             string root;
             try
             {
-                root = VaccineSaveDirector.RootFor(writeToRealSaveDirectory);
+                root = SaveRoot();
             }
             catch (Exception e)
             {
@@ -155,12 +161,11 @@ namespace NeonVoid.UI
                 return;
             }
 
-            var files = new DiskSaveFileSystem();
             for (int i = 0; i < SaveSlotCatalog.SlotIds.Length; ++i)
             {
                 string slot = SaveSlotCatalog.SlotIds[i];
-                SaveSlotPeek peek = SaveSlotCatalog.Peek(files, root, slot);
-                _cardRow.Add(CardFor(SaveSlotCard.From(peek), slot, i, peek.State != SaveSlotPeekState.Empty));
+                SaveSlotPeek peek = SaveSlotCatalog.Peek(_files, root, slot);
+                _cardRow.Add(CardFor(SaveSlotCard.From(peek), slot, i, peek.CanDelete));
             }
         }
 
@@ -191,17 +196,19 @@ namespace NeonVoid.UI
             var column = new VisualElement();
             column.AddToClassList("title-card-column");
             column.Add(button);
-            if (canDelete)
-            {
-                var delete = MenuButton("titleDelete" + (index + 1), "파일 삭제", () => AskDelete(slot), primary: false);
-                delete.AddToClassList("title-delete");
-                column.Add(delete);
-            }
+            var delete = MenuButton("titleDelete" + (index + 1),
+                canDelete ? "파일 삭제" : "삭제할 파일 없음", () => AskDelete(slot), primary: false);
+            delete.AddToClassList("title-delete");
+            delete.SetEnabled(canDelete);
+            column.Add(delete);
             return column;
         }
 
         private void AskDelete(string slot)
         {
+            if (_loading || !SlotsOpen || _deleteSlot != null || !SaveSlotCatalog.IsOffered(slot)) return;
+            var delete = _cardRow.Q<Button>("titleDelete" + SaveSlotCatalog.NumberOf(slot));
+            if (delete == null || !delete.enabledSelf) return;
             _deleteSlot = slot;
             _deleteMessage.text = $"FILE {SaveSlotCatalog.NumberOf(slot)}을(를) 삭제할까요?\n백신의 성장, 스킬, 플러그인과 복구용 백업이 삭제됩니다.";
             _slots.SetEnabled(false);
@@ -227,7 +234,8 @@ namespace NeonVoid.UI
             CancelDelete();
             try
             {
-                SaveSlotCatalog.Delete(new DiskSaveFileSystem(), VaccineSaveDirector.RootFor(writeToRealSaveDirectory), slot);
+                SaveSlotCatalog.Delete(_files, SaveRoot(), slot);
+                if (SaveSlotSelection.ChosenSlotId == slot) SaveSlotSelection.Clear();
                 _status.text = $"FILE {SaveSlotCatalog.NumberOf(slot)}을(를) 삭제했습니다.";
             }
             catch (Exception error)
@@ -241,7 +249,7 @@ namespace NeonVoid.UI
         /// <summary>Picks a slot and loads the loop scene. Public so a test can drive it without a pointer.</summary>
         public bool Choose(string slot, bool canStart)
         {
-            if (_loading || _deleteSlot != null || !canStart)
+            if (_loading || _deleteSlot != null || !canStart || !SaveSlotCatalog.IsOffered(slot))
                 return false;
             if (!TitleScenes.CanLoad(loopScene))
             {
@@ -273,15 +281,26 @@ namespace NeonVoid.UI
 
             if (SlotsOpen)
             {
-                if (keyboard.escapeKey.wasPressedThisFrame) ShowMain();
+                if (keyboard.escapeKey.wasPressedThisFrame)
+                {
+                    ShowMain();
+                    return;
+                }
+                bool deleting = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
                 for (int i = 0; i < SaveSlotCatalog.SlotIds.Length && i < 9; ++i)
                 {
                     var key = keyboard[Key.Digit1 + i];
                     if (key.wasPressedThisFrame)
                     {
-                        var card = _cardRow.Q<Button>("titleSlot" + (i + 1));
-                        if (card != null && card.enabledSelf)
-                            Choose(SaveSlotCatalog.SlotIds[i], true);
+                        if (deleting)
+                            AskDelete(SaveSlotCatalog.SlotIds[i]);
+                        else
+                        {
+                            var card = _cardRow.Q<Button>("titleSlot" + (i + 1));
+                            if (card != null && card.enabledSelf)
+                                Choose(SaveSlotCatalog.SlotIds[i], true);
+                        }
+                        return;
                     }
                 }
             }

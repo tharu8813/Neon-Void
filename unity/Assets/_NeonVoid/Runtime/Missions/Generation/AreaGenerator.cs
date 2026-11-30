@@ -68,17 +68,18 @@ namespace NeonVoid.Missions.Generation
         public const int MaxAttempts = 12;
 
         /// <summary>
-        /// Normal enemies this area is budgeted for. GDD v1 section 5.4 counts 일반 적 처치
-        /// 예상 횟수 24 at nominal size, scaled with the map so a 60% area is not a crowd.
+        /// Normal enemies this area is budgeted for. G3 reduces the nominal population
+        /// to 16; older generation keys retain the previous placement budget.
         /// </summary>
         public static int NormalEnemiesFor(in AreaSpec spec) =>
             AreaLayoutValidator.Scale(
                 AreaLayoutValidator.Scale(
-                    MissionXpBudget.DraftNormalKillsPerArea, spec.SizeModifierPercent),
+                    spec.GeneratorVersion < 3 ? 24 : MissionXpBudget.DraftNormalKillsPerArea,
+                    spec.SizeModifierPercent),
                 spec.EnemyPercent);
 
         /// <summary>
-        /// 정예 this area is budgeted for. GDD v1 section 5.4 counts 3.
+        /// 정예 this area is budgeted for. G3 reduces the nominal count from 3 to 2.
         /// <para>
         /// 스택오버플로우 raises this with the rest. 적 증가 does not say 일반 적만, and an area
         /// that doubled its fodder while keeping three elites would be easier per enemy rather
@@ -88,7 +89,8 @@ namespace NeonVoid.Missions.Generation
         public static int ElitesFor(in AreaSpec spec) =>
             AreaLayoutValidator.Scale(
                 AreaLayoutValidator.Scale(
-                    MissionXpBudget.DraftElitesPerArea, spec.SizeModifierPercent),
+                    spec.GeneratorVersion < 3 ? 3 : MissionXpBudget.DraftElitesPerArea,
+                    spec.SizeModifierPercent),
                 spec.EnemyPercent);
 
         /// <summary>
@@ -265,6 +267,10 @@ namespace NeonVoid.Missions.Generation
                 grid.CarveRoom(rooms[i]);
 
             ConnectRooms(grid, rooms, rng);
+            // v1-v3 retain the exact original terrain/RNG path. New links do not consume
+            // random values and are carved before objectives, enemies and hazards are placed.
+            if (spec.GeneratorVersion >= 4)
+                AddHardwareRoutes(grid, rooms, spec);
 
             AreaCell start = rooms[0].Centre;
             int[] field = grid.DistanceField(start);
@@ -300,12 +306,44 @@ namespace NeonVoid.Missions.Generation
                 taken.Add(objectives[i]);
 
             List<AreaEnemySpawn> enemies = PlaceEnemies(spec, rng, grid, rooms, field, bossRoom, taken);
+            if (spec.GeneratorVersion >= 3 && enemies.Count != NormalEnemiesFor(spec) + ElitesFor(spec))
+            {
+                refusal = "could not place the full enemy budget";
+                return null;
+            }
             List<AreaCell> hazards = PlaceHazards(spec, rng, grid, rooms, bossRoom, taken, enemies);
+
+            // Separate RNG stream, after all original placements: v4 terrain, enemies and
+            // hazards remain unchanged. An optional station must never force a fallback seed.
+            AreaCell? supply = spec.GeneratorVersion >= 5
+                ? PickTerminalCell(seed, grid, rooms, bossRoom, objectiveRooms, taken, enemies, hazards, spec.Hardware)
+                : null;
+
+            AreaCell? challenge = null;
+            if (spec.GeneratorVersion >= 6 && (spec.GeneratorVersion < 7 || OffersChallenge(spec.Seed)))
+            {
+                challenge = PickTerminalCell(seed, grid, rooms, bossRoom, objectiveRooms, taken, enemies,
+                    hazards, spec.Hardware, challengeRoom: true, excludedRoomCell: supply);
+                if (!challenge.HasValue && spec.GeneratorVersion >= 9)
+                {
+                    // Objectives and initial elites both favor distant rooms. Keep placement and
+                    // the XP budget, but transfer elite status when no optional room has an elite.
+                    int donorIndex = enemies.FindLastIndex(enemy => enemy.IsElite);
+                    if (donorIndex >= 0)
+                    {
+                        challenge = PickTerminalCell(seed, grid, rooms, bossRoom, objectiveRooms, taken, enemies,
+                            hazards, spec.Hardware, challengeRoom: true, excludedRoomCell: supply,
+                            allowRegularEnemy: true);
+                        if (challenge.HasValue)
+                            MoveEliteToChallengeRoom(challenge.Value, rooms, enemies, donorIndex);
+                    }
+                }
+            }
 
             refusal = string.Empty;
             return new AreaLayout(
                 spec, seed, attempt, DraftCellSizeUnits, grid, rooms, start, objectives,
-                boss.Centre, purification, extraction, enemies, hazards);
+                boss.Centre, purification, extraction, enemies, hazards, supply, challenge);
         }
 
         /// <summary>
@@ -411,6 +449,57 @@ namespace NeonVoid.Missions.Generation
             }
 
             return placed;
+        }
+
+        // GDD 2.4 draft: a 40% chance to attempt a special card event per hardware.
+        // An independent requested-seed stream cannot move existing spawns or reroll
+        // event availability when the generator needs a fallback seed.
+        public const int DraftChallengeOfferPercent = 40;
+
+        public static bool OffersChallenge(uint seed) =>
+            new DeterministicRng(seed ^ 0x7E1E17A5u).NextInt(0, 100) < DraftChallengeOfferPercent;
+
+        private static AreaCell? PickTerminalCell(uint seed, AreaGrid grid, List<AreaRoom> rooms,
+            int bossRoom, List<int> objectiveRooms, HashSet<AreaCell> fixtures,
+            List<AreaEnemySpawn> enemies, List<AreaCell> hazards, HardwareId hardware,
+            bool challengeRoom = false, AreaCell? excludedRoomCell = null, bool allowRegularEnemy = false)
+        {
+            var occupied = new HashSet<AreaCell>(fixtures);
+            foreach (var enemy in enemies) occupied.Add(enemy.Cell);
+            int hazardClearance = AreaHazards.CellsFromFixturesFor(AreaHazards.For(hardware), DraftCellSizeUnits);
+            var candidates = new List<AreaCell>();
+            for (int i = 1; i < rooms.Count; i++)
+            {
+                if (i == bossRoom || objectiveRooms.Contains(i)) continue;
+                AreaRoom room = rooms[i];
+                if (excludedRoomCell.HasValue && room.Contains(excludedRoomCell.Value)) continue;
+                if (challengeRoom && !enemies.Exists(enemy => enemy.RoomIndex == i &&
+                    (allowRegularEnemy || enemy.IsElite))) continue;
+                for (int y = room.MinY + 1; y < room.MaxY; y++)
+                for (int x = room.MinX + 1; x < room.MaxX; x++)
+                {
+                    var cell = new AreaCell(x, y);
+                    if (grid.IsWalkable(cell) && !occupied.Contains(cell) &&
+                        !IsWithin(cell, hazards, hazardClearance))
+                        candidates.Add(cell);
+                }
+            }
+
+            if (candidates.Count == 0) return null;
+            var eventRng = new DeterministicRng(seed ^ (challengeRoom ? 0xC6A11E6Eu : 0xA17E5EEDu));
+            return candidates[eventRng.NextInt(0, candidates.Count)];
+        }
+
+        private static void MoveEliteToChallengeRoom(AreaCell challenge, List<AreaRoom> rooms,
+            List<AreaEnemySpawn> enemies, int donorIndex)
+        {
+            // The terminal chooser requires an occupied room, and an existing elite in that
+            // room would have made it eligible in the first pass.
+            int recipientIndex = enemies.FindIndex(enemy => rooms[enemy.RoomIndex].Contains(challenge));
+            AreaEnemySpawn recipient = enemies[recipientIndex];
+            AreaEnemySpawn donor = enemies[donorIndex];
+            enemies[recipientIndex] = new AreaEnemySpawn(recipient.Cell, recipient.Archetype, true, recipient.RoomIndex);
+            enemies[donorIndex] = new AreaEnemySpawn(donor.Cell, donor.Archetype, false, donor.RoomIndex);
         }
 
         /// <summary>Whether any of <paramref name="of"/> is within <paramref name="cells"/> of it.</summary>
@@ -612,6 +701,135 @@ namespace NeonVoid.Missions.Generation
                 }
 
                 grid.CarveCorridor(from, rooms[nearest].Centre, horizontalFirst: (rng.NextUInt() & 1u) == 0u);
+            }
+        }
+
+        /// <summary>Additional route budget, not a guarantee: never force a connection that
+        /// crosses an unrelated room or breaks the floor budget.</summary>
+        public static int ExtraRouteBudget(HardwareId hardware) => hardware switch
+        {
+            HardwareId.Gpu => 2,
+            HardwareId.Ram => 1,
+            HardwareId.Ssd => 1,
+            _ => 0,
+        };
+
+        private const int MinShortcutSavings = 6;
+        private const int MaxShortcutLength = 22;
+        private const int MaxShortcutNewCells = 12;
+
+        private static void AddHardwareRoutes(AreaGrid grid, List<AreaRoom> rooms, in AreaSpec spec)
+        {
+            int budget = ExtraRouteBudget(spec.Hardware);
+            if (budget == 0) return;
+            int maxFloor = AreaLayoutValidator.Scale(
+                AreaLayoutValidator.DraftMaxWalkableCellsAtNominalSize, spec.SizeModifierPercent);
+            int originalBoss = FarthestRoom(grid, rooms, grid.DistanceField(rooms[0].Centre), 0);
+            // Keep the entrance and original farthest room out of the optional connections.
+            // The final farthest room and all spawn positions are calculated afterwards.
+            for (int link = 0; link < budget; ++link)
+            {
+                List<AreaCell> best = null;
+                int bestScore = int.MinValue;
+                for (int i = 1; i < rooms.Count; i++)
+                {
+                    if (i == originalBoss) continue;
+                    for (int j = i + 1; j < rooms.Count; j++)
+                    {
+                        if (j == originalBoss) continue;
+                        AreaCell from = rooms[i].Centre, to = rooms[j].Centre;
+                        bool straightOnly = spec.Hardware == HardwareId.Ssd;
+                        if (straightOnly && !TryAlignedEndpoints(rooms[i], rooms[j], out from, out to))
+                            continue;
+                        int direct = from.ManhattanTo(to);
+                        if (direct > MaxShortcutLength) continue;
+                        int existing = grid.DistanceAt(grid.DistanceField(from), to);
+                        int savings = existing - direct;
+                        if (existing == AreaGrid.Unreachable || savings < MinShortcutSavings) continue;
+
+                        // GPU prefers the largest detour reduction, RAM the closest banks,
+                        // SSD the straight transfer lane. Stable room/leg order breaks ties.
+                        int orientations = straightOnly ? 1 : 2;
+                        for (int k = 0; k < orientations; k++)
+                        {
+                            var path = ShortcutPath(from, to, horizontalFirst: k == 0);
+                            int added = 0;
+                            bool valid = true;
+                            foreach (var cell in path)
+                            {
+                                if (!grid.InBounds(cell)) { valid = false; break; }
+                                for (int r = 0; r < rooms.Count; r++)
+                                    if (r != i && r != j && rooms[r].Contains(cell))
+                                    { valid = false; break; }
+                                if (!valid) break;
+                                if (!grid.IsWalkable(cell)) added++;
+                            }
+                            if (!valid || added == 0 || added > MaxShortcutNewCells ||
+                                grid.WalkableCount + added > maxFloor) continue;
+                            int score = spec.Hardware == HardwareId.Ram
+                                ? savings * 2 - direct * 3 - added
+                                : savings * 4 - added;
+                            if (score > bestScore)
+                            {
+                                best = path;
+                                bestScore = score;
+                            }
+                        }
+                    }
+                }
+                if (best == null) break;
+                foreach (var cell in best) grid.Carve(cell);
+            }
+        }
+
+        private static bool TryAlignedEndpoints(in AreaRoom a, in AreaRoom b,
+            out AreaCell from, out AreaCell to)
+        {
+            int low = Math.Max(a.MinY, b.MinY), high = Math.Min(a.MaxY, b.MaxY);
+            if (low <= high)
+            {
+                int y = low + (high - low) / 2;
+                from = new AreaCell(a.Centre.X, y);
+                to = new AreaCell(b.Centre.X, y);
+                return true;
+            }
+            low = Math.Max(a.MinX, b.MinX);
+            high = Math.Min(a.MaxX, b.MaxX);
+            if (low <= high)
+            {
+                int x = low + (high - low) / 2;
+                from = new AreaCell(x, a.Centre.Y);
+                to = new AreaCell(x, b.Centre.Y);
+                return true;
+            }
+            from = to = default;
+            return false;
+        }
+
+        private static List<AreaCell> ShortcutPath(AreaCell from, AreaCell to, bool horizontalFirst)
+        {
+            var path = new List<AreaCell> { from };
+            int x = from.X, y = from.Y;
+            if (horizontalFirst) { WalkX(); WalkY(); }
+            else { WalkY(); WalkX(); }
+            return path;
+
+            void WalkX()
+            {
+                while (x != to.X)
+                {
+                    x += Math.Sign(to.X - x);
+                    path.Add(new AreaCell(x, y));
+                }
+            }
+
+            void WalkY()
+            {
+                while (y != to.Y)
+                {
+                    y += Math.Sign(to.Y - y);
+                    path.Add(new AreaCell(x, y));
+                }
             }
         }
 

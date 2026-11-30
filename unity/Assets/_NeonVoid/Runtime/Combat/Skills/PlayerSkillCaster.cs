@@ -5,6 +5,7 @@ using NeonVoid.Combat.Status;
 using NeonVoid.Combat.Projectiles;
 using NeonVoid.Core;
 using NeonVoid.Player;
+using NeonVoid.Missions;
 using UnityEngine;
 
 namespace NeonVoid.Combat.Skills
@@ -45,6 +46,9 @@ namespace NeonVoid.Combat.Skills
         private CombatActor _actor;
         private SimulationRunner _runner;
         private readonly HashSet<int> _hitThisCast = new HashSet<int>();
+        private MissionRunDirector _fieldMission;
+        private SkillAsset[] _originalSlots;
+        private readonly HashSet<string> _fieldAcquired = new HashSet<string>();
 
         /// <summary>The last cast attempt, successful or refused, for the HUD and for tests.</summary>
         public SkillCastResult LastResult { get; private set; }
@@ -118,6 +122,60 @@ namespace NeonVoid.Combat.Skills
                 ? slotSkills[slotIndex]
                 : null;
 
+        /// <summary>Draft field access only: an originally equipped or previously acquired
+        /// skill cannot be offered again in the same run.</summary>
+        public bool CanAcquireFieldSkill(MissionRunDirector mission, SkillAsset asset)
+        {
+            if (!isActiveAndEnabled || _actor == null || !_actor.IsAlive ||
+                mission == null || mission.Flow.Phase != MissionFlowPhase.InArea ||
+                (_fieldMission != null && _fieldMission != mission) ||
+                asset == null || asset.Definition.IsEmpty || string.IsNullOrEmpty(asset.DocumentKey) ||
+                _fieldAcquired.Contains(asset.DocumentKey) || slotSkills == null) return false;
+            foreach (SkillAsset existing in slotSkills)
+                if (existing != null && existing.DocumentKey == asset.DocumentKey) return false;
+            if (_originalSlots != null)
+                foreach (SkillAsset existing in _originalSlots)
+                    if (existing != null && existing.DocumentKey == asset.DocumentKey) return false;
+            return true;
+        }
+
+        public bool TryAcquireFieldSkill(MissionRunDirector mission, SkillAsset asset, int slot)
+        {
+            if (!CanAcquireFieldSkill(mission, asset) || slot < 0 ||
+                slot >= slotSkills.Length || slot >= _actor.Skills.SlotCount) return false;
+            try { asset.Validate(); }
+            catch (Exception) { return false; }
+
+            if (_originalSlots == null)
+            {
+                _originalSlots = (SkillAsset[])slotSkills.Clone();
+                _fieldMission = mission;
+                mission.Flow.MissionEnded += RestoreFieldLoadout;
+            }
+
+            _actor.Skills.ReplaceDuringMission(slot, asset.Definition);
+            slotSkills[slot] = asset;
+            _fieldAcquired.Add(asset.DocumentKey);
+            return true;
+        }
+
+        private void RestoreFieldLoadout()
+        {
+            if (_fieldMission != null) _fieldMission.Flow.MissionEnded -= RestoreFieldLoadout;
+            var original = _originalSlots;
+            _fieldMission = null;
+            _originalSlots = null;
+            _fieldAcquired.Clear();
+            if (original == null) return;
+            for (int i = 0; i < original.Length; i++)
+                if (SlotAsset(i) != original[i]) Equip(i, original[i]);
+        }
+
+        private void OnDestroy()
+        {
+            if (_fieldMission != null) _fieldMission.Flow.MissionEnded -= RestoreFieldLoadout;
+        }
+
         public void Equip(int slotIndex, SkillAsset asset)
         {
             if (slotSkills == null || slotIndex < 0 || slotIndex >= slotSkills.Length)
@@ -181,7 +239,7 @@ namespace NeonVoid.Combat.Skills
 
         void ISimulationTickReceiver.OnSimulationTick(long tickIndex)
         {
-            if (_actor == null || !_actor.IsAlive || inputRouter == null)
+            if (_actor == null || !_actor.IsAlive || inputRouter == null || inputRouter.CombatInputSuspended)
                 return;
 
             PlayerInputCommand command = inputRouter.LastConsumedCommand;

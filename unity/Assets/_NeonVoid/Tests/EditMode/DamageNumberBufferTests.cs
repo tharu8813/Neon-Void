@@ -55,6 +55,32 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void MixedShieldAndHealthHitReportsBothActualAmounts()
+        {
+            var b = new DamageNumberBuffer();
+            var mixed = new DamageOutcome(new DamageResolution(100f, 1f, 100f, true, DamageType.Magic),
+                7f, false, false, default, shieldAbsorbed: 3f);
+            Assert.IsTrue(b.Add(1, Vector3.zero, mixed, 0f));
+            Assert.AreEqual("CRIT 7 AP", DamageNumberBuffer.Format(b.At(0)));
+            Assert.AreEqual("3 보호막", DamageNumberBuffer.Format(b.At(1)));
+            Assert.AreEqual(2, b.ActiveCount);
+        }
+
+        [Test]
+        public void HealingMergesSeparatelyAndNeverCancelsDamage()
+        {
+            var b = new DamageNumberBuffer();
+            Assert.IsFalse(b.AddHealing(1, Vector3.zero, 0f, 0f));
+            Assert.IsFalse(b.AddHealing(1, Vector3.zero, float.PositiveInfinity, 0f));
+            b.Add(1, Vector3.zero, Hit(4f), 0f);
+            b.AddHealing(1, Vector3.zero, 2f, 0f);
+            b.AddHealing(1, Vector3.one, 1.5f, 0.1f);
+            Assert.AreEqual("4 AD", DamageNumberBuffer.Format(b.At(0)));
+            Assert.AreEqual("+3.5 HP x2", DamageNumberBuffer.Format(b.At(1)));
+            Assert.AreEqual(2, b.ActiveCount);
+        }
+
+        [Test]
         public void MergeWindowIsFixedAndSlotsExpire()
         {
             var b = new DamageNumberBuffer();

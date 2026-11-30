@@ -1,8 +1,13 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
+using NeonVoid.Combat.AI;
 using System.IO;
 using System.Reflection;
 using NeonVoid.Combat;
+using NeonVoid.Combat.Projectiles;
+using NeonVoid.Combat.Skills;
+using NeonVoid.Combat.Status;
 using NeonVoid.Missions;
 using NeonVoid.Missions.Generation;
 using NeonVoid.Progression;
@@ -320,13 +325,25 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsFalse(Flow.Run.IsRunning);
             Assert.IsNull(_motherboard.CurrentArea);
 
-            // All four, including the three with nothing behind them: the set is [확정] and a
-            // hub with three posts in it would look finished.
-            for (int i = 0; i < HubTerminals.All.Length; ++i)
-            {
-                HubTerminalKind kind = HubTerminals.All[i];
-                Assert.IsNotNull(_hub.Terminal(kind), $"{kind} was not placed");
-            }
+            var material = Resources.Load<Material>("NV_Wall");
+            Assert.IsNotNull(material, "the runtime console material must be shipped");
+            Assert.IsNotNull(Resources.Load<Material>("NV_Floor"), "the deck material must be shipped");
+            foreach (HubTerminalKind kind in HubTerminals.All)
+                AssertBeacon(_hub.Terminal(kind), material, kind.ToString());
+            foreach (HardwareId hardware in HardwareIds.All)
+                AssertBeacon(_motherboard.Portal(hardware), material, hardware.ToString());
+        }
+
+        private static void AssertBeacon(Transform anchor, Material material, string name)
+        {
+            Assert.IsNotNull(anchor, name + " is missing");
+            Assert.IsNotNull(anchor.GetComponent<NeonVoid.Presentation.FloorBeacon>(), name);
+            Transform console = anchor.Find("Console");
+            Assert.IsNotNull(console, name + " has no console");
+            Assert.AreSame(material, console.GetComponent<Renderer>().sharedMaterial, name);
+            Assert.GreaterOrEqual(anchor.GetComponentsInChildren<LineRenderer>(true).Length, 4, name);
+            foreach (var collider in anchor.GetComponentsInChildren<Collider>(true))
+                Assert.IsFalse(collider.enabled, name + " has a blocking decoration");
         }
 
         [UnityTest]
@@ -600,6 +617,11 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsFalse(_hub.TryUseTerminal(HubTerminalKind.Mission), "a second mission began on top of one");
             Assert.AreEqual(first, Flow.Run.Identity.RunId);
             Assert.AreEqual(1, _arena.Mission.MissionsBegun);
+            long allocated = _store.Snapshot.runsStarted;
+            Assert.IsFalse(_arena.Mission.TryBeginNextMission(), "direct duplicate start bypassed the hub guard");
+            Assert.AreEqual(allocated, _store.Snapshot.runsStarted);
+            Assert.AreEqual(first, Flow.Run.Identity.RunId);
+            Assert.AreEqual(1, _arena.Mission.MissionsBegun);
         }
 
         // --- 백신 성장 ------------------------------------------------------------------
@@ -704,6 +726,104 @@ namespace NeonVoid.Tests.PlayModeTests
                 "the hub's terminal answered from the motherboard");
         }
 
+        [UnityTest]
+        public IEnumerator GeneratedEnemiesShareAttackPressureAndReleaseItAcrossLifecycle()
+        {
+            yield return Hub();
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            yield return EnterArea(HardwareId.Cpu);
+            var area = _motherboard.CurrentArea;
+            var agents = new List<EnemyAgent>();
+            var ordinals = new HashSet<int>();
+            EnemyAttackPressure pressure = null;
+            foreach (var gate in area.RoomGates)
+            {
+                gate.Open();
+                for (int i = 0; i < gate.HeldCount; ++i)
+                {
+                    var occupant = gate.OccupantAt(i);
+                    Assert.IsNotNull(occupant.Agent);
+                    var agent = occupant.Agent;
+                    Assert.IsNotNull(agent.AttackPressure);
+                    if (pressure == null) pressure = agent.AttackPressure;
+                    Assert.AreSame(pressure, agent.AttackPressure, "rooms must share the area budget");
+                    int ordinal = agent.TacticalOrdinal;
+                    Assert.That(ordinal, Is.InRange(0, area.Layout.Enemies.Count - 1));
+                    Assert.IsTrue(ordinals.Add(ordinal), "spawn ordinal must be unique");
+                    agents.Add(agent);
+                    agent.enabled = false;
+                }
+            }
+            Assert.AreEqual(area.EnemyCount, ordinals.Count);
+            Assert.GreaterOrEqual(agents.Count, 3);
+            Assert.AreEqual(2, pressure.Capacity);
+            Assert.AreEqual(0, pressure.ActiveCount);
+            Assert.AreEqual(0, pressure.WaitingCount);
+
+            // Exercise the actual spawned components with a controlled encounter, rather
+            // than hoping the generator happens to place three eligible enemies in range.
+            // Use a clear room around the entrance; no test-only enemy or coordinator.
+            Vector3 centre = area.Origin + area.Layout.WorldPositionOf(area.Layout.Start);
+            StandOn(centre);
+            _arena.MakePlayerUnkillable();
+            var navigation = new AreaNavigation(area.Layout, area.Origin);
+            var offsets = new[] { Vector3.right * 2.5f, Vector3.left * 2.5f, Vector3.forward * 2.5f };
+            for (int i = 0; i < 3; ++i)
+            {
+                var agent = agents[i];
+                var body = agent.GetComponent<CharacterController>();
+                Vector3 position = centre + offsets[i] + Vector3.up * 0.72f;
+                Assert.IsTrue(navigation.CanOccupy(position, body.radius));
+                body.enabled = false;
+                agent.transform.position = position;
+                body.enabled = true;
+                var archetype = EnemyArchetypeCatalog.Ranged();
+                archetype.MoveSpeedUnitsPerSecond = 0f;
+                archetype.WindupTicks = 90;
+                archetype.Brain.AttackIntervalTicks = 180;
+                agent.ApplyArchetype(archetype);
+                agent.enabled = true;
+            }
+            Physics.SyncTransforms();
+            for (int i = 0; i < 3; ++i)
+                Assert.IsTrue(CombatPhysicsQuery.HasClearPath(
+                    agents[i].transform.position, _arena.Player.transform.position));
+
+            // Wait for two commitments, each well inside its extended telegraph.
+            for (int tick = 0; tick < 40 && pressure.ActiveCount < 2; ++tick)
+            {
+                yield return _arena.Tick(1);
+                Assert.LessOrEqual(pressure.ActiveCount, pressure.Capacity);
+            }
+            Assert.AreEqual(2, pressure.ActiveCount);
+            Assert.AreEqual(1, pressure.WaitingCount);
+            EnemyAgent doomed = null, waiting = null;
+            int warnings = 0;
+            for (int i = 0; i < 3; ++i)
+            {
+                if (agents[i].AttackWarning) { ++warnings; doomed = agents[i]; }
+                else waiting = agents[i];
+            }
+            Assert.AreEqual(2, warnings);
+            Assert.IsNotNull(doomed);
+            Assert.IsNotNull(waiting);
+            PrototypeArena.Kill(doomed.GetComponent<CombatActor>());
+            Assert.IsFalse(doomed.AttackWarning, "death must cancel the warning synchronously");
+            Assert.AreEqual(1, pressure.ActiveCount, "death must release its slot without waiting for a tick");
+            for (int tick = 0; tick < 40 && !waiting.AttackWarning; ++tick)
+                yield return _arena.Tick(1);
+            Assert.IsTrue(waiting.AttackWarning, "waiting enemy never received the freed slot");
+            Assert.AreEqual(2, pressure.ActiveCount);
+
+            waiting.enabled = false;
+            Assert.AreEqual(1, pressure.ActiveCount);
+            Assert.IsTrue(Flow.TryFail());
+            yield return _arena.Tick(3);
+            Assert.IsNull(_motherboard.CurrentArea);
+            Assert.AreEqual(0, pressure.ActiveCount, "retired area leaked committed attacks");
+            Assert.AreEqual(0, pressure.WaitingCount, "retired area leaked queued attacks");
+        }
+
         // --- and back again ----------------------------------------------------------------
 
         [UnityTest]
@@ -780,6 +900,223 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator RepeatedAreaFailureAndRetryRetiresEffectsAndReusesPools()
+        {
+            yield return Hub();
+            _arena.Attacker.enabled = false;
+            var runner = _arena.Runner;
+            int baselineActors = runner.CountReceivers<CombatActor>();
+            int baselineAgents = runner.CountReceivers<NeonVoid.Combat.AI.EnemyAgent>();
+            int baselinePlaces = NeonVoid.Player.CameraPlaceBounds.Count;
+            const int cycles = 4, shotsPerCycle = 24, effectsPerCycle = 4;
+            int releases = 0;
+            int initialCreatedShots = 0, initialCreatedLasers = 0;
+            long previousRun = 0;
+            var damage = new DamageRequest { Flat = 1f, Type = DamageType.True };
+
+            for (int cycle = 0; cycle < cycles; cycle++)
+            {
+                Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+                long run = Flow.Run.Identity.RunId;
+                Assert.AreNotEqual(previousRun, run);
+                previousRun = run;
+                yield return EnterArea(HardwareId.Cpu);
+                var area = _motherboard.CurrentArea;
+                var root = area.Root;
+                Assert.Greater(runner.CountReceivers<CombatActor>(), baselineActors);
+                Assert.Greater(NeonVoid.Player.CameraPlaceBounds.Count, baselinePlaces);
+                var procs = _arena.Procs;
+                procs.Loadout.Clear();
+                procs.PushPassivesToOwner();
+                procs.Grant(NeonVoid.Plugins.PluginCatalog.CorrosionMark(), out _);
+
+                // Use a real occupant from the generated area for an unresolved on-hit effect.
+                CombatActor target = null;
+                foreach (var gate in area.RoomGates)
+                    for (int i = 0; i < gate.HeldCount; i++)
+                    {
+                        var candidate = gate.OccupantAt(i).Actor;
+                        if (candidate != null && candidate.IsAlive) { target = candidate; break; }
+                    }
+                Assert.IsNotNull(target);
+                int targetId = target.ActorId;
+                Assert.IsTrue(CombatActor.TryFindActive(targetId, out _));
+
+                // Retire any shots emitted during portal-entry ticks before the controlled batch.
+                CombatEffectPool.ClearActiveForTransition(runner);
+                // Keep these long-lived effects away from the playable floor, to measure
+                // retirement and reuse rather than incidental hits or early expiry.
+                Vector3 origin = _arena.Player.transform.position + Vector3.up * 20f;
+                for (int i = 0; i < shotsPerCycle; i++)
+                {
+                    var shot = ProjectilePool.Rent(runner, "soak shot", origin, 0.3f, null);
+                    shot.Launch(_arena.Player, damage, Vector3.right, 1f, 120, 1);
+                }
+                for (int i = 0; i < effectsPerCycle; i++)
+                {
+                    var disc = CombatEffectPool.RentBoomerang(runner, origin, null);
+                    disc.Throw(_arena.Player, damage, Vector3.right, 1f, 120, 0.1f, 1f, () => releases++);
+                    var field = CombatEffectPool.RentField(runner, "soak field", origin, 1f, null);
+                    field.Begin(_arena.Player, damage, SkillStatusEffect.None, 1f, FieldSchedule.Of(120, 60));
+                    LaserBeam.Fire(_arena.Player, damage, origin, Vector3.right, 2f, 0.1f, 1, 1f, null, runner);
+                }
+
+                Assert.AreEqual(shotsPerCycle, runner.CountReceivers<CombatProjectile>());
+                Assert.AreEqual(effectsPerCycle, runner.CountReceivers<BoomerangProjectile>());
+                Assert.AreEqual(effectsPerCycle, runner.CountReceivers<PersistentDamageField>());
+                Assert.AreEqual(effectsPerCycle, runner.CountReceivers<LaserBeam>());
+                var shotPool = runner.GetComponent<ProjectilePool>();
+                var effects = runner.GetComponent<CombatEffectPool>();
+                var laserPool = runner.GetComponent<LaserVisualPool>();
+                if (cycle == 0)
+                {
+                    initialCreatedShots = shotPool.CreatedCount;
+                    initialCreatedLasers = laserPool.CreatedCount;
+                }
+                Assert.AreEqual(initialCreatedShots, shotPool.CreatedCount, "shot pool grew after warmup");
+                Assert.AreEqual(initialCreatedLasers, laserPool.CreatedCount, "laser pool grew after warmup");
+
+                var outcome = target.ReceiveDamage(damage, _arena.Player.Stats);
+                _arena.Player.NotifyHitLanded(target, damage, outcome, HitOrigin.Projectile);
+                Assert.Greater(procs.PendingEffectCount, 0);
+                int resolved = procs.ResolvedCountOf(12);
+
+                Assert.IsTrue(Flow.TryFail());
+                Assert.AreEqual(0, procs.PendingEffectCount);
+                yield return _arena.Tick(2);
+                Assert.AreEqual(MissionFlowPhase.Hub, Flow.Phase);
+                Assert.IsNull(_motherboard.CurrentArea);
+                Assert.IsTrue(root == null);
+                Assert.IsFalse(CombatActor.TryFindActive(targetId, out _));
+                Assert.AreEqual(baselineActors, runner.CountReceivers<CombatActor>());
+                Assert.AreEqual(baselineAgents, runner.CountReceivers<NeonVoid.Combat.AI.EnemyAgent>());
+                Assert.AreEqual(baselinePlaces, NeonVoid.Player.CameraPlaceBounds.Count);
+                Assert.AreEqual(0, runner.CountReceivers<CombatProjectile>());
+                Assert.AreEqual(0, runner.CountReceivers<BoomerangProjectile>());
+                Assert.AreEqual(0, runner.CountReceivers<PersistentDamageField>());
+                Assert.AreEqual(0, runner.CountReceivers<LaserBeam>());
+                Assert.AreEqual((cycle + 1) * effectsPerCycle, releases);
+                Assert.AreEqual(shotsPerCycle, shotPool.RetainedCount);
+                Assert.AreEqual(effectsPerCycle, effects.RetainedBoomerangs);
+                Assert.AreEqual(effectsPerCycle, effects.RetainedFields);
+                Assert.AreEqual(effectsPerCycle, laserPool.RetainedCount);
+                Assert.AreEqual(resolved, procs.ResolvedCountOf(12), "retired effects resolved in the hub");
+                Assert.AreEqual(0, procs.PendingEffectCount);
+                Assert.AreEqual(shotsPerCycle, runner.GetComponentsInChildren<CombatProjectile>(true).Length);
+                Assert.AreEqual(effectsPerCycle, runner.GetComponentsInChildren<BoomerangProjectile>(true).Length);
+                Assert.AreEqual(effectsPerCycle, runner.GetComponentsInChildren<PersistentDamageField>(true).Length);
+                Assert.AreEqual(effectsPerCycle, runner.GetComponentsInChildren<LaserBeam>(true).Length);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator CommittedExtractionClearsPeriodicDamageBeforeReturningToHub()
+        {
+            yield return Hub();
+            _arena.Attacker.enabled = false;
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            yield return EnterArea(HardwareId.Cpu);
+            yield return ClearTheStandingArea();
+            var actor = _arena.Player;
+            actor.ApplyStatus(StatusEffectId.IntegrityAttack, actor.Health.Max * 2f,
+                durationTicksOverride: 900);
+            actor.Shields.Grant("extraction-test", 5f, _arena.Runner.TickIndex, 900);
+            Assert.IsTrue(actor.Status.Has(StatusEffectId.IntegrityAttack));
+            Assert.Greater(actor.Shields.Total, 0f);
+
+            Assert.IsTrue(Flow.TryExtract(NoLearns), Flow.LastRefusal);
+            Assert.IsEmpty(actor.Status.Instances, "cleanup must be synchronous with accepted extraction");
+            Assert.AreEqual(0, actor.Shields.LayerCount);
+            float health = actor.Health.Current;
+            yield return _arena.Tick(StatusCatalog.Draft()[StatusEffectId.IntegrityAttack].PeriodicIntervalTicks + 2);
+            Assert.AreEqual(MissionFlowPhase.Hub, Flow.Phase);
+            Assert.IsTrue(actor.IsAlive);
+            Assert.GreaterOrEqual(actor.Health.Current, health);
+            Assert.AreEqual(0, _store.Snapshot.vaccine.deathCount);
+        }
+
+        [UnityTest]
+        public IEnumerator RefusedExtractionKeepsCombatStatusUntilMissionActuallyEnds()
+        {
+            yield return HubWithoutPermanentWrites();
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("motherboard"));
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            Assert.IsTrue(Flow.TryEnterArea(HardwareId.Cpu, 1));
+            Assert.IsTrue(Flow.TryCompleteObjective());
+            Assert.IsTrue(Flow.TryDefeatBoss());
+            Assert.IsTrue(Flow.TryPurify());
+            var actor = _arena.Player;
+            actor.ApplyStatus(StatusEffectId.Empower, 0.1f, durationTicksOverride: 900);
+            actor.Shields.Grant("refused-extraction-test", 5f, _arena.Runner.TickIndex, 900);
+            Assert.IsFalse(Flow.TryExtract(NoLearns));
+            Assert.IsTrue(actor.Status.Has(StatusEffectId.Empower));
+            Assert.AreEqual(5f, actor.Shields.Total, 0.001f);
+            Assert.AreEqual(AreaProgressPhase.Purified, Flow.AreaPhase);
+            Assert.IsTrue(Flow.TryFail());
+            Assert.IsEmpty(actor.Status.Instances);
+            Assert.AreEqual(0, actor.Shields.LayerCount);
+        }
+
+        [UnityTest]
+        public IEnumerator NewMissionClearsTransientCombatStateButKeepsEquippedSkills()
+        {
+            yield return Hub();
+            _arena.Attacker.enabled = false;
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            yield return EnterArea(HardwareId.Cpu);
+            var actor = _arena.Player;
+            actor.Skills.Equip(0, new SkillDefinition
+            {
+                SkillId = 9001, ManaCost = 0f, BaseCooldownTicks = 900,
+                Damage = new DamageRequest { Flat = 1f, Type = DamageType.True },
+            });
+            Assert.IsTrue(actor.TryCastSkill(0).Succeeded);
+            actor.ApplyStatus(StatusEffectId.Empower, 0.1f, durationTicksOverride: 900);
+            actor.Shields.Grant("transient-test", 5f, _arena.Runner.TickIndex, 900);
+            _arena.Attacker.QueueBurst(3, 0.7f);
+            Assert.Greater(actor.Skills.CooldownRemaining(0), 0);
+            Assert.IsTrue(actor.Status.Has(StatusEffectId.Empower));
+            Assert.AreEqual(3, _arena.Attacker.PendingBurstShots);
+
+            _arena.Procs.Grant(NeonVoid.Plugins.PluginCatalog.PeriodicBarrier(), out _);
+            yield return _arena.Tick(2);
+            Assert.Greater(_arena.Procs.TimerTicks("G05"), 0);
+
+            // Leave the area through a failed mission, but without killing/reviving the
+            // actor: the reset must not rely on the death path to clear these values.
+            Assert.IsTrue(Flow.TryFail());
+            Assert.IsEmpty(actor.Status.Instances, "status effects must end before hub relocation");
+            Assert.AreEqual(0, actor.Shields.LayerCount);
+            yield return _arena.Tick(2);
+            Assert.AreEqual(MissionFlowPhase.Hub, Flow.Phase);
+            Assert.AreEqual(0, _arena.Attacker.PendingBurstShots);
+            Assert.IsFalse(actor.Status.Has(StatusEffectId.Empower));
+            Assert.Greater(actor.Skills.CooldownRemaining(0), 0);
+            Assert.AreEqual(0, _arena.Procs.TimerTicks("G05"));
+            yield return _arena.Tick(2);
+            Assert.AreEqual(0, _arena.Procs.TimerTicks("G05"),
+                "mission-only timers must not restart while in the hub");
+            _arena.Driver.RequestDash(Vector2.right);
+            _arena.Attacker.QueueBurst(2, 0.7f);
+            float health = actor.Health.Current, mana = actor.Mana.Current;
+            var baseStats = actor.BaseStats;
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            Assert.AreEqual(9001, actor.Skills.SlotAt(0).SkillId);
+            Assert.AreEqual(0, actor.Skills.CooldownRemaining(0));
+            Assert.AreEqual(0, actor.Status.Instances.Count);
+            Assert.AreEqual(0, actor.Shields.LayerCount);
+            Assert.AreEqual(0, _arena.Procs.TimerTicks("G05"));
+            Assert.AreEqual(0, _arena.Attacker.PendingBurstShots);
+            Assert.AreEqual(0, _arena.Driver.State.DashCooldownTicksRemaining);
+            Assert.IsFalse(_arena.Driver.IsDashing);
+            Assert.AreEqual(health, actor.Health.Current);
+            Assert.AreEqual(mana, actor.Mana.Current);
+            Assert.AreEqual(baseStats.MaxHealth, actor.BaseStats.MaxHealth);
+            yield return _arena.Tick(1);
+            Assert.IsFalse(_arena.Driver.IsDashing, "banked dash crossed a mission boundary");
+        }
+
+        [UnityTest]
         public IEnumerator ADeathEndsInTheHubAndTheMissionCanBeRetried()
         {
             // [확정] docs/04 section 2: 1~3번째 사망은 잔여 복제를 차감하고 허브에서 재시도.
@@ -790,10 +1127,34 @@ namespace NeonVoid.Tests.PlayModeTests
             long firstRun = Flow.Run.Identity.RunId;
             yield return EnterArea(HardwareId.Cpu);
             GameObject areaRoot = _motherboard.CurrentArea.Root;
+            var retiredActors = areaRoot.GetComponentsInChildren<CombatActor>(true);
+            Assert.IsNotEmpty(retiredActors);
+            _arena.Attacker.enabled = false;
+            var shot = ProjectilePool.Rent(_arena.Runner, "old area shot",
+                _arena.Player.transform.position + Vector3.up * 20f, 0.3f, null);
+            shot.Launch(_arena.Player, new DamageRequest { Flat = 1f, Type = DamageType.True },
+                Vector3.right, 0f, 120, 1);
+            bool left = false;
+            _motherboard.AreaLeft += hardware =>
+            {
+                Assert.AreEqual(HardwareId.Cpu, hardware);
+                Assert.IsFalse(areaRoot.activeSelf, "area remained active until deferred destruction");
+                Assert.IsNull(_motherboard.CurrentArea);
+                Assert.IsFalse(shot.gameObject.activeSelf, "old area projectile survived the transition");
+                Assert.AreEqual(0, _arena.Runner.CountReceivers<CombatProjectile>());
+                foreach (var actor in retiredActors)
+                {
+                    Assert.IsFalse(actor.isActiveAndEnabled, "retired actor can still receive ticks");
+                    Assert.IsFalse(CombatActor.TryFindActive(actor.ActorId, out _),
+                        "retired actor remains in the shared combat roster");
+                }
+                left = true;
+            };
 
             PrototypeArena.Kill(_arena.Player);
             yield return _arena.Tick(4);
 
+            Assert.IsTrue(left, "the area retirement event was not emitted");
             Assert.AreEqual(MissionFlowPhase.Hub, Flow.Phase);
             Assert.AreEqual(MissionPhase.Failed, Flow.Run.Phase);
             Assert.IsTrue(areaRoot == null, "the failed mission's area is still in the scene");
@@ -804,9 +1165,71 @@ namespace NeonVoid.Tests.PlayModeTests
                 VaccineSaveState.DesignStartingCopies - 1, _store.Snapshot.vaccine.copiesRemaining,
                 "the death did not cost a clone");
 
+            var hud = AddHud();
+            hud.Configure(_arena.Player, _motherboard, null, _hub,
+                _saveObject.GetComponent<VaccineSaveDirector>(), _arena.DeathDirector);
+            Assert.AreEqual(NeonVoid.UI.DeathScreenPhase.Settled, hud.GatherDeath().Phase);
+            Assert.IsTrue(_arena.Player.IsAlive);
+            Assert.IsTrue(_arena.PlayerObject.GetComponent<CharacterController>().enabled);
+            hud.ContinueAfterDeath();
+            Assert.IsFalse(hud.GatherDeath().Shown);
+            hud.ContinueAfterDeath();
+            Assert.IsFalse(hud.GatherDeath().Shown);
             Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission), "the hub would not allow a retry");
             yield return _arena.Tick(1);
             Assert.AreNotEqual(firstRun, Flow.Run.Identity.RunId, "the retry reused the failed run's id");
+            Assert.AreEqual(RunDeathPhase.Alive, _arena.DeathDirector.Ledger.Phase);
+            Assert.AreEqual(1, Flow.Run.MissionLevel);
+            Assert.AreEqual(0L, Flow.Run.MissionXp);
+            Assert.IsFalse(hud.GatherDeath().Shown);
+            Assert.IsTrue(_arena.PlayerObject.GetComponent<CharacterController>().enabled);
+        }
+
+        [UnityTest]
+        public IEnumerator FailedRunAllocationKeepsCommittedDeathAndDoesNotStartFallbackMission()
+        {
+            yield return Hub();
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            yield return EnterArea(HardwareId.Cpu);
+            PrototypeArena.Kill(_arena.Player);
+            yield return _arena.Tick(4);
+            Assert.AreEqual(MissionFlowPhase.Hub, Flow.Phase);
+            var deaths = _arena.DeathDirector;
+            Assert.AreEqual(RunDeathPhase.Committed, deaths.Ledger.Phase);
+            var receipt = deaths.Ledger.RegisteredDeathId;
+            long priorRun = Flow.Run.Identity.RunId;
+            long allocated = _store.Snapshot.runsStarted;
+            int remaining = _store.Snapshot.vaccine.copiesRemaining;
+            var lastVerified = _store.Snapshot;
+            string backupBefore = File.ReadAllText(_store.Layout.BackupPath);
+
+            // Fault injection into this test's temporary store only, not a real player save.
+            // A connected store must detect the on-disk change and refuse the next allocation.
+            File.WriteAllText(_store.Layout.SnapshotPath, "invalid snapshot after death");
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("no run id could be allocated"));
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("has no run id"));
+            Assert.IsFalse(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            Assert.AreEqual(MissionFlowPhase.Hub, Flow.Phase);
+            Assert.AreEqual(priorRun, Flow.Run.Identity.RunId);
+            Assert.AreEqual(1, _arena.Mission.MissionsBegun);
+            Assert.IsNull(_store.Snapshot, "halted store must not expose an unverified snapshot");
+            Assert.AreEqual(allocated, lastVerified.runsStarted);
+            Assert.AreEqual(remaining, lastVerified.vaccine.copiesRemaining);
+            Assert.AreEqual("invalid snapshot after death", File.ReadAllText(_store.Layout.SnapshotPath));
+            Assert.AreEqual(backupBefore, File.ReadAllText(_store.Layout.BackupPath));
+            var hud = AddHud();
+            hud.Configure(_arena.Player, _motherboard, null, _hub,
+                _saveObject.GetComponent<VaccineSaveDirector>(), deaths);
+            var death = hud.GatherDeath();
+            Assert.AreEqual(NeonVoid.UI.DeathScreenPhase.Settled, death.Phase);
+            Assert.IsFalse(death.NumbersKnown, "unavailable save must not be presented as zero clones");
+            Assert.IsFalse(death.LastChance);
+            Assert.AreEqual(RunDeathPhase.Committed, deaths.Ledger.Phase);
+            Assert.AreEqual(receipt, deaths.Ledger.RegisteredDeathId);
+            Assert.IsTrue(deaths.VaccineSurvivedCommit);
+            Assert.IsFalse(deaths.ResultDismissed);
+            Assert.IsTrue(_arena.Player.IsAlive);
+            Assert.AreEqual(SaveStoreState.Halted, _store.State);
         }
 
         [UnityTest]
@@ -932,6 +1355,13 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(0, _store.Snapshot.vaccine.copiesRemaining);
             Assert.IsFalse(
                 _arena.Player.IsAlive, "a destroyed vaccine was put back on its feet");
+            long allocated = _store.Snapshot.runsStarted;
+            long finalRun = Flow.Run.Identity.RunId;
+            Assert.IsFalse(_hub.TryUseTerminal(HubTerminalKind.Mission), "destroyed vaccine restarted");
+            Assert.AreEqual(allocated, _store.Snapshot.runsStarted);
+            Assert.AreEqual(finalRun, Flow.Run.Identity.RunId);
+            Assert.AreEqual(RunDeathPhase.Committed, _arena.DeathDirector.Ledger.Phase);
+            Assert.IsFalse(_arena.DeathDirector.VaccineSurvivedCommit);
         }
 
         [UnityTest]
@@ -1023,24 +1453,38 @@ namespace NeonVoid.Tests.PlayModeTests
     
         // --- 백신 성장 터미널 화면 ----------------------------------------------------------
 
-        /// <summary>A HUD with no panel, so what it would draw can be read.</summary>
-        private NeonVoid.UI.HudController AddHud()
+        /// <summary>Inactive model for direct reads; an active HUD requires the shipped assets.</summary>
+        private NeonVoid.UI.HudController AddHud(bool active = false, NeonVoid.Plugins.RewardDirector rewards = null)
         {
             _hudObject = new GameObject("HUD Model");
             _hudObject.SetActive(false);
-            _hudObject.AddComponent<UnityEngine.UIElements.UIDocument>();
+            var document = _hudObject.AddComponent<UnityEngine.UIElements.UIDocument>();
+#if UNITY_EDITOR
+            if (active)
+            {
+                const string uxmlPath = "Assets/_NeonVoid/Runtime/UI/NeonVoidHud.uxml";
+                const string panelPath = "Assets/_NeonVoid/UI/NeonVoidPanelSettings.asset";
+                document.visualTreeAsset = UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.UIElements.VisualTreeAsset>(uxmlPath);
+                document.panelSettings = UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.UIElements.PanelSettings>(panelPath);
+                Assert.IsNotNull(document.visualTreeAsset, uxmlPath);
+                Assert.IsNotNull(document.panelSettings, panelPath);
+            }
+#endif
             var hud = _hudObject.AddComponent<NeonVoid.UI.HudController>();
-            hud.Configure(_arena.Player, _motherboard, null, _hub);
+            hud.Configure(_arena.Player, _motherboard, null, _hub, rewardDirector: rewards);
+            if (active) _hudObject.SetActive(true);
             return hud;
         }
 
+#if UNITY_EDITOR
+        // Like HudPlayModeTests, these cases exercise the shipped editor-loaded UI assets.
         [UnityTest]
         public IEnumerator TheGrowthTerminalScreenOpensAtTheTerminalAndNowhereElse()
         {
             // docs/00 section 6 makes the hub 실제 3D 공간, so this is what a terminal shows the
             // player standing at it, not a menu that can be opened anywhere.
             yield return Hub();
-            NeonVoid.UI.HudController hud = AddHud();
+            NeonVoid.UI.HudController hud = AddHud(active: true);
 
             Assert.IsFalse(
                 hud.GatherGrowth().Shown,
@@ -1080,7 +1524,7 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return Hub();
             _store.Snapshot.vaccine.unusedStatPoints = 6;
             PersistFixture();
-            NeonVoid.UI.HudController hud = AddHud();
+            NeonVoid.UI.HudController hud = AddHud(active: true);
 
             StandOn(_hub.Terminal(HubTerminalKind.Growth).position);
             yield return _arena.Tick(1);
@@ -1088,6 +1532,7 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Growth));
 
             NeonVoid.UI.GrowthSheet before = hud.GatherGrowth();
+            Assert.IsTrue(before.Shown);
             NeonVoid.UI.GrowthSheetRow row = default;
             for (int i = 0; i < before.Rows.Count; ++i)
             {
@@ -1105,11 +1550,14 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return _arena.Tick(1);
 
             NeonVoid.UI.GrowthSheet after = hud.GatherGrowth();
+            Assert.IsTrue(after.Shown);
+            bool foundPurchasedRow = false;
             for (int i = 0; i < after.Rows.Count; ++i)
             {
                 if (after.Rows[i].Stat != InvestableStat.PhysicalArmor)
                     continue;
 
+                foundPurchasedRow = true;
                 Assert.AreEqual(
                     promised, after.Rows[i].Current,
                     "the terminal promised a value the purchase did not produce");
@@ -1118,6 +1566,8 @@ namespace NeonVoid.Tests.PlayModeTests
                     "the 실제 방어감소율 the terminal promised is not what was bought");
                 Assert.AreEqual(1, after.Rows[i].Steps);
             }
+
+            Assert.IsTrue(foundPurchasedRow, "the purchased armour row disappeared from the sheet");
 
             // And the player actually carries it, which is the point of the purchase.
             Assert.AreEqual(
@@ -1134,7 +1584,7 @@ namespace NeonVoid.Tests.PlayModeTests
             // The default since D-020. A terminal whose buttons silently did nothing would read
             // as broken; the actual reason is that the save is not committing.
             yield return HubWithoutPermanentWrites();
-            NeonVoid.UI.HudController hud = AddHud();
+            NeonVoid.UI.HudController hud = AddHud(active: true);
 
             StandOn(_hub.Terminal(HubTerminalKind.Growth).position);
             yield return _arena.Tick(1);
@@ -1150,6 +1600,8 @@ namespace NeonVoid.Tests.PlayModeTests
                 Assert.IsFalse(sheet.Rows[i].Affordable, $"{sheet.Rows[i].Name} offered a purchase");
         }
     
+#endif
+
         // --- 보상 화면 -------------------------------------------------------------------------
 
         /// <summary>A reward director over this test's mission, built after the flow exists.</summary>
@@ -1163,6 +1615,76 @@ namespace NeonVoid.Tests.PlayModeTests
             return rewards;
         }
 
+        private static void DismissLevelRewards(NeonVoid.Plugins.RewardSession session)
+        {
+            while (session.IsOpen && session.RewardLevel > 0) session.Dismiss();
+        }
+
+        [UnityTest]
+        public IEnumerator NewlyAcquiredFieldSkillCannotRepeatAndRestoresHubSlotsOnFailure()
+        {
+            yield return Hub();
+            var first = PrototypeArena.SkillFrom("skill.test_original",
+                new SkillDefinition { SkillId = 9901, BaseCooldownTicks = 120 },
+                new SkillShape { Kind = SkillEffectKind.None }, default);
+            var second = PrototypeArena.SkillFrom("skill.test_field",
+                new SkillDefinition { SkillId = 9902, BaseCooldownTicks = 120 },
+                new SkillShape { Kind = SkillEffectKind.None }, default);
+            try
+            {
+                _arena.Caster.Equip(0, first);
+                Assert.IsFalse(_arena.Caster.TryAcquireFieldSkill(_arena.Mission, second, 0));
+                Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+                yield return EnterArea(HardwareId.Cpu);
+                Assert.IsFalse(_arena.Caster.TryAcquireFieldSkill(_arena.Mission, first, 1));
+                Assert.IsFalse(_arena.Caster.TryAcquireFieldSkill(_arena.Mission, second, -1));
+                Assert.IsTrue(_arena.Caster.TryAcquireFieldSkill(_arena.Mission, second, 0));
+                Assert.AreSame(second, _arena.Caster.SlotAsset(0));
+                Assert.AreEqual(9902, _arena.Player.Skills.SlotAt(0).SkillId);
+                Assert.IsFalse(_arena.Caster.TryAcquireFieldSkill(_arena.Mission, second, 1));
+                Assert.IsFalse(_arena.Caster.TryAcquireFieldSkill(_arena.Mission, first, 1));
+                Assert.IsTrue(Flow.TryFail());
+                Assert.AreSame(first, _arena.Caster.SlotAsset(0));
+                Assert.AreEqual(9901, _arena.Player.Skills.SlotAt(0).SkillId);
+            }
+            finally
+            {
+                UnityEngine.Object.Destroy(first);
+                UnityEngine.Object.Destroy(second);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator MultiLevelXpQueuesEveryRewardBeforePurification()
+        {
+            yield return Hub();
+            var rewards = Rewards();
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            yield return EnterArea(HardwareId.Cpu);
+            _arena.Attacker.enabled = false;
+            var run = Flow.Run;
+            int previous = run.MissionLevel;
+            int revision = _store.Snapshot.snapshotRevision;
+            Assert.IsTrue(run.TryAwardMissionXp(run.MissionLevels.CumulativeXpForLevel(previous + 3) - run.MissionXp));
+            Assert.AreEqual(previous + 1, rewards.Session.RewardLevel);
+            Assert.AreEqual(2, rewards.Session.PendingCount);
+            var first = rewards.Session.Screen;
+            yield return ClearTheStandingArea();
+            Assert.AreSame(first, rewards.Session.Screen);
+            Assert.AreEqual(run.MissionLevel - previous, rewards.Session.PendingCount);
+            for (int level = previous + 1; level <= run.MissionLevel; level++)
+            {
+                Assert.AreEqual(level, rewards.Session.RewardLevel);
+                rewards.Session.Dismiss();
+            }
+            Assert.IsTrue(rewards.Session.IsOpen);
+            Assert.AreEqual(0, rewards.Session.RewardLevel);
+            Assert.AreEqual(0, rewards.Session.PendingCount);
+            Assert.Greater(_store.Snapshot.snapshotRevision, revision, "purification commit remains separate");
+            rewards.Session.Dismiss();
+            Assert.IsFalse(rewards.Session.IsOpen);
+        }
+
         [UnityTest]
         public IEnumerator PurifyingAnAreaOpensARewardScreen()
         {
@@ -1172,7 +1694,13 @@ namespace NeonVoid.Tests.PlayModeTests
             NeonVoid.Plugins.RewardDirector rewards = Rewards();
             yield return _arena.Tick(1);
 
+            // A stale presentation session must reset synchronously when the run is accepted.
+            rewards.Session.Open(999L, new NeonVoid.Plugins.RewardConditions(
+                NeonVoid.Plugins.RewardDifficulty.Normal, 1, 0f), 123u);
+            Assert.IsTrue(rewards.Session.IsOpen);
             Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission), "the mission did not begin");
+            Assert.IsFalse(rewards.Session.IsOpen, "mission start must clear the old screen before the next frame");
+            Assert.AreEqual(0, rewards.Session.ScreensThisMission);
             yield return _arena.Tick(1);
 
             Assert.IsFalse(rewards.Session.IsOpen, "a screen was open before anything was purified");
@@ -1181,11 +1709,49 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return ClearTheStandingArea();
             yield return _arena.Tick(1);
 
+            DismissLevelRewards(rewards.Session);
             Assert.IsTrue(rewards.Session.IsOpen, "정화를 끝냈는데 보상 화면이 안 열렸다");
             Assert.AreEqual(
                 NeonVoid.Core.DesignConstants.RewardCardSlots, rewards.Session.Screen.Cards.Count);
             Assert.AreEqual(
                 NeonVoid.Core.DesignConstants.InitialRewardRerolls, rewards.Session.RerollsLeft);
+        }
+
+        [UnityTest]
+        public IEnumerator ChallengeRewardCannotReplaceAnotherScreenOrBeClaimedTwice()
+        {
+            yield return Hub();
+            var rewards = Rewards();
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            yield return EnterArea(HardwareId.Cpu);
+            Assert.IsFalse(rewards.TryOpenChallenge(HardwareId.Gpu));
+            var conditions = new NeonVoid.Plugins.RewardConditions(
+                NeonVoid.Plugins.RewardDifficulty.Normal, 0, 0f);
+            rewards.Session.Open(Flow.Run.Identity.RunId, conditions, 123u);
+            var original = rewards.Session.Screen;
+            Assert.IsFalse(rewards.TryOpenChallenge(HardwareId.Cpu));
+            Assert.AreSame(original, rewards.Session.Screen);
+            rewards.Session.Dismiss();
+            int rerolls = rewards.Session.RerollsLeft;
+            int revision = _store.Snapshot.snapshotRevision;
+            Assert.IsTrue(rewards.TryOpenChallenge(HardwareId.Cpu));
+            Assert.IsTrue(rewards.Session.IsChallenge);
+            Assert.AreEqual(rerolls, rewards.Session.RerollsLeft);
+            int offered = rewards.Session.ScreensThisMission;
+            int slot = -1;
+            for (int i = 0; i < rewards.Session.Screen.Cards.Count; i++)
+                if (!rewards.Session.Screen.Cards[i].IsEmpty) { slot = i; break; }
+            Assert.GreaterOrEqual(slot, 0);
+            Assert.IsTrue(rewards.Session.Pick(slot).Ok);
+            Assert.IsFalse(rewards.Session.IsChallenge);
+            Assert.IsFalse(rewards.TryOpenChallenge(HardwareId.Cpu));
+            Assert.AreEqual(offered, rewards.Session.ScreensThisMission);
+            Assert.AreEqual(revision, _store.Snapshot.snapshotRevision);
+            yield return ClearTheStandingArea();
+            Assert.IsTrue(rewards.Session.IsOpen);
+            Assert.IsFalse(rewards.Session.IsChallenge);
+            DismissLevelRewards(rewards.Session);
+            Assert.AreEqual(offered + Flow.Run.MissionLevel - 1 + 1, rewards.Session.ScreensThisMission);
         }
 
         [UnityTest]
@@ -1203,19 +1769,22 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return ClearTheStandingArea();
             yield return _arena.Tick(1);
 
+            DismissLevelRewards(rewards.Session);
             int before = _arena.Procs.Loadout.Count;
             int revisionBefore = _store != null ? _store.Snapshot.snapshotRevision : 0;
 
             string taken = rewards.Session.Screen.Cards[0].Definition.ProposalId;
+            int levelBefore = _arena.Procs.Loadout.LevelOf(taken);
             NeonVoid.Plugins.RewardResult result = rewards.Session.Pick(0);
 
             Assert.IsTrue(result.Ok, result.Detail);
             Assert.IsFalse(rewards.Session.IsOpen);
             Assert.IsTrue(_arena.Procs.Loadout.Carries(taken));
 
-            // G15 희귀 획득 brings a 레어 with it ([확정] D-003), so one card taken is one or
-            // two carried depending on which card it was.
-            int expected = before + 1 + (_arena.Procs.Loadout.LastRareBonus.Length > 0 ? 1 : 0);
+            // A duplicate upgrades the carried card in place. A new G15 may also add a rare.
+            Assert.AreEqual(levelBefore + 1, _arena.Procs.Loadout.LevelOf(taken));
+            int expected = before + (levelBefore == 0 ? 1 : 0) +
+                (_arena.Procs.Loadout.LastRareBonus.Length > 0 ? 1 : 0);
             Assert.AreEqual(expected, _arena.Procs.Loadout.Count);
 
             if (_store != null)
@@ -1227,6 +1796,116 @@ namespace NeonVoid.Tests.PlayModeTests
 
             yield return _arena.Tick(1);
         }
+
+        private static int FindRewardSlot(NeonVoid.Plugins.RewardSession session, long runId, string proposalId)
+        {
+            // Deterministically exercise the real director-owned session, without depending
+            // on a particular random offer. These extra screens exist only in this fixture.
+            var conditions = new NeonVoid.Plugins.RewardConditions(
+                NeonVoid.Plugins.RewardDifficulty.Normal, 1, 0f);
+            for (uint seed = 1; seed <= 256; ++seed)
+            {
+                var screen = session.Open(runId, conditions, seed);
+                for (int i = 0; i < screen.Cards.Count; ++i)
+                    if (!screen.Cards[i].IsEmpty && screen.Cards[i].Definition.ProposalId == proposalId)
+                        return i;
+            }
+            Assert.Fail("could not offer " + proposalId);
+            return -1;
+        }
+
+        [UnityTest]
+        public IEnumerator RewardAcquisitionAndUpgradePublishMovementImmediately()
+        {
+            yield return Hub();
+            var rewards = Rewards();
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            _arena.Attacker.enabled = false;
+            yield return _arena.Tick(1);
+            yield return EnterArea(HardwareId.Cpu);
+            yield return ClearTheStandingArea();
+            yield return _arena.Tick(1);
+
+            DismissLevelRewards(rewards.Session);
+            var procs = _arena.Procs;
+            // The prototype starts with G02. Isolate the acquisition before testing its upgrade.
+            procs.Loadout.Clear();
+            procs.PushPassivesToOwner();
+            Assert.IsFalse(procs.Loadout.Carries("G02"));
+            float initial = _arena.Player.MoveSpeedMultiplier;
+            int revision = _store.Snapshot.snapshotRevision;
+            long runId = Flow.Run.Identity.RunId;
+            int slot = FindRewardSlot(rewards.Session, runId, "G02");
+            Assert.IsTrue(rewards.Session.Pick(slot).Ok);
+            Assert.AreEqual(1, procs.Loadout.LevelOf("G02"));
+            float acquired = _arena.Player.MoveSpeedMultiplier;
+            Assert.Greater(acquired, initial, "the accepted reward must publish stats before returning");
+            Assert.IsFalse(rewards.Session.IsOpen);
+            Assert.IsFalse(rewards.Session.Pick(slot).Ok, "the same screen must not grant twice");
+
+            slot = FindRewardSlot(rewards.Session, runId, "G02");
+            Assert.IsTrue(rewards.Session.Pick(slot).Ok);
+            Assert.AreEqual(2, procs.Loadout.LevelOf("G02"));
+            Assert.Greater(_arena.Player.MoveSpeedMultiplier, acquired, "upgrade must publish the new level");
+            Assert.AreEqual(revision, _store.Snapshot.snapshotRevision);
+        }
+
+#if UNITY_EDITOR
+        [UnityTest]
+        public IEnumerator RewardAndExtractionOwnInputAndPadCanRearmAfterCancel()
+        {
+            yield return Hub();
+            var rewards = Rewards();
+            // The missing input asset is deliberate: the test checks modal ownership,
+            // while the real router's key/command sampling is covered by input tests.
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("InputActionAsset"));
+            var router = _arena.PlayerObject.AddComponent<NeonVoid.Player.PlayerInputRouter>();
+            var hud = AddHud(active: true, rewards: rewards);
+
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            yield return _arena.Tick(1);
+            yield return EnterArea(HardwareId.Cpu);
+            yield return ClearTheStandingArea();
+            yield return _arena.Tick(1);
+            Assert.IsTrue(hud.RewardOpen);
+            Assert.IsTrue(router.CombatInputSuspended);
+
+            int shots = 0;
+            _arena.Attacker.ShotFired += _ => shots++;
+            _arena.Attacker.enabled = true;
+            yield return _arena.Tick(4);
+            Assert.AreEqual(0, shots, "a modal must block new automatic volleys");
+
+            var area = _motherboard.CurrentArea;
+            StandOn(area.ExtractionPad.position);
+            yield return _arena.Tick(DwellTicks + 1);
+            Assert.IsTrue(area.Runtime.IsExtractionArmed);
+            Assert.IsFalse(hud.ExtractOpen, "reward must have priority over extraction");
+            while (hud.RewardOpen) hud.DismissReward();
+            Assert.IsTrue(hud.ExtractOpen);
+            Assert.IsTrue(router.CombatInputSuspended, "closing one modal must not unlock another");
+            hud.KeepExploring();
+            Assert.IsFalse(hud.ExtractOpen);
+            Assert.IsFalse(router.CombatInputSuspended);
+            yield return _arena.Tick(_arena.Attacker.IntervalTicks + 2);
+            Assert.Greater(shots, 0, "automatic attacks must resume");
+            _arena.Attacker.enabled = false;
+            Assert.IsFalse(hud.ExtractOpen, "remaining on the pad must not immediately reopen it");
+
+            StandOn(area.ExtractionPad.position + Vector3.right * 20f);
+            area.Runtime.RequestExtraction();
+            yield return _arena.Tick(2);
+            Assert.IsFalse(area.Runtime.IsExtractionArmed);
+            Assert.IsFalse(area.Runtime.IsExtractionRequested);
+            Assert.AreEqual(MissionFlowPhase.InArea, Flow.Phase);
+            StandOn(area.ExtractionPad.position);
+            yield return _arena.Tick(DwellTicks + 1);
+            Assert.IsTrue(hud.ExtractOpen);
+            Assert.IsTrue(router.CombatInputSuspended);
+            hud.enabled = false;
+            Assert.IsFalse(router.CombatInputSuspended, "disabling the HUD must release its block");
+        }
+#endif
 
         [UnityTest]
         public IEnumerator TheHudDrawsWhateverTheScreenOffers()
@@ -1251,6 +1930,7 @@ namespace NeonVoid.Tests.PlayModeTests
 
             Assert.IsTrue(hud.RewardOpen, "화면이 열렸는데 HUD가 모른다");
 
+            DismissLevelRewards(rewards.Session);
             NeonVoid.Plugins.RewardResult taken = hud.TakeReward(0);
             Assert.IsTrue(taken.Ok, taken.Detail);
             Assert.IsFalse(hud.RewardOpen, "카드를 받았는데 화면이 안 닫혔다");

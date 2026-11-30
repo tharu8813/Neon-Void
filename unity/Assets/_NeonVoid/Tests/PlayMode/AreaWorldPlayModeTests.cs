@@ -13,6 +13,7 @@ using NeonVoid.Presentation;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.UIElements;
 
 namespace NeonVoid.Tests.PlayModeTests
 {
@@ -113,6 +114,83 @@ namespace NeonVoid.Tests.PlayModeTests
             return _area;
         }
 
+        [UnityTest]
+        public IEnumerator GeneratedEnemySilhouettesShareACloneOfTheShippedMaterial()
+        {
+            var template = Resources.Load<Material>("NV_Wall");
+            Assert.IsNotNull(template, "player build must retain the world material");
+            Assert.IsNotNull(template.shader);
+            bool originalEmission = template.IsKeywordEnabled("_EMISSION");
+            Color originalColor = template.GetColor("_BaseColor");
+
+            _builderObject = new GameObject("Enemy material lifecycle fixture");
+            var visual = _builderObject.AddComponent<EnemyHardwareVisual>();
+            visual.Configure(HardwareId.Cpu);
+            Material shared = null;
+            foreach (var role in new[] { NeonVoid.Combat.AI.EnemyArchetypeId.Chaser,
+                NeonVoid.Combat.AI.EnemyArchetypeId.Ranged, NeonVoid.Combat.AI.EnemyArchetypeId.Support,
+                NeonVoid.Combat.AI.EnemyArchetypeId.Charger, NeonVoid.Combat.AI.EnemyArchetypeId.Guardian })
+            {
+                var body = new GameObject(role.ToString());
+                body.transform.SetParent(_builderObject.transform, false);
+                visual.Build(body.transform, role, true);
+                var renderers = body.GetComponentsInChildren<MeshRenderer>();
+                Assert.Greater(renderers.Length, 1);
+                foreach (var renderer in renderers)
+                {
+                    Assert.IsNotNull(renderer.sharedMaterial);
+                    if (shared == null) shared = renderer.sharedMaterial;
+                    Assert.AreSame(shared, renderer.sharedMaterial, "per-part material allocation");
+                    Assert.AreSame(template.shader, renderer.sharedMaterial.shader);
+                }
+            }
+            Assert.AreNotSame(template, shared);
+            Assert.IsTrue(shared.IsKeywordEnabled("_EMISSION"));
+            Assert.AreEqual(originalEmission, template.IsKeywordEnabled("_EMISSION"));
+            Assert.AreEqual(originalColor, template.GetColor("_BaseColor"));
+
+            // A repeated configure may change the theme, but must not orphan the owned material.
+            visual.Configure(HardwareId.Gpu);
+            var next = new GameObject("Next silhouette");
+            next.transform.SetParent(_builderObject.transform, false);
+            visual.Build(next.transform, NeonVoid.Combat.AI.EnemyArchetypeId.Ranged, false);
+            Assert.AreSame(shared, next.GetComponentInChildren<MeshRenderer>().sharedMaterial);
+            yield return null;
+            Assert.IsEmpty(_builderObject.GetComponentsInChildren<Collider>());
+            UnityEngine.Object.Destroy(_builderObject);
+            yield return null;
+            yield return null;
+            Assert.IsTrue(shared == null, "owned area material was not released");
+            Assert.IsTrue(template != null, "shared asset must remain intact");
+        }
+
+        [UnityTest]
+        public IEnumerator HardAreaUsesTheSameDifficultyProfileAsTheReport()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            var area = BuildArea(AreaConditions.Clear(HardwareId.Cpu, HardwareDifficulty.Hard));
+            yield return _arena.Tick(1);
+            var boss = AreaWorldBuilder.GeneratedBossStats(HardwareId.Cpu, 0, HardwareDifficulty.Hard);
+            Assert.AreEqual(boss.MaxHealth, area.BossGate.Boss.BaseStats.MaxHealth, 0.001f);
+            int checkedCount = 0;
+            foreach (var gate in area.RoomGates)
+                for (int i = 0; i < gate.HeldCount; i++)
+                {
+                    var occupant = gate.OccupantAt(i);
+                    int ordinal = occupant.Agent.TacticalOrdinal;
+                    var spawn = area.Layout.Enemies[ordinal];
+                    var expected = AreaWorldBuilder.GeneratedEnemyArchetype(HardwareId.Cpu, spawn.Archetype,
+                        0, spawn.IsElite, difficulty: HardwareDifficulty.Hard);
+                    Assert.AreEqual(expected.MaxHealth, occupant.Actor.BaseStats.MaxHealth, 0.001f);
+                    Assert.AreEqual(expected.AttackDamage, occupant.Actor.BaseStats.AttackDamage, 0.001f);
+                    checkedCount++;
+                }
+            Assert.AreEqual(area.Layout.Enemies.Count, checkedCount);
+        }
+
         private Vector3 WorldOf(AreaCell cell) => AreaOrigin + _area.Layout.WorldPositionOf(cell);
 
         /// <summary>
@@ -150,6 +228,39 @@ namespace NeonVoid.Tests.PlayModeTests
         /// Refills the health pool to something a room full of enemies cannot empty. Configure is
         /// the only revive this project has, and it is what the combat tests use.
         /// </summary>
+        [UnityTest]
+        public IEnumerator FiveGeneratedNormalDeathsReachFirstMissionLevelWithoutPermanentXp()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            AreaBuildResult area = BuildArea();
+            yield return _arena.Tick(1);
+            Assert.AreEqual(0L, Flow.Run.MissionXp);
+            long permanent = _store.Snapshot.vaccine.permanentXp;
+            int count = 0;
+            foreach (var gate in area.RoomGates)
+            {
+                for (int i = 0; i < gate.HeldCount && count < 5; i++)
+                {
+                    var occupant = gate.OccupantAt(i);
+                    if (occupant.IsElite || !occupant.Actor.IsAlive) continue;
+                    Assert.IsNotNull(occupant.Agent);
+                    Assert.AreEqual(occupant.Agent.Archetype.MaxHealth, occupant.Actor.Health.Max, 0.001f);
+                    PrototypeArena.Kill(occupant.Actor);
+                    count++;
+                    Assert.AreEqual(count * MissionXpBudget.XpForNormalKill(0), Flow.Run.MissionXp);
+                    Assert.AreEqual(count < 5 ? 1 : 2, Flow.Run.MissionLevel);
+                }
+                if (count == 5) break;
+            }
+            Assert.AreEqual(5, count);
+            Assert.AreEqual(5, Flow.EnemiesKilledInMission);
+            Assert.AreEqual(0, Flow.ElitesKilledInMission);
+            Assert.AreEqual(permanent, _store.Snapshot.vaccine.permanentXp);
+        }
+
         [UnityTest]
         public IEnumerator AnEliteKillIsPaidAndCountedAsAnElite()
         {
@@ -266,6 +377,7 @@ namespace NeonVoid.Tests.PlayModeTests
                 Assert.AreEqual((float)AreaTerrainTheme.For(hardware).Motif, theme.FloorMaterial.GetFloat("_Motif"));
                 Assert.AreEqual(0f, theme.FloorMaterial.GetFloat("_Wall"));
                 Assert.AreEqual(1f, theme.WallMaterial.GetFloat("_Wall"));
+                Assert.Greater(theme.WallMaterial.GetFloat("_WallHeight"), 0f);
                 Assert.AreEqual(new Vector4(AreaOrigin.x, AreaOrigin.y, AreaOrigin.z,
                     area.Layout.CellSizeUnits), theme.FloorMaterial.GetVector("_AreaOriginCell"));
 
@@ -869,6 +981,141 @@ namespace NeonVoid.Tests.PlayModeTests
         // --- 적 배치 -----------------------------------------------------------------------
 
         [UnityTest]
+        public IEnumerator SupplyRoomHealsOnceAfterItsEnemiesAreCleared()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            // Find a seed with a populated optional supply room, not an assumed spawn.
+            uint seed = 1;
+            for (; seed <= 40; ++seed)
+            {
+                var layout = LayoutFor(seed);
+                if (!layout.SupplyCell.HasValue) continue;
+                int room = -1;
+                for (int i = 0; i < layout.Rooms.Count; i++)
+                    if (layout.Rooms[i].Contains(layout.SupplyCell.Value)) room = i;
+                if (System.Linq.Enumerable.Any(layout.Enemies, e => e.RoomIndex == room)) break;
+            }
+            Assert.LessOrEqual(seed, 40u);
+            var area = BuildArea(seed);
+            yield return _arena.Tick(1);
+            var cell = area.Layout.SupplyCell.Value;
+            var gate = Array.Find(area.RoomGates, g => g.Contains(WorldOf(cell)));
+            Assert.IsNotNull(gate);
+            Assert.Greater(gate.AliveCount, 0);
+            var map = new NeonVoid.UI.AreaMinimap();
+            map.Render(area, _arena.PlayerObject.transform, false);
+            int supplyRoom = -1;
+            for (int i = 0; i < area.Layout.Rooms.Count; i++)
+                if (area.Layout.Rooms[i].Contains(cell)) supplyRoom = i;
+            var marker = map.Q<Label>($"mapRoom{supplyRoom}");
+            StringAssert.StartsWith("?◇", marker.text);
+            _arena.MakePlayerUnkillable();
+            _arena.Player.ReceiveDamage(new DamageRequest { Flat = 500000f, Type = DamageType.True },
+                CombatStats.StartingVaccine());
+            StandOn(cell);
+            yield return _arena.Tick(1);
+            Assert.IsFalse(area.Runtime.SupplyConsumed);
+            foreach (var roomGate in area.RoomGates)
+                for (int i = 0; i < roomGate.HeldCount; i++)
+                    if (roomGate.OccupantAt(i).Actor.IsAlive)
+                        PrototypeArena.Kill(roomGate.OccupantAt(i).Actor);
+            float before = _arena.Player.Health.Current;
+            yield return _arena.Tick(1);
+            Assert.IsFalse(area.Runtime.SupplyConsumed, "v7 must wait for a deliberate choice");
+            Assert.IsTrue(area.Runtime.SupplyChoiceAvailable);
+            Assert.IsTrue(area.Runtime.TryClaimSupplyHeal());
+            Assert.IsTrue(area.Runtime.SupplyConsumed);
+            Assert.Greater(_arena.Player.Health.Current, before);
+            Assert.IsFalse(area.Runtime.TryClaimSupplyHeal());
+            Assert.IsFalse(area.Runtime.TryClaimSupplyReroll());
+            Assert.IsFalse(area.Runtime.TryClaimSupplySkill(0, "skill.test_field"));
+            map.Render(area, _arena.PlayerObject.transform, false);
+            StringAssert.DoesNotContain("◇", marker.text);
+            _arena.Player.ReceiveDamage(new DamageRequest { Flat = 100000f, Type = DamageType.True },
+                CombatStats.StartingVaccine());
+            float afterDamage = _arena.Player.Health.Current;
+            yield return _arena.Tick(3);
+            Assert.LessOrEqual(_arena.Player.Health.Current, afterDamage);
+        }
+
+        [UnityTest]
+        public IEnumerator MinimapTracksExplorationAndActualRoomSurvivors()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            AreaBuildResult area = BuildArea();
+            yield return _arena.Tick(1);
+            var map = new NeonVoid.UI.AreaMinimap();
+            map.Render(area, _arena.PlayerObject.transform, false);
+            StringAssert.Contains("탐험 1/", map.Q<Label>("mapProgress").text);
+            int roomIndex = area.Layout.Enemies[0].RoomIndex;
+            var marker = map.Q<Label>($"mapRoom{roomIndex}");
+            StringAssert.StartsWith("?", marker.text);
+            int objectiveRoom = -1;
+            for (int i = 0; i < area.Layout.Rooms.Count; i++)
+                if (area.Layout.Rooms[i].Contains(area.Layout.Objectives[0])) objectiveRoom = i;
+            StringAssert.StartsWith("?!", map.Q<Label>($"mapRoom{objectiveRoom}").text);
+            int stableRefreshes = map.MarkerRefreshCount;
+            for (int i = 0; i < 10; i++) map.Render(area, _arena.PlayerObject.transform, false);
+            Assert.AreEqual(stableRefreshes, map.MarkerRefreshCount,
+                "unchanged room markers should not rebuild");
+
+            StandOn(area.Layout.Rooms[roomIndex].Centre);
+            map.Render(area, _arena.PlayerObject.transform, false);
+            var gate = Array.Find(area.RoomGates, g => g.Contains(_arena.PlayerObject.transform.position));
+            Assert.IsNotNull(gate);
+            Assert.IsFalse(marker.text.StartsWith("?"));
+            StringAssert.EndsWith(gate.AliveCount.ToString(), marker.text);
+            Assert.IsTrue(marker.ClassListContains("area-minimap__marker--current"));
+            Assert.Greater(map.MarkerRefreshCount, stableRefreshes);
+            int enteredRefreshes = map.MarkerRefreshCount;
+            for (int index = 0; index < gate.HeldCount; index++)
+                PrototypeArena.Kill(gate.OccupantAt(index).Actor);
+            map.Render(area, _arena.PlayerObject.transform, false);
+            Assert.IsTrue(marker.ClassListContains("area-minimap__marker--clear"));
+            StringAssert.Contains("✓", marker.text);
+            Assert.Greater(map.MarkerRefreshCount, enteredRefreshes);
+            int clearedRefreshes = map.MarkerRefreshCount;
+            map.Render(area, _arena.PlayerObject.transform, false);
+            Assert.AreEqual(clearedRefreshes, map.MarkerRefreshCount);
+
+            StandOn(area.Layout.Start);
+            map.Render(area, _arena.PlayerObject.transform, true);
+            Assert.IsFalse(marker.ClassListContains("area-minimap__marker--current"));
+            map.Render(area, _arena.PlayerObject.transform, false);
+            Assert.IsTrue(marker.ClassListContains("area-minimap__marker--clear"));
+            map.Render(null, null, false);
+            map.Render(area, _arena.PlayerObject.transform, false);
+            StringAssert.StartsWith("?", map.Q<Label>($"mapRoom{roomIndex}").text);
+        }
+
+        [UnityTest]
+        public IEnumerator MinimapDestinationFollowsBossAndPurificationPhase()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            AreaBuildResult area = BuildArea();
+            yield return _arena.Tick(1);
+            var map = new NeonVoid.UI.AreaMinimap();
+            map.Render(area, _arena.PlayerObject.transform, false);
+            StringAssert.Contains("목표", map.Q<Label>("mapNext").text);
+            for (int i = 0; i < area.Devices.Length; i++)
+                Assert.IsTrue(Flow.TryCompleteObjective());
+            yield return _arena.Tick(1);
+            map.Render(area, _arena.PlayerObject.transform, false);
+            StringAssert.Contains("보스", map.Q<Label>("mapNext").text);
+            Assert.IsTrue(Flow.TryDefeatBoss());
+            map.Render(area, _arena.PlayerObject.transform, false);
+            Assert.AreEqual("P", map.Q<Label>("mapDestination").text);
+            Assert.IsTrue(Flow.TryPurify());
+            map.Render(area, _arena.PlayerObject.transform, false);
+            Assert.AreEqual("E", map.Q<Label>("mapDestination").text);
+        }
+
+        [UnityTest]
         public IEnumerator RoomEnemiesArePresentBeforeTheirAiWakes()
         {
             ConnectSave();
@@ -898,6 +1145,44 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsNotNull(entered);
             Assert.IsTrue(entered.IsOpen);
             Assert.IsTrue(entered.OccupantAt(0).Agent.enabled);
+        }
+
+        [UnityTest]
+        public IEnumerator GeneratedEnemyTakesBasicShotBeforeAndAfterRoomWake()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            _arena.WithoutPlugins();
+            AreaBuildResult area = BuildArea();
+            yield return _arena.Tick(1);
+            AreaRoomGate gate = Array.Find(area.RoomGates, g => !g.IsOpen && g.HeldCount > 0);
+            Assert.IsNotNull(gate, "the entrance should leave a distant room asleep");
+            AreaRoomOccupant occupant = gate.OccupantAt(0);
+            CombatActor target = occupant.Actor;
+            Assert.IsFalse(occupant.Agent.enabled);
+
+            void Shoot()
+            {
+                Vector3 origin = target.transform.position - Vector3.right * 0.8f;
+                origin.y = AreaOrigin.y + AreaWorldBuilder.PlayerStandingLiftUnits;
+                var shot = NeonVoid.Combat.Projectiles.ProjectilePool.Rent(
+                    _arena.Runner, "Generated enemy basic shot", origin, 0.26f, null);
+                var damage = new DamageRequest { Flat = 2f, Type = DamageType.Physical };
+                float previous = target.Health.Current;
+                Physics.SyncTransforms();
+                shot.Launch(_arena.Player, damage, Vector3.right, 15f, 180, 1);
+                for (int i = 0; i < 8 && shot.gameObject.activeSelf; i++)
+                    ((NeonVoid.Core.ISimulationTickReceiver)shot).OnSimulationTick(i + 1);
+                Assert.Less(target.Health.Current, previous, "a generated enemy ignored a physical projectile");
+            }
+
+            Shoot();
+            Assert.IsTrue(gate.IsOpen, "taking damage should wake an enemy room");
+            Assert.IsTrue(occupant.Agent.enabled);
+            float wounded = target.Health.Current;
+            yield return _arena.Tick(1);
+            Assert.AreEqual(wounded, target.Health.Current, 0.001f, "first AI activation reset existing damage");
+            Shoot();
         }
 
         [UnityTest]

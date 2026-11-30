@@ -30,6 +30,8 @@ namespace NeonVoid.Combat.Skills
         private FieldSchedule _schedule;
         private int _elapsedTicks;
         private bool _active;
+        private long _castVersion;
+        private bool IsCurrentCast(long version) => _active && _castVersion == version;
         private SimulationRunner _runner;
         private CombatSurfaceVisual _visual;
         private NeonVoid.Combat.Projectiles.CombatEffectPool _pool;
@@ -52,6 +54,7 @@ namespace NeonVoid.Combat.Skills
             float radiusUnits,
             FieldSchedule schedule)
         {
+            _castVersion++;
             _owner = owner;
             _ownerStats = owner != null ? owner.Stats : CombatStats.StartingVaccine();
             _damage = damage;
@@ -87,6 +90,7 @@ namespace NeonVoid.Combat.Skills
         {
             if (!_active)
                 return;
+            long version = _castVersion;
 
             // Expiry is checked before damage, so the tick a field dies on does not also hurt.
             if (_schedule.IsExpired(_elapsedTicks))
@@ -96,7 +100,8 @@ namespace NeonVoid.Combat.Skills
             }
 
             if (_schedule.DamagesOnTick(_elapsedTicks))
-                Burn();
+                Burn(version);
+            if (!IsCurrentCast(version)) return;
 
             // Presentation reads the very same elapsed tick as Burn, not a separate clock.
             float pulse = _schedule.TickIntervalTicks > 0
@@ -106,7 +111,7 @@ namespace NeonVoid.Combat.Skills
             _elapsedTicks++;
         }
 
-        private void Burn()
+        private void Burn(long version)
         {
             _damagedThisEvent.Clear();
             using var inside = CombatPhysicsQuery.Overlap(
@@ -132,17 +137,22 @@ namespace NeonVoid.Combat.Skills
                     _ownerStats,
                     _owner != null && _owner.RollCrit(_damage),
                     isOnHitEvent: false);
+                if (!IsCurrentCast(version)) return;
 
                 if (_owner != null && outcome.Lifesteal.Total > 0f)
                     _owner.Heal(outcome.Lifesteal.Total);
+                if (!IsCurrentCast(version)) return;
 
                 if (_owner != null)
                     _owner.NotifyHitLanded(actor, _damage, outcome, HitOrigin.Skill);
+                if (!IsCurrentCast(version)) return;
 
                 if (_status.Applies)
                     actor.ApplyStatus(_status.Id, _status.Magnitude, 0f, _status.DurationTicksOverride);
             }
         }
+
+        internal void CancelForTransition() => Despawn();
 
         private void Despawn()
         {
