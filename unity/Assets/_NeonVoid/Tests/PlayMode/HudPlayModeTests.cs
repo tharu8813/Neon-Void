@@ -49,9 +49,9 @@ namespace NeonVoid.Tests.PlayModeTests
             _arena = null;
         }
 
-        private IEnumerator ArenaWithTheHud()
+        private IEnumerator ArenaWithTheHud(bool inHub = false)
         {
-            _arena = PrototypeArena.Build();
+            _arena = inHub ? PrototypeArena.BuildWaitingInTheHub(0u) : PrototypeArena.Build();
             yield return _arena.Tick(1);
 
             var uxml = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(UxmlPath);
@@ -176,7 +176,7 @@ namespace NeonVoid.Tests.PlayModeTests
         [UnityTest]
         public IEnumerator CombatDetailsShowSkillRestrictionsAndDashState()
         {
-            yield return ArenaWithTheHud();
+            yield return ArenaWithTheHud(inHub: true);
             var skill=PrototypeArena.SkillFrom("skill.hud_test",new SkillDefinition
             {
                 SkillId=1234, ManaCost=0f, BaseCooldownTicks=120
