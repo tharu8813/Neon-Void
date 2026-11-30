@@ -251,6 +251,16 @@ namespace NeonVoid.Combat.Projectiles
         /// <summary>Whether the basic attack is being held for a 귀환.</summary>
         public bool WaitingForBoomerang => _boomerangsInFlight > 0;
 
+        /// <summary>Call after retiring outstanding effects at a mission boundary.
+        /// Does not change the forms, passive bonuses or loadout of the basic attack.</summary>
+        public void ResetMissionAttackState()
+        {
+            _pendingBurstShots.Clear();
+            _ticksUntilNextBurstShot = 0;
+            _ticksUntilNextShot = 0;
+            _boomerangsInFlight = 0;
+        }
+
         private void Awake()
         {
             _actor = GetComponent<CombatActor>();

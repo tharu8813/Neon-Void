@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using NeonVoid.Core;
 using NeonVoid.Combat.Projectiles;
+using NeonVoid.Combat;
 using NeonVoid.Player;
 using UnityEngine;
 
@@ -281,6 +282,16 @@ namespace NeonVoid.Missions
             if (mission == null || !mission.TryBeginNextMission())
                 return false;
 
+            // Only an accepted mission resets temporary combat state. Same-run area
+            // transitions deliberately retain cooldowns and status/plug-in progression.
+            CombatEffectPool.ClearActiveForTransition(_runner);
+            if (player != null)
+            {
+                player.GetComponent<CombatActor>()?.ResetMissionTransients();
+                player.GetComponent<AutoAttacker>()?.ResetMissionAttackState();
+                player.GetComponent<PlayerSimulationDriver>()?.ResetMissionMotion();
+            }
+
             // 의뢰 시작 → 메인보드 도착 ([확정] docs/00 section 1). The flow is already on the
             // motherboard; this is the player catching up with it.
             if (motherboard != null)
@@ -337,6 +348,11 @@ namespace NeonVoid.Missions
             }
 
             CombatEffectPool.ClearActiveForTransition(_runner);
+            if (player != null)
+            {
+                player.GetComponent<AutoAttacker>()?.ResetMissionAttackState();
+                player.GetComponent<PlayerSimulationDriver>()?.ResetMissionMotion();
+            }
             MovePlayer(_hubStanding);
             _explained.Clear();
 

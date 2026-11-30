@@ -843,8 +843,21 @@ namespace NeonVoid.Plugins
             if (_router == null)
                 return;
 
-            _router.Loadout.Clear();
+            _queue.Clear();
+            _guard.ResetCooldowns();
             _growthStacks.Clear();
+            _charge.Clear();
+            _feverTicks.Clear();
+            _timers.Clear();
+            _hitEffectsTowardsBurst.Clear();
+            _touchedByThisDash.Clear();
+            _wasDashing = false;
+            _ticksSinceDamage = int.MaxValue;
+            _conditionsWereMet = true;
+            _rewardRng = missionDirector != null
+                ? missionDirector.CreateRng(RandomStream.Reward)
+                : new DeterministicRng(fallbackRewardSeed);
+            _router.Loadout.Clear();
 
             if (!GrantWhatIsDeployed() && grantPrototypePluginsOnStart)
             {

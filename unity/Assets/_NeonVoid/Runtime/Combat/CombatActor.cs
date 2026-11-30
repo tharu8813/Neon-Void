@@ -613,6 +613,22 @@ namespace NeonVoid.Combat
             return true;
         }
 
+        /// <summary>Clear transient combat state on accepted new mission, without changing
+        /// permanent stats, equipped skills, health/mana amounts or the actor's identity.</summary>
+        public void ResetMissionTransients()
+        {
+            _status.Clear();
+            Shields.Clear();
+            _skills.ResetCooldowns();
+            _periodicEvents.Clear();
+            _statsDirty = true;
+            unchecked
+            {
+                uint mixed = _runCombatSeed ^ ((uint)ActorId * 2654435761u);
+                _combatRng = new DeterministicRng(mixed);
+            }
+        }
+
         /// <summary>True when this actor may damage the other one.</summary>
         public bool IsHostileTo(CombatActor other) => other != null && other.teamId != teamId;
     }

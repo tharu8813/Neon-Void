@@ -107,6 +107,16 @@ namespace NeonVoid.Player
         /// still decide whether it actually happens.
         /// </para>
         /// </summary>
+        public void ResetMissionMotion()
+        {
+            _bankedDash = false;
+            _bankedDashDirection = Vector2.zero;
+            _state.DashTicksRemaining = 0;
+            _state.DashCooldownTicksRemaining = 0;
+            _state.DashDirectionXZ = Vector2.zero;
+            inputRouter?.DiscardLatchedActions();
+        }
+
         public void RequestDash(Vector2 directionXZ)
         {
             // The direction comes with it because [확정] docs/08 C05 makes a dash follow the

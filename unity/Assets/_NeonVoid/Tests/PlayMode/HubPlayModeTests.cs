@@ -4,6 +4,8 @@ using System.IO;
 using System.Reflection;
 using NeonVoid.Combat;
 using NeonVoid.Combat.Projectiles;
+using NeonVoid.Combat.Skills;
+using NeonVoid.Combat.Status;
 using NeonVoid.Missions;
 using NeonVoid.Missions.Generation;
 using NeonVoid.Progression;
@@ -795,6 +797,58 @@ namespace NeonVoid.Tests.PlayModeTests
 
             // And the permanent growth the first mission banked is still there.
             Assert.AreEqual(bankedXp, _store.Snapshot.vaccine.permanentXp, "approved permanent XP was taken back");
+        }
+
+        [UnityTest]
+        public IEnumerator NewMissionClearsTransientCombatStateButKeepsEquippedSkills()
+        {
+            yield return Hub();
+            _arena.Attacker.enabled = false;
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            yield return EnterArea(HardwareId.Cpu);
+            var actor = _arena.Player;
+            actor.Skills.Equip(0, new SkillDefinition
+            {
+                SkillId = 9001, ManaCost = 0f, BaseCooldownTicks = 900,
+                Damage = new DamageRequest { Flat = 1f, Type = DamageType.True },
+            });
+            Assert.IsTrue(actor.TryCastSkill(0).Succeeded);
+            actor.ApplyStatus(StatusEffectId.Empower, 0.1f, durationTicksOverride: 900);
+            actor.Shields.Grant("transient-test", 5f, _arena.Runner.TickIndex, 900);
+            _arena.Attacker.QueueBurst(3, 0.7f);
+            Assert.Greater(actor.Skills.CooldownRemaining(0), 0);
+            Assert.IsTrue(actor.Status.Has(StatusEffectId.Empower));
+            Assert.AreEqual(3, _arena.Attacker.PendingBurstShots);
+
+            // Leave the area through a failed mission, but without killing/reviving the
+            // actor: the reset must not rely on the death path to clear these values.
+            Assert.IsTrue(Flow.TryFail());
+            yield return _arena.Tick(2);
+            Assert.AreEqual(MissionFlowPhase.Hub, Flow.Phase);
+            Assert.AreEqual(0, _arena.Attacker.PendingBurstShots);
+            Assert.IsTrue(actor.Status.Has(StatusEffectId.Empower));
+            Assert.Greater(actor.Skills.CooldownRemaining(0), 0);
+            _arena.Procs.Grant(NeonVoid.Plugins.PluginCatalog.PeriodicBarrier(), out _);
+            yield return _arena.Tick(2);
+            Assert.Greater(_arena.Procs.TimerTicks("G05"), 0);
+            _arena.Driver.RequestDash(Vector2.right);
+            _arena.Attacker.QueueBurst(2, 0.7f);
+            float health = actor.Health.Current, mana = actor.Mana.Current;
+            var baseStats = actor.BaseStats;
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            Assert.AreEqual(9001, actor.Skills.SlotAt(0).SkillId);
+            Assert.AreEqual(0, actor.Skills.CooldownRemaining(0));
+            Assert.AreEqual(0, actor.Status.Instances.Count);
+            Assert.AreEqual(0, actor.Shields.LayerCount);
+            Assert.AreEqual(0, _arena.Procs.TimerTicks("G05"));
+            Assert.AreEqual(0, _arena.Attacker.PendingBurstShots);
+            Assert.AreEqual(0, _arena.Driver.State.DashCooldownTicksRemaining);
+            Assert.IsFalse(_arena.Driver.IsDashing);
+            Assert.AreEqual(health, actor.Health.Current);
+            Assert.AreEqual(mana, actor.Mana.Current);
+            Assert.AreEqual(baseStats.MaxHealth, actor.BaseStats.MaxHealth);
+            yield return _arena.Tick(1);
+            Assert.IsFalse(_arena.Driver.IsDashing, "banked dash crossed a mission boundary");
         }
 
         [UnityTest]

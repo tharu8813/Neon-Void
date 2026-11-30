@@ -60,8 +60,14 @@ namespace NeonVoid.Player
             {
                 _combatInputSuspended = value;
                 if (value)
-                    _dashLatched = _skill1Latched = _skill2Latched = _skill3Latched = _interactLatched = false;
+                    DiscardLatchedActions();
             }
+        }
+
+        /// <summary>Discard one-shot presses without altering held movement or modal state.</summary>
+        public void DiscardLatchedActions()
+        {
+            _dashLatched = _skill1Latched = _skill2Latched = _skill3Latched = _interactLatched = false;
         }
 
         private void Awake()
