@@ -394,6 +394,16 @@ namespace NeonVoid.Missions
                 }
 
                 portal.position = at;
+
+                // Something to see: before this the five portals were empty transforms, and the
+                // only way to find one was to walk until the prompt appeared.
+                if (buildPrototypeFloor)
+                {
+                    var visual = portal.GetComponent<NeonVoid.Presentation.HardwarePortalVisual>();
+                    if (visual == null)
+                        visual = portal.gameObject.AddComponent<NeonVoid.Presentation.HardwarePortalVisual>();
+                    visual.Configure(this, hardware, portalRadiusUnits);
+                }
             }
 
             NamePortals();
@@ -431,6 +441,16 @@ namespace NeonVoid.Missions
                 (portalRingRadiusUnits + portalRadiusUnits) * 2.5f,
                 0.5f,
                 (portalRingRadiusUnits + portalRadiusUnits) * 2.5f);
+
+            var floorRenderer = floor.GetComponent<Renderer>();
+            if (floorRenderer != null)
+            {
+                var block = new MaterialPropertyBlock();
+                var deck = new Color(0.05f, 0.09f, 0.11f);
+                block.SetColor("_BaseColor", deck);
+                block.SetColor("_Color", deck);
+                floorRenderer.SetPropertyBlock(block);
+            }
         }
 
         /// <summary>

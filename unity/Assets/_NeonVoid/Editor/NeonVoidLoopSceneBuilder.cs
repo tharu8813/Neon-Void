@@ -190,6 +190,8 @@ namespace NeonVoid.EditorTools
             AssignSerialized(overlay, "mission", mission);
             AssignSerialized(overlay, "hub", hub);
             AssignSerialized(overlay, "motherboard", motherboard);
+            // Off by default; F1 shows it. It covered a third of the screen in every session.
+            AssignSerializedBool(overlay, "visible", false);
 
             // The 백신 성장 터미널's screen. Drawn only while the player is standing at it:
             // docs/00 makes the hub a place you walk around, not a menu you open anywhere.
@@ -212,6 +214,8 @@ namespace NeonVoid.EditorTools
 
             // What shakes the camera: dash, hits, kills, boss phases, explosions, death.
             var shakeObject = new GameObject("Screen Shake Feedback");
+            // Hitstop lives beside it: the same events slow the clock for a few hundredths.
+            shakeObject.AddComponent<Hitstop>();
             shakeObject.AddComponent<ScreenShakeFeedback>()
                 .Configure(camera.GetComponent<ScreenShake>(), vaccine.Actor);
 
@@ -335,6 +339,10 @@ namespace NeonVoid.EditorTools
             AssignSerialized(cursor, "modeSource", controller);
             AssignSerialized(cursor, "player", player);
             host.AddComponent<HubTerminalLabels>().Configure(document, hub, controller);
+
+            // Python's screen flash, sweep, scanline, pop-up text, and the arrival effect
+            // when the player moves between the hub, the motherboard and an area.
+            host.AddComponent<ScreenEffectsOverlay>().Configure(document, controller, hub);
 
             host.SetActive(true);
         }
