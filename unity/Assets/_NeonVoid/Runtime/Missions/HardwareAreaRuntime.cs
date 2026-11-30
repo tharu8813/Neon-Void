@@ -554,7 +554,7 @@ namespace NeonVoid.Missions
             if (input == null)
                 return requested;
 
-            return requested || input.LastConsumedCommand.InteractPressed;
+            return requested || (!input.CombatInputSuspended && input.LastConsumedCommand.InteractPressed);
         }
 
         /// <summary>
@@ -788,7 +788,14 @@ namespace NeonVoid.Missions
             if (extractionPad == null)
                 return;
 
-            if (_pad.Tick(DistanceToPlayer(extractionPad)) && !_extractionArmed)
+            bool completed = _pad.Tick(DistanceToPlayer(extractionPad));
+            if (!_pad.IsSatisfied)
+            {
+                _extractionArmed = false;
+                return;
+            }
+
+            if (completed && !_extractionArmed)
             {
                 _extractionArmed = true;
                 Debug.Log(

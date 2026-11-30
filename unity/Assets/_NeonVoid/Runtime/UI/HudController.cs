@@ -409,6 +409,7 @@ namespace NeonVoid.UI
             }
 
             _runner.Register(this);
+            SuspendCombatInput(false);
         }
 
         private void OnDisable()
@@ -452,6 +453,7 @@ namespace NeonVoid.UI
                 (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame))
                 ContinueAfterDeath();
 
+            SuspendCombatInput(false);
             _graphics.Tick();
             var root = _document != null ? _document.rootVisualElement : null;
             ApplyAccessibility(root);
@@ -513,6 +515,9 @@ namespace NeonVoid.UI
             DrawBoard();
             DrawSessionMenu();
             DrawOnboarding();
+            // Dwell/reward state may change during this tick. Resolve the final modal
+            // ownership after all panels have updated, before the next player tick.
+            SuspendCombatInput(false);
         }
 
         /// <summary>
@@ -1137,11 +1142,14 @@ namespace NeonVoid.UI
         private void SuspendCombatInput(bool suspended)
         {
             if (_router == null)
+                _router = player != null ? player.GetComponent<PlayerInputRouter>() : null;
+            if (_router == null)
                 _router = FindFirstObjectByType<PlayerInputRouter>();
 
             if (_router != null)
                 _router.CombatInputSuspended = suspended || SessionMenuOpen || SettingsOpen ||
-                    SkillScreenOpen || DatabaseOpen || _growthOpen || Death.Shown;
+                    SkillScreenOpen || DatabaseOpen || _growthOpen || Death.Shown ||
+                    RewardOpen || ExtractOpen;
         }
 
         /// <summary>Whether the 스킬 장착 화면 is up. [확정] D-009: 허브 터미널에서만.</summary>
@@ -1412,6 +1420,8 @@ namespace NeonVoid.UI
             Sound(result.Ok ? AudioCue.UiConfirm : AudioCue.UiRefuse);
             _rewardSignature = string.Empty;
             DrawReward();
+            DrawExtract();
+            SuspendCombatInput(false);
             return result;
         }
 
@@ -1437,6 +1447,9 @@ namespace NeonVoid.UI
             Sound(AudioCue.UiClick);
             rewards.Session.Dismiss();
             _rewardSignature = string.Empty;
+            DrawReward();
+            DrawExtract();
+            SuspendCombatInput(false);
         }
 
         /// <summary>
@@ -1448,7 +1461,7 @@ namespace NeonVoid.UI
             get
             {
                 HardwareAreaRuntime standing = CurrentArea();
-                return standing != null && standing.IsExtractionArmed && !_extractDismissed;
+                return !RewardOpen && standing != null && standing.IsExtractionArmed && !_extractDismissed;
             }
         }
 
@@ -1683,7 +1696,7 @@ namespace NeonVoid.UI
                 return;
             }
 
-            bool open = !_extractDismissed;
+            bool open = ExtractOpen;
             Show(_extractScreen, open);
             if (_extractScreen == null || !open)
                 return;
@@ -1790,7 +1803,7 @@ namespace NeonVoid.UI
 
         private void ToggleLearn(HardwareAreaRuntime standing, string documentKey)
         {
-            if (standing == null)
+            if (standing == null || standing != CurrentArea() || !ExtractOpen)
                 return;
 
             standing.Learning.Toggle(documentKey);
@@ -1800,7 +1813,7 @@ namespace NeonVoid.UI
         private void ConfirmExtraction()
         {
             HardwareAreaRuntime standing = CurrentArea();
-            if (standing == null)
+            if (standing == null || !ExtractOpen)
                 return;
 
             // Through the area runtime, so the button and the key press are the same path and
@@ -1808,11 +1821,13 @@ namespace NeonVoid.UI
             standing.RequestExtraction();
         }
 
-        private void KeepExploring()
+        public void KeepExploring()
         {
+            if (!ExtractOpen) return;
             _extractDismissed = true;
             _extractSignature = string.Empty;
             Show(_extractScreen, false);
+            SuspendCombatInput(false);
         }
 
         private void DrawReward()

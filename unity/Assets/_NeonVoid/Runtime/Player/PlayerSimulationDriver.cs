@@ -58,6 +58,8 @@ namespace NeonVoid.Player
         /// <summary>Authoritative movement state as of the last completed tick.</summary>
         public PlayerMotionState State => _state;
 
+        public bool CombatInputSuspended => inputRouter != null && inputRouter.CombatInputSuspended;
+
         /// <summary>Combat uses the current logic tick's aim, never the previous render frame.</summary>
         public bool TryGetCombatAim(out Vector3 direction)
         {

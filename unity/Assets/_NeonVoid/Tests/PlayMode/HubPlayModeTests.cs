@@ -1304,7 +1304,7 @@ namespace NeonVoid.Tests.PlayModeTests
         // --- 백신 성장 터미널 화면 ----------------------------------------------------------
 
         /// <summary>Inactive model for direct reads; an active HUD requires the shipped assets.</summary>
-        private NeonVoid.UI.HudController AddHud(bool active = false)
+        private NeonVoid.UI.HudController AddHud(bool active = false, NeonVoid.Plugins.RewardDirector rewards = null)
         {
             _hudObject = new GameObject("HUD Model");
             _hudObject.SetActive(false);
@@ -1321,7 +1321,7 @@ namespace NeonVoid.Tests.PlayModeTests
             }
 #endif
             var hud = _hudObject.AddComponent<NeonVoid.UI.HudController>();
-            hud.Configure(_arena.Player, _motherboard, null, _hub);
+            hud.Configure(_arena.Player, _motherboard, null, _hub, rewardDirector: rewards);
             if (active) _hudObject.SetActive(true);
             return hud;
         }
@@ -1584,6 +1584,63 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.Greater(_arena.Player.MoveSpeedMultiplier, acquired, "upgrade must publish the new level");
             Assert.AreEqual(revision, _store.Snapshot.snapshotRevision);
         }
+
+#if UNITY_EDITOR
+        [UnityTest]
+        public IEnumerator RewardAndExtractionOwnInputAndPadCanRearmAfterCancel()
+        {
+            yield return Hub();
+            var rewards = Rewards();
+            // The missing input asset is deliberate: the test checks modal ownership,
+            // while the real router's key/command sampling is covered by input tests.
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("InputActionAsset"));
+            var router = _arena.PlayerObject.AddComponent<NeonVoid.Player.PlayerInputRouter>();
+            var hud = AddHud(active: true, rewards: rewards);
+
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            yield return _arena.Tick(1);
+            yield return EnterArea(HardwareId.Cpu);
+            yield return ClearTheStandingArea();
+            yield return _arena.Tick(1);
+            Assert.IsTrue(hud.RewardOpen);
+            Assert.IsTrue(router.CombatInputSuspended);
+
+            int shots = 0;
+            _arena.Attacker.ShotFired += _ => shots++;
+            _arena.Attacker.enabled = true;
+            yield return _arena.Tick(4);
+            Assert.AreEqual(0, shots, "a modal must block new automatic volleys");
+
+            var area = _motherboard.CurrentArea;
+            StandOn(area.ExtractionPad.position);
+            yield return _arena.Tick(DwellTicks + 1);
+            Assert.IsTrue(area.Runtime.IsExtractionArmed);
+            Assert.IsFalse(hud.ExtractOpen, "reward must have priority over extraction");
+            hud.DismissReward();
+            Assert.IsTrue(hud.ExtractOpen);
+            Assert.IsTrue(router.CombatInputSuspended, "closing one modal must not unlock another");
+            hud.KeepExploring();
+            Assert.IsFalse(hud.ExtractOpen);
+            Assert.IsFalse(router.CombatInputSuspended);
+            yield return _arena.Tick(_arena.Attacker.IntervalTicks + 2);
+            Assert.Greater(shots, 0, "automatic attacks must resume");
+            _arena.Attacker.enabled = false;
+            Assert.IsFalse(hud.ExtractOpen, "remaining on the pad must not immediately reopen it");
+
+            StandOn(area.ExtractionPad.position + Vector3.right * 20f);
+            area.Runtime.RequestExtraction();
+            yield return _arena.Tick(2);
+            Assert.IsFalse(area.Runtime.IsExtractionArmed);
+            Assert.IsFalse(area.Runtime.IsExtractionRequested);
+            Assert.AreEqual(MissionFlowPhase.InArea, Flow.Phase);
+            StandOn(area.ExtractionPad.position);
+            yield return _arena.Tick(DwellTicks + 1);
+            Assert.IsTrue(hud.ExtractOpen);
+            Assert.IsTrue(router.CombatInputSuspended);
+            hud.enabled = false;
+            Assert.IsFalse(router.CombatInputSuspended, "disabling the HUD must release its block");
+        }
+#endif
 
         [UnityTest]
         public IEnumerator TheHudDrawsWhateverTheScreenOffers()

@@ -53,6 +53,7 @@ namespace NeonVoid.Combat.Projectiles
 
         private CombatActor _actor;
         private PlayerSimulationDriver _motion;
+        private PlayerInputRouter _input;
         private SimulationRunner _runner;
         private int _ticksUntilNextShot;
 
@@ -275,6 +276,7 @@ namespace NeonVoid.Combat.Projectiles
 
         private void OnEnable()
         {
+            _input = GetComponent<PlayerInputRouter>();
             _runner = _runner != null ? _runner : FindFirstObjectByType<SimulationRunner>();
             if (_runner == null)
             {
@@ -293,6 +295,12 @@ namespace NeonVoid.Combat.Projectiles
         void ISimulationTickReceiver.OnSimulationTick(long tickIndex)
         {
             if (_actor == null || !_actor.IsAlive)
+                return;
+
+            // A modal owns the player's combat controls. Keep earned burst shots and
+            // their timers intact; do not spawn new attacks while the menu is open.
+            if ((_input != null && _input.CombatInputSuspended) ||
+                (_motion != null && _motion.CombatInputSuspended))
                 return;
 
             // 정지 (Stun) denies every combat action, firing included. A queued burst is held,
