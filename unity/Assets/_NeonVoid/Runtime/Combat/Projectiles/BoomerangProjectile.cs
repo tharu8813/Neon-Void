@@ -221,6 +221,12 @@ namespace NeonVoid.Combat.Projectiles
             }
         }
 
+        internal void CancelForTransition()
+        {
+            if (_thrown) Despawn();
+            else if (_pool != null) _pool.Return(this);
+        }
+
         private void Despawn()
         {
             if(!_thrown) return;

@@ -154,6 +154,12 @@ namespace NeonVoid.Combat.Projectiles
                 return;
             }
 
+            CancelForTransition();
+        }
+
+        internal void CancelForTransition()
+        {
+            _ticksRemaining = 0;
             if (_runner != null)
                 _runner.Unregister(this);
             if(_pool!=null) _pool.Return(this);

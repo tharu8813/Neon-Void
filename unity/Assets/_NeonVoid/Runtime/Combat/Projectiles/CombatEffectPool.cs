@@ -16,6 +16,23 @@ namespace NeonVoid.Combat.Projectiles
         private readonly Stack<PersistentDamageField> _fields=new Stack<PersistentDamageField>();
         public int RetainedBoomerangs=>_discs.Count;
         public int RetainedFields=>_fields.Count;
+
+        /// <summary>Retire the runner-owned transient combat objects at a world boundary.
+        /// Called outside combat receiver execution by the area/hub directors. Idle pool
+        /// entries stay retained; normal despawn paths release callbacks and tick registrations.
+        /// No scene-wide search or per-frame allocation.</summary>
+        public static void ClearActiveForTransition(SimulationRunner runner)
+        {
+            if (runner == null) return;
+            foreach (var shot in runner.GetComponentsInChildren<CombatProjectile>())
+                if (shot.gameObject.activeInHierarchy) shot.CancelForTransition();
+            foreach (var disc in runner.GetComponentsInChildren<BoomerangProjectile>())
+                if (disc.gameObject.activeInHierarchy) disc.CancelForTransition();
+            foreach (var field in runner.GetComponentsInChildren<PersistentDamageField>())
+                if (field.gameObject.activeInHierarchy) field.CancelForTransition();
+            foreach (var beam in runner.GetComponentsInChildren<LaserBeam>())
+                if (beam.gameObject.activeInHierarchy) beam.CancelForTransition();
+        }
         private static CombatEffectPool For(SimulationRunner runner)
         {
             if(runner==null) return null;

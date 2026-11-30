@@ -127,6 +127,58 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator WorldTransitionRetiresAllFourEffectKindsAndKeepsPoolsReusable()
+        {
+            _arena = PrototypeArena.Build();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var runner = _arena.Runner;
+            var origin = new Vector3(0f, 10f, 0f);
+            var damage = new DamageRequest { Flat = 1f, Type = DamageType.True };
+            int releases = 0;
+            var shot = ProjectilePool.Rent(runner, "transition shot", origin, 0.3f, null);
+            shot.Launch(_arena.Player, damage, Vector3.right, 1f, 120, 1);
+            var disc = CombatEffectPool.RentBoomerang(runner, origin, null);
+            disc.Throw(_arena.Player, damage, Vector3.right, 1f, 120, 0.1f, 1f, () => releases++);
+            var field = CombatEffectPool.RentField(runner, "transition field", origin, 1f, null);
+            field.Begin(_arena.Player, damage, SkillStatusEffect.None, 1f, FieldSchedule.Of(120, 60));
+            LaserBeam.Fire(_arena.Player, damage, origin, Vector3.right, 2f, 0.1f, 1, 1f, null, runner);
+            var beam = runner.GetComponentInChildren<LaserBeam>();
+            Assert.IsNotNull(beam);
+            Assert.AreEqual(0, releases);
+            Assert.AreEqual(1, runner.CountReceivers<BoomerangProjectile>());
+            Assert.AreEqual(1, runner.CountReceivers<CombatProjectile>());
+            Assert.AreEqual(1, runner.CountReceivers<PersistentDamageField>());
+            Assert.AreEqual(1, runner.CountReceivers<LaserBeam>());
+
+            CombatEffectPool.ClearActiveForTransition(runner);
+            CombatEffectPool.ClearActiveForTransition(runner);
+            Assert.IsFalse(shot.gameObject.activeSelf);
+            Assert.IsFalse(disc.gameObject.activeSelf);
+            Assert.IsFalse(field.gameObject.activeSelf);
+            Assert.IsFalse(beam.gameObject.activeSelf);
+            Assert.AreEqual(1, releases);
+            Assert.AreEqual(0, runner.CountReceivers<CombatProjectile>());
+            Assert.AreEqual(0, runner.CountReceivers<BoomerangProjectile>());
+            Assert.AreEqual(0, runner.CountReceivers<PersistentDamageField>());
+            Assert.AreEqual(0, runner.CountReceivers<LaserBeam>());
+
+            Assert.AreSame(shot, ProjectilePool.Rent(runner, "new shot", origin, 0.3f, null));
+            shot.Launch(_arena.Player, damage, Vector3.forward, 0f, 1, 1);
+            Assert.AreSame(disc, CombatEffectPool.RentBoomerang(runner, origin, null));
+            disc.Throw(_arena.Player, damage, Vector3.forward, 1f, 120, 0.1f, 1f, () => releases++);
+            Assert.AreSame(field, CombatEffectPool.RentField(runner, "new field", origin, 1f, null));
+            field.Begin(_arena.Player, damage, SkillStatusEffect.None, 1f, FieldSchedule.Of(120, 60));
+            LaserBeam.Fire(_arena.Player, damage, origin, Vector3.right, 2f, 0.1f, 1, 1f, null, runner);
+            Assert.AreSame(beam, runner.GetComponentInChildren<LaserBeam>());
+            yield return _arena.Tick(2);
+            Assert.IsFalse(shot.gameObject.activeSelf, "new shot must still tick normally");
+            CombatEffectPool.ClearActiveForTransition(runner);
+            Assert.AreEqual(2, releases);
+        }
+
+        [UnityTest]
         public IEnumerator BoomerangPoolReleasesEachFlightExactlyOnce()
         {
             _arena=PrototypeArena.Build();

@@ -296,6 +296,8 @@ namespace NeonVoid.Combat.Projectiles
                 Despawn();
         }
 
+        internal void CancelForTransition() => Despawn();
+
         private void Despawn()
         {
             _launched = false;

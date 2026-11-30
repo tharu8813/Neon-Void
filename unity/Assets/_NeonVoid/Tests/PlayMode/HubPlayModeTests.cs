@@ -3,6 +3,7 @@ using System.Collections;
 using System.IO;
 using System.Reflection;
 using NeonVoid.Combat;
+using NeonVoid.Combat.Projectiles;
 using NeonVoid.Missions;
 using NeonVoid.Missions.Generation;
 using NeonVoid.Progression;
@@ -809,12 +810,19 @@ namespace NeonVoid.Tests.PlayModeTests
             GameObject areaRoot = _motherboard.CurrentArea.Root;
             var retiredActors = areaRoot.GetComponentsInChildren<CombatActor>(true);
             Assert.IsNotEmpty(retiredActors);
+            _arena.Attacker.enabled = false;
+            var shot = ProjectilePool.Rent(_arena.Runner, "old area shot",
+                _arena.Player.transform.position + Vector3.up * 20f, 0.3f, null);
+            shot.Launch(_arena.Player, new DamageRequest { Flat = 1f, Type = DamageType.True },
+                Vector3.right, 0f, 120, 1);
             bool left = false;
             _motherboard.AreaLeft += hardware =>
             {
                 Assert.AreEqual(HardwareId.Cpu, hardware);
                 Assert.IsFalse(areaRoot.activeSelf, "area remained active until deferred destruction");
                 Assert.IsNull(_motherboard.CurrentArea);
+                Assert.IsFalse(shot.gameObject.activeSelf, "old area projectile survived the transition");
+                Assert.AreEqual(0, _arena.Runner.CountReceivers<CombatProjectile>());
                 foreach (var actor in retiredActors)
                 {
                     Assert.IsFalse(actor.isActiveAndEnabled, "retired actor can still receive ticks");

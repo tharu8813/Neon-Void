@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NeonVoid.Core;
+using NeonVoid.Combat.Projectiles;
 using NeonVoid.Missions.Generation;
 using NeonVoid.Player;
 using UnityEngine;
@@ -276,6 +277,7 @@ namespace NeonVoid.Missions
                 return false;
             }
 
+            CombatEffectPool.ClearActiveForTransition(_runner);
             ResetDwells();
             Debug.Log($"Entered {hardware}: {_board.For(hardware).GateLine()} · {layout.ReceiptLine()}", this);
             AreaEntered?.Invoke(_area);
@@ -305,6 +307,7 @@ namespace NeonVoid.Missions
                 Destroy(root);
             }
 
+            CombatEffectPool.ClearActiveForTransition(_runner);
             if (player != null)
                 MovePlayer(_motherboardStanding);
 

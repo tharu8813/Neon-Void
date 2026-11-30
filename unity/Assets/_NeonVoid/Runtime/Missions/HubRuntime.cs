@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NeonVoid.Core;
+using NeonVoid.Combat.Projectiles;
 using NeonVoid.Player;
 using UnityEngine;
 
@@ -335,6 +336,7 @@ namespace NeonVoid.Missions
                 return;
             }
 
+            CombatEffectPool.ClearActiveForTransition(_runner);
             MovePlayer(_hubStanding);
             _explained.Clear();
 

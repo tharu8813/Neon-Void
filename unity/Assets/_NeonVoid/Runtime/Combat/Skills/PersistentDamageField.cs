@@ -144,6 +144,8 @@ namespace NeonVoid.Combat.Skills
             }
         }
 
+        internal void CancelForTransition() => Despawn();
+
         private void Despawn()
         {
             _active = false;
