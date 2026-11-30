@@ -596,6 +596,7 @@ namespace NeonVoid.Missions
 
             agent.ApplyArchetype(archetype);
             agent.UseAreaNavigation(navigation);
+            agent.UseTacticalSteering(spawn.Archetype, index);
             var feedback = agent.GetComponent<NeonVoid.Presentation.EnemyCombatFeedback>();
             if (feedback == null)
                 feedback = agent.gameObject.AddComponent<NeonVoid.Presentation.EnemyCombatFeedback>();

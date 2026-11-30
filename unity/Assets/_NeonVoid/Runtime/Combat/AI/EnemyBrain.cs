@@ -527,6 +527,67 @@ namespace NeonVoid.Combat.AI
     }
 
     /// <summary>
+    /// Draft steering for generated encounters. A stable spawn ordinal chooses the flank;
+    /// no global actor IDs, random draws, damage or attack timing changes. The agent must
+    /// check terrain clearance before using the suggestion.
+    /// </summary>
+    public static class EnemyTacticalSteering
+    {
+        public static Vector2 Direction(in EnemyIntent intent, in EnemyPerception perception,
+            in EnemyBrainConfig config, EnemyArchetypeId role, int spawnOrdinal)
+        {
+            if (spawnOrdinal < 0 || perception.Stunned || perception.Rooted ||
+                intent.WantsAttack || intent.ChargePhase != EnemyChargePhase.None ||
+                !intent.HasTarget || !perception.TryGet(intent.TargetActorId, out PerceivedActor target) ||
+                !target.IsAlive || !target.HasLineOfSight)
+                return intent.MoveXZ;
+
+            Vector2 offset = target.PositionXZ - perception.SelfPositionXZ;
+            float distance = offset.magnitude;
+            if (distance <= 1e-4f) return intent.MoveXZ;
+
+            Vector2 facing = offset / distance;
+            Vector2 lateral = new Vector2(-facing.y, facing.x) *
+                ((spawnOrdinal & 1) == 0 ? 1f : -1f);
+            float near = Mathf.Max(0f, config.PreferredRange - config.RangeToleranceUnits);
+            float far = config.PreferredRange + config.RangeToleranceUnits;
+
+            // Retreat directly when crowded; do not make evasive movement less effective.
+            if (distance < near) return intent.MoveXZ;
+
+            switch (role)
+            {
+                case EnemyArchetypeId.Chaser:
+                    // Fan out during the final approach, but still close distance.
+                    if (distance > far && distance <= far + 4f)
+                        return (facing + lateral * 0.65f).normalized;
+                    // While waiting in melee range, circle with a small inward correction
+                    // rather than drifting beyond the attack range.
+                    if (distance <= far)
+                        return (lateral + facing * 0.18f).normalized;
+                    break;
+                case EnemyArchetypeId.Ranged:
+                    // Strafe only inside the existing firing band, with gentle radial
+                    // correction. Outside it, the brain's approach/retreat takes priority.
+                    if (distance <= far)
+                        return (lateral + facing * Mathf.Clamp(
+                            (distance - config.PreferredRange) * 0.35f, -0.35f, 0.35f)).normalized;
+                    break;
+                case EnemyArchetypeId.Support:
+                    // Hold the rear line; shift sideways only within the safe distance band.
+                    // Existing support range and pulse timing remain authoritative.
+                    if (distance <= far)
+                        return (lateral * 0.55f + facing * Mathf.Clamp(
+                            (distance - config.PreferredRange) * 0.25f, -0.25f, 0.25f)).normalized;
+                    break;
+                // Guardians hold their ground; chargers keep their straight approach and
+                // their entire authored warning, dash and recovery unchanged.
+            }
+            return intent.MoveXZ;
+        }
+    }
+
+    /// <summary>
     /// Per generated area, not global: limits concurrent committed ordinary attacks and
     /// spaces their starts. FIFO among continuously eligible actors; an actor that stops
     /// asking forfeits its position. No damage, random rolls or cooldown mutations here.
@@ -571,7 +632,13 @@ namespace NeonVoid.Combat.AI
                 if (_waiting[i].Tick < tick - 1)
                     _waiting.RemoveAt(i);
 
-            int index = _waiting.FindIndex(request => request.Actor == actorId);
+            int index = -1;
+            for (int i = 0; i < _waiting.Count; ++i)
+            {
+                if (_waiting[i].Actor != actorId) continue;
+                index = i;
+                break;
+            }
             if (index < 0)
             {
                 _waiting.Add(new Request { Actor = actorId, Tick = tick });

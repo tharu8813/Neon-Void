@@ -107,6 +107,78 @@ namespace NeonVoid.Tests
                 EnemyBrain.Decide(ref state, perception, config, allowNewAttack: false).ChargePhase);
         }
 
+        [Test]
+        public void ChasersFanOutDeterministicallyWithoutLosingApproach()
+        {
+            var config = EnemyBrainConfig.Chaser();
+            var perception = See(Vector2.zero, Alive(Player, 4f, 0f));
+            var state = EnemyBrainState.Fresh();
+            var intent = EnemyBrain.Decide(ref state, perception, config);
+            Vector2 a = EnemyTacticalSteering.Direction(intent, perception, config, EnemyArchetypeId.Chaser, 0);
+            Vector2 b = EnemyTacticalSteering.Direction(intent, perception, config, EnemyArchetypeId.Chaser, 1);
+            Assert.Greater(a.x, 0f);
+            Assert.Greater(b.x, 0f);
+            Assert.Greater(a.y, 0f);
+            Assert.Less(b.y, 0f);
+            Assert.AreEqual(a, EnemyTacticalSteering.Direction(intent, perception, config, EnemyArchetypeId.Chaser, 0));
+            Assert.AreEqual(intent.MoveXZ, EnemyTacticalSteering.Direction(intent, perception, config, EnemyArchetypeId.Chaser, -1));
+        }
+
+        [TestCase(EnemyArchetypeId.Ranged, 8f)]
+        [TestCase(EnemyArchetypeId.Support, 10f)]
+        public void RearLineRolesStrafeWithinBandButRetreatWhenCrowded(EnemyArchetypeId role, float distance)
+        {
+            var config = role == EnemyArchetypeId.Ranged ? EnemyBrainConfig.Ranged() : EnemyBrainConfig.Support();
+            var state = EnemyBrainState.Fresh();
+            var perception = See(Vector2.zero, Alive(Player, distance, 0f));
+            var intent = EnemyBrain.Decide(ref state, perception, config, allowNewAttack: false);
+            Assert.AreEqual(Vector2.zero, intent.MoveXZ);
+            Vector2 move = EnemyTacticalSteering.Direction(intent, perception, config, role, 0);
+            Assert.AreEqual(0f, move.x, 0.0001f);
+            Assert.Greater(move.y, 0f);
+
+            perception = See(Vector2.zero, Alive(Player, 1f, 0f));
+            intent = EnemyBrain.Decide(ref state, perception, config, allowNewAttack: false);
+            Assert.Less(intent.MoveXZ.x, 0f);
+            Assert.AreEqual(intent.MoveXZ, EnemyTacticalSteering.Direction(intent, perception, config, role, 0));
+        }
+
+        [Test]
+        public void SteeringNeverOverridesAttackRootStunOrOccludedApproach()
+        {
+            var config = EnemyBrainConfig.Chaser().ForScene(true);
+            var state = EnemyBrainState.Fresh();
+            var perception = See(Vector2.zero, Alive(Player, 2f, 0f));
+            var attack = EnemyBrain.Decide(ref state, perception, config);
+            Assert.IsTrue(attack.WantsAttack);
+            Assert.AreEqual(attack.MoveXZ, EnemyTacticalSteering.Direction(attack, perception, config, EnemyArchetypeId.Chaser, 0));
+            var idle = new EnemyIntent(Vector2.zero, 1f, Vector2.right, false, Player);
+            var rooted = new EnemyPerception(Vector2.zero, perception.Candidates, rooted: true);
+            var stunned = new EnemyPerception(Vector2.zero, perception.Candidates, stunned: true);
+            Assert.AreEqual(Vector2.zero, EnemyTacticalSteering.Direction(idle, rooted, config, EnemyArchetypeId.Chaser, 0));
+            Assert.AreEqual(Vector2.zero, EnemyTacticalSteering.Direction(idle, stunned, config, EnemyArchetypeId.Chaser, 0));
+
+            var hidden = See(Vector2.zero, new PerceivedActor(Player, new Vector2(4f, 0f), true, false));
+            var approach = EnemyBrain.Decide(ref state, hidden, config);
+            Assert.AreEqual(Vector2.right, approach.MoveXZ);
+            Assert.AreEqual(approach.MoveXZ, EnemyTacticalSteering.Direction(approach, hidden, config, EnemyArchetypeId.Chaser, 0));
+        }
+
+        [Test]
+        public void GuardianAndChargePhasesKeepAuthoredMovement()
+        {
+            var config = EnemyBrainConfig.Charger();
+            var perception = See(Vector2.zero, Alive(Player, 4f, 0f));
+            foreach (EnemyChargePhase phase in new[] { EnemyChargePhase.Telegraph, EnemyChargePhase.Dashing, EnemyChargePhase.Recover })
+            {
+                var intent = new EnemyIntent(Vector2.right, 1f, Vector2.right, false, Player, phase);
+                Assert.AreEqual(intent.MoveXZ, EnemyTacticalSteering.Direction(intent, perception, config, EnemyArchetypeId.Charger, 0));
+                Assert.AreEqual(intent.MoveXZ, EnemyTacticalSteering.Direction(intent, perception, config, EnemyArchetypeId.Chaser, 0));
+            }
+            var hold = new EnemyIntent(Vector2.zero, 1f, Vector2.right, false, Player);
+            Assert.AreEqual(Vector2.zero, EnemyTacticalSteering.Direction(hold, perception, EnemyBrainConfig.Chaser(), EnemyArchetypeId.Guardian, 0));
+        }
+
         // --- targeting ---------------------------------------------------------------------
 
         [Test]

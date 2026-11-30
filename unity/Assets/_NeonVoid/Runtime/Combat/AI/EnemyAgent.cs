@@ -51,6 +51,11 @@ namespace NeonVoid.Combat.AI
         private bool _statsApplied;
         private AreaNavigation _navigation;
         private EnemyAttackPressure _attackPressure;
+        private EnemyArchetypeId _tacticalRole;
+        private int _tacticalOrdinal = -1;
+
+        /// <summary>Stable generated spawn index, or -1 for legacy standalone enemies.</summary>
+        public int TacticalOrdinal => _tacticalOrdinal;
         private int _windupRemaining;
         private int _windupTarget;
         private Vector2 _windupFacing;
@@ -131,6 +136,12 @@ namespace NeonVoid.Combat.AI
             _navigation = navigation;
             // The builder configured the actor before this room woke.
             applyArchetypeStats = false;
+        }
+
+        public void UseTacticalSteering(EnemyArchetypeId role, int spawnOrdinal)
+        {
+            _tacticalRole = role;
+            _tacticalOrdinal = spawnOrdinal;
         }
 
         public void UseAttackPressure(EnemyAttackPressure pressure)
@@ -309,11 +320,28 @@ namespace NeonVoid.Combat.AI
         /// </summary>
         private void Move(EnemyIntent intent, EnemyPerception perception)
         {
-            Vector2 direction = intent.MoveXZ;
-            if (!_character.enabled || direction.sqrMagnitude <= 1e-6f || perception.Rooted)
+            if (!_character.enabled || perception.Rooted || perception.Stunned)
                 return;
 
+            Vector2 direction = intent.MoveXZ;
             Vector3 from = transform.position;
+            if (_navigation != null && _tacticalOrdinal >= 0)
+            {
+                Vector2 suggested = EnemyTacticalSteering.Direction(intent, perception,
+                    _archetype.Brain, _tacticalRole, _tacticalOrdinal);
+                if ((suggested - direction).sqrMagnitude > 1e-6f)
+                {
+                    float clearance = Mathf.Max(0.08f, _character.radius * 0.9f);
+                    Vector3 probe = new Vector3(suggested.x, 0f, suggested.y) *
+                        (_character.radius + 0.45f);
+                    // Do not turn a blocked flank into a path to the target. Fall back to
+                    // the original brain direction (including hold), then normal navigation.
+                    if (_navigation.CanTraverse(from, probe, clearance))
+                        direction = suggested;
+                }
+            }
+
+            if (direction.sqrMagnitude <= 1e-6f) return;
             if (_navigation != null && intent.ChargePhase == EnemyChargePhase.None &&
                 perception.TryGet(intent.TargetActorId, out PerceivedActor target))
             {
