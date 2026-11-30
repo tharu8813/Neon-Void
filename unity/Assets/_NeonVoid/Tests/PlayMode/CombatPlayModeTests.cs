@@ -300,6 +300,67 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator WorldTransitionDiscardsDisabledOrphansButRetainsNormalPoolEntries()
+        {
+            _arena = PrototypeArena.Build();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var runner = _arena.Runner;
+            var origin = new Vector3(0f, 10f, 0f);
+            var damage = new DamageRequest { Flat = 1f, Type = DamageType.True };
+            int releases = 0;
+
+            for (int cycle = 0; cycle < 3; cycle++)
+            {
+                var idleShot = ProjectilePool.Rent(runner, "retained shot", origin, 0.3f, null);
+                idleShot.Launch(_arena.Player, damage, Vector3.right, 0f, 1, 1);
+                var orphanShot = ProjectilePool.Rent(runner, "orphan shot", origin, 0.3f, null);
+                orphanShot.Launch(_arena.Player, damage, Vector3.right, 0f, 120, 1);
+
+                var idleDisc = CombatEffectPool.RentBoomerang(runner, origin, null);
+                idleDisc.Throw(_arena.Player, damage, Vector3.right, 1f, 120, 0.1f, 1f, () => releases++);
+                var orphanDisc = CombatEffectPool.RentBoomerang(runner, origin, null);
+                orphanDisc.Throw(_arena.Player, damage, Vector3.right, 1f, 120, 0.1f, 1f, () => releases++);
+
+                var idleField = CombatEffectPool.RentField(runner, "retained field", origin, 1f, null);
+                idleField.Begin(_arena.Player, damage, SkillStatusEffect.None, 1f, FieldSchedule.Of(120, 60));
+                var orphanField = CombatEffectPool.RentField(runner, "orphan field", origin, 1f, null);
+                orphanField.Begin(_arena.Player, damage, SkillStatusEffect.None, 1f, FieldSchedule.Of(120, 60));
+
+                LaserBeam.Fire(_arena.Player, damage, origin, Vector3.right, 2f, 0.1f, 1, 1f, null, runner);
+                var idleBeam = runner.GetComponentInChildren<LaserBeam>();
+                LaserBeam.Fire(_arena.Player, damage, origin, Vector3.right, 2f, 0.1f, 1, 1f, null, runner);
+                LaserBeam orphanBeam = null;
+                foreach (var beam in runner.GetComponentsInChildren<LaserBeam>())
+                    if (beam != idleBeam) orphanBeam = beam;
+                Assert.IsNotNull(orphanBeam);
+
+                // Both GameObject and component disable paths unregister without a normal return.
+                orphanShot.gameObject.SetActive(false);
+                orphanDisc.enabled = false;
+                orphanField.gameObject.SetActive(false);
+                orphanBeam.enabled = false;
+                CombatEffectPool.ClearActiveForTransition(runner);
+                CombatEffectPool.ClearActiveForTransition(runner);
+                Assert.AreEqual((cycle + 1) * 2, releases);
+                Assert.AreEqual(0, runner.CountReceivers<CombatProjectile>());
+                Assert.AreEqual(0, runner.CountReceivers<BoomerangProjectile>());
+                Assert.AreEqual(0, runner.CountReceivers<PersistentDamageField>());
+                Assert.AreEqual(0, runner.CountReceivers<LaserBeam>());
+                yield return _arena.Tick(2);
+
+                Assert.IsTrue(orphanShot == null && orphanDisc == null &&
+                    orphanField == null && orphanBeam == null, "disabled orphan survived transition");
+                Assert.IsTrue(idleShot != null && idleDisc != null && idleField != null && idleBeam != null);
+                Assert.AreEqual(1, runner.GetComponentsInChildren<CombatProjectile>(true).Length);
+                Assert.AreEqual(1, runner.GetComponentsInChildren<BoomerangProjectile>(true).Length);
+                Assert.AreEqual(1, runner.GetComponentsInChildren<PersistentDamageField>(true).Length);
+                Assert.AreEqual(1, runner.GetComponentsInChildren<LaserBeam>(true).Length);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator BoomerangPoolReleasesEachFlightExactlyOnce()
         {
             _arena=PrototypeArena.Build();
