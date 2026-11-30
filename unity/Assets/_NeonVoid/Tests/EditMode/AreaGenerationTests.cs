@@ -515,6 +515,33 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void ChallengeOfferUsesIndependentFortyPercentDraftAndPreservesV6()
+        {
+            int offered = 0;
+            for (uint seed = 1; seed <= 2000; seed++)
+            {
+                bool roll = AreaGenerator.OffersChallenge(seed);
+                Assert.AreEqual(roll, AreaGenerator.OffersChallenge(seed));
+                if (roll) offered++;
+            }
+            Assert.That(offered, Is.InRange(650, 950), "40% draft distribution sanity bound");
+            foreach (HardwareId hardware in HardwareIds.All)
+            for (uint seed = 1; seed <= 20; seed++)
+            {
+                var old = Generate(new AreaSpec(hardware, seed, 3, generatorVersion: 6));
+                var current = Generate(new AreaSpec(hardware, seed, 3));
+                Assert.AreEqual(old.EffectiveSeed, current.EffectiveSeed);
+                Assert.AreEqual(old.SupplyCell, current.SupplyCell);
+                Assert.AreEqual(old.Enemies, current.Enemies);
+                Assert.AreEqual(old.Hazards, current.Hazards);
+                Assert.AreEqual(AreaGenerator.OffersChallenge(seed) ? old.ChallengeCell : null,
+                    current.ChallengeCell);
+                Assert.AreEqual(current.SupplyCell.HasValue, current.SelectableSupply);
+                Assert.IsFalse(old.SelectableSupply);
+            }
+        }
+
+        [Test]
         public void ChallengeRoomsPreserveV5AndContainExistingElites()
         {
             int found = 0;

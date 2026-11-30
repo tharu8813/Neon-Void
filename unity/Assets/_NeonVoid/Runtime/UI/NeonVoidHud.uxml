@@ -29,6 +29,10 @@
         <ui:Label name="promptSubject" class="prompt__subject" text="" />
         <ui:Label name="promptDetail" class="prompt__detail" text="" />
         <ui:ProgressBar name="promptBar" class="bar bar--prompt hidden" low-value="0" high-value="1" value="0" />
+        <ui:VisualElement name="supplyChoices" class="supply-choices hidden">
+          <ui:Button name="supplyHeal" class="reward-slot__take" text="체력 25% 복구" />
+          <ui:Button name="supplyReroll" class="reward-slot__take" text="리롤 +1" />
+        </ui:VisualElement>
       </ui:VisualElement>
     </ui:VisualElement>
 

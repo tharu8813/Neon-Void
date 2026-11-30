@@ -383,7 +383,7 @@ namespace NeonVoid.Missions
                     // Before it wakes: 터널감염 lands when the player enters, and an area that
                     // learned its 환경 a tick later would infect them a tick into the fight.
                     r.UseConditions(areaConditions);
-                    r.ConfigureSupply(supply, supplyGate);
+                    r.ConfigureSupply(supply, supplyGate, layout.SelectableSupply);
                     r.ConfigureChallenge(challenge, challengeGate);
                 });
 

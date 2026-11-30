@@ -114,28 +114,95 @@ namespace NeonVoid.Missions
         public const float DraftSupplyReachUnits = 1.5f;
         private Transform _supply;
         private AreaRoomGate _supplyGate;
+        private bool _selectableSupply;
+        private Plugins.RewardDirector _supplyRewards;
         public bool SupplyConsumed { get; private set; }
 
-        public void ConfigureSupply(Transform station, AreaRoomGate gate)
+        public void ConfigureSupply(Transform station, AreaRoomGate gate, bool selectable = false)
         {
             _supply = station;
             _supplyGate = gate;
+            _selectableSupply = selectable;
+        }
+
+        private NeonVoid.Combat.CombatActor EligibleSupplyActor()
+        {
+            if (!isActiveAndEnabled || !_entered || SupplyConsumed || _supply == null ||
+                player == null || Flow == null || Flow.Phase != MissionFlowPhase.InArea ||
+                Flow.CurrentArea != area ||
+                (_supplyGate != null && _supplyGate.AliveCount > 0) ||
+                !(DistanceToPlayer(_supply) <= DraftSupplyReachUnits))
+                return null;
+            var actor = player.GetComponent<NeonVoid.Combat.CombatActor>();
+            return actor != null && actor.IsAlive ? actor : null;
+        }
+
+        public bool SupplyChoiceAvailable => _selectableSupply && EligibleSupplyActor() != null;
+
+        public string SupplyEventName => area switch
+        {
+            HardwareId.Cpu => "냉각 복구 단말",
+            HardwareId.Gpu => "렌더링 복구 캐시",
+            HardwareId.Ram => "메모리 백업 단말",
+            HardwareId.Ssd => "전송 복구 노드",
+            HardwareId.Hdd => "섹터 복구 단말",
+            _ => "복구 보급소"
+        };
+
+        public bool CanClaimSupplyHeal
+        {
+            get
+            {
+                var actor = EligibleSupplyActor();
+                return _selectableSupply && actor != null && actor.Health.Current < actor.Health.Max;
+            }
+        }
+
+        public bool CanClaimSupplyReroll
+        {
+            get
+            {
+                if (!SupplyChoiceAvailable) return false;
+                if (_supplyRewards == null)
+                    _supplyRewards = FindFirstObjectByType<Plugins.RewardDirector>();
+                return _supplyRewards != null && _supplyRewards.CanGrantSupplyReroll(area);
+            }
+        }
+
+        public bool TryClaimSupplyHeal()
+        {
+            if (!_selectableSupply) return false;
+            return HealFromSupply();
+        }
+
+        public bool TryClaimSupplyReroll()
+        {
+            if (!CanClaimSupplyReroll || !_supplyRewards.TryGrantSupplyReroll(area))
+                return false;
+            ConsumeSupply();
+            return true;
+        }
+
+        private bool HealFromSupply()
+        {
+            var actor = EligibleSupplyActor();
+            if (actor == null || actor.Health.Current >= actor.Health.Max) return false;
+            ConsumeSupply();
+            actor.Heal(actor.Health.Max * DraftSupplyHealFraction);
+            return true;
+        }
+
+        private void ConsumeSupply()
+        {
+            // Mark before healing: callbacks cannot consume the same station twice.
+            SupplyConsumed = true;
+            _supply.gameObject.SetActive(false);
         }
 
         private void TickSupply(MissionFlow flow)
         {
-            if (SupplyConsumed || _supply == null || player == null ||
-                flow.Phase != MissionFlowPhase.InArea ||
-                (_supplyGate != null && _supplyGate.AliveCount > 0) ||
-                DistanceToPlayer(_supply) > DraftSupplyReachUnits)
-                return;
-            var actor = player.GetComponent<NeonVoid.Combat.CombatActor>();
-            if (actor == null || !actor.IsAlive || actor.Health.Current >= actor.Health.Max) return;
-
-            // Mark before healing: callbacks cannot consume the same station twice.
-            SupplyConsumed = true;
-            _supply.gameObject.SetActive(false);
-            actor.Heal(actor.Health.Max * DraftSupplyHealFraction);
+            // v5/v6 layouts retain their automatic heal; v7 requires an explicit choice.
+            if (!_selectableSupply) HealFromSupply();
         }
 
         private Transform _challenge;

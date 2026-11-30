@@ -123,6 +123,9 @@ namespace NeonVoid.Missions.Generation
         /// <summary>Optional one-use recovery station, absent on legacy or crowded layouts.</summary>
         public AreaCell? SupplyCell { get; }
 
+        /// <summary>Version 7 offers a choice instead of automatically consuming healing.</summary>
+        public bool SelectableSupply => Spec.GeneratorVersion >= 7 && SupplyCell.HasValue;
+
         /// <summary>Optional elite-room reward terminal. Uses existing enemy population.</summary>
         public AreaCell? ChallengeCell { get; }
 

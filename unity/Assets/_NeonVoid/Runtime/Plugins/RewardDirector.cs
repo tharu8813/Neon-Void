@@ -127,6 +127,14 @@ namespace NeonVoid.Plugins
             Session.BeginMission();
         }
 
+        public bool CanGrantSupplyReroll(HardwareId hardware) =>
+            isActiveAndEnabled && Session != null && _flow != null &&
+            _flow.Phase == MissionFlowPhase.InArea && _flow.CurrentArea == hardware &&
+            Session.CanGrantEventReroll(hardware);
+
+        public bool TryGrantSupplyReroll(HardwareId hardware) =>
+            CanGrantSupplyReroll(hardware) && Session.TryGrantEventReroll(hardware);
+
         /// <summary>One optional screen per hardware per run, before purification.</summary>
         public bool TryOpenChallenge(HardwareId hardware)
         {

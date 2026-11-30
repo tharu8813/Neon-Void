@@ -233,6 +233,8 @@ namespace NeonVoid.UI
         private Label _promptSubject;
         private Label _promptDetail;
         private ProgressBar _promptBar;
+        private VisualElement _supplyChoices;
+        private Button _supplyHeal, _supplyReroll;
         private VisualElement _onboardingPanel;
         private Label _onboardingTitle, _onboardingDetail, _sessionControls;
         private KeyBindingTable _sessionControlTable;
@@ -506,7 +508,8 @@ namespace NeonVoid.UI
             DrawSkillScreen();
 
             HudPrompt prompt = GatherPrompt();
-            if (SkillScreenOpen || DatabaseOpen || Growth.Shown || Death.Shown)
+            if (SessionMenuOpen || SettingsOpen || SkillScreenOpen || DatabaseOpen ||
+                Growth.Shown || Death.Shown || RewardOpen || ExtractOpen)
                 prompt = HudPrompt.None;
             Prompt = prompt;
             DrawPrompt(prompt);
@@ -711,6 +714,9 @@ namespace NeonVoid.UI
             if (pad != null && pad.IsOccupied)
                 return HudPrompt.Holding("철수 패드", "유지하여 철수", pad.Progress);
 
+            if (standing.SupplyChoiceAvailable)
+                return new HudPrompt(standing.SupplyEventName, "보급 보상 하나 선택 · 선택 후 소모", true);
+
             DwellGate console = standing.PurificationDwell;
             if (console != null && console.IsOccupied)
                 return HudPrompt.Holding("정화 콘솔", "유지하여 정화", console.Progress);
@@ -774,6 +780,16 @@ namespace NeonVoid.UI
         private void DrawPrompt(in HudPrompt prompt)
         {
             Show(_promptPanel, prompt.HasSubject);
+            HardwareAreaRuntime standing = CurrentArea();
+            bool choices = prompt.HasSubject && standing != null && standing.SupplyChoiceAvailable &&
+                !SessionMenuOpen && !SettingsOpen && !SkillScreenOpen && !DatabaseOpen &&
+                !Growth.Shown && !Death.Shown && !RewardOpen && !ExtractOpen;
+            Show(_supplyChoices, choices);
+            if (choices)
+            {
+                _supplyHeal?.SetEnabled(standing.CanClaimSupplyHeal);
+                _supplyReroll?.SetEnabled(standing.CanClaimSupplyReroll);
+            }
             if (!prompt.HasSubject)
                 return;
 
@@ -784,6 +800,17 @@ namespace NeonVoid.UI
             Show(_promptBar, prompt.IsDwell);
             if (prompt.IsDwell)
                 SetBar(_promptBar,prompt.Progress);
+        }
+
+        private void ClaimSupply(bool reroll)
+        {
+            if (SessionMenuOpen || SettingsOpen || SkillScreenOpen || DatabaseOpen ||
+                Growth.Shown || Death.Shown || RewardOpen || ExtractOpen) return;
+            var standing = CurrentArea();
+            if (standing == null || !standing.SupplyChoiceAvailable) return;
+            if (reroll) standing.TryClaimSupplyReroll();
+            else standing.TryClaimSupplyHeal();
+            Redraw();
         }
 
         private HardwareAreaRuntime CurrentArea()
@@ -1844,7 +1871,7 @@ namespace NeonVoid.UI
             RewardSession session = rewards.Session;
             RewardScreen screen = session.Screen;
 
-            SetText(_rewardRerolls, $"의뢰 공용 리롤 {session.RerollsLeft} / {NeonVoid.Core.DesignConstants.InitialRewardRerolls}");
+            SetText(_rewardRerolls, $"의뢰 공용 리롤 {session.RerollsLeft} / {session.TotalRerollsGranted}");
             Show(_rewardRefusal, session.LastRefusal.Length > 0);
             SetText(_rewardRefusal, session.LastRefusal);
 
@@ -2812,6 +2839,11 @@ namespace NeonVoid.UI
             _promptSubject = root.Q<Label>("promptSubject");
             _promptDetail = root.Q<Label>("promptDetail");
             _promptBar = root.Q<ProgressBar>("promptBar");
+            _supplyChoices = root.Q("supplyChoices");
+            _supplyHeal = root.Q<Button>("supplyHeal");
+            _supplyReroll = root.Q<Button>("supplyReroll");
+            if (_supplyHeal != null) _supplyHeal.clicked += () => ClaimSupply(false);
+            if (_supplyReroll != null) _supplyReroll.clicked += () => ClaimSupply(true);
             _onboardingPanel = root.Q<VisualElement>("onboardingPanel");
             _onboardingTitle = root.Q<Label>("onboardingTitle");
             _onboardingDetail = root.Q<Label>("onboardingDetail");

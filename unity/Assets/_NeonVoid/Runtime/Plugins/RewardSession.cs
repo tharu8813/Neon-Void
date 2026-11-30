@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NeonVoid.Core;
+using NeonVoid.Missions;
 
 namespace NeonVoid.Plugins
 {
@@ -126,6 +127,20 @@ namespace NeonVoid.Plugins
         /// <summary>[확정] docs/03 section 3 item 4: 의뢰당 기본 리롤 3회.</summary>
         public int RerollsLeft { get; private set; }
 
+        private readonly HashSet<HardwareId> _rerollEvents = new HashSet<HardwareId>();
+        public int TotalRerollsGranted => DesignConstants.InitialRewardRerolls + _rerollEvents.Count;
+
+        public bool CanGrantEventReroll(HardwareId hardware) =>
+            !IsOpen && HardwareIds.IsArea(hardware) && !_rerollEvents.Contains(hardware);
+
+        /// <summary>One additional reroll per hardware per run; no card draw or pity change.</summary>
+        public bool TryGrantEventReroll(HardwareId hardware)
+        {
+            if (!CanGrantEventReroll(hardware) || !_rerollEvents.Add(hardware)) return false;
+            RerollsLeft++;
+            return true;
+        }
+
         /// <summary>How many screens this mission has shown.</summary>
         public int ScreensThisMission { get; private set; }
 
@@ -143,6 +158,7 @@ namespace NeonVoid.Plugins
         public void BeginMission()
         {
             RerollsLeft = DesignConstants.InitialRewardRerolls;
+            _rerollEvents.Clear();
             ScreensThisMission = 0;
             _screen = null;
             IsChallenge = false;

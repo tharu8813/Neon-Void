@@ -947,8 +947,13 @@ namespace NeonVoid.Tests.PlayModeTests
                         PrototypeArena.Kill(roomGate.OccupantAt(i).Actor);
             float before = _arena.Player.Health.Current;
             yield return _arena.Tick(1);
+            Assert.IsFalse(area.Runtime.SupplyConsumed, "v7 must wait for a deliberate choice");
+            Assert.IsTrue(area.Runtime.SupplyChoiceAvailable);
+            Assert.IsTrue(area.Runtime.TryClaimSupplyHeal());
             Assert.IsTrue(area.Runtime.SupplyConsumed);
             Assert.Greater(_arena.Player.Health.Current, before);
+            Assert.IsFalse(area.Runtime.TryClaimSupplyHeal());
+            Assert.IsFalse(area.Runtime.TryClaimSupplyReroll());
             map.Render(area, _arena.PlayerObject.transform, false);
             StringAssert.DoesNotContain("◇", marker.text);
             _arena.Player.ReceiveDamage(new DamageRequest { Flat = 100000f, Type = DamageType.True },

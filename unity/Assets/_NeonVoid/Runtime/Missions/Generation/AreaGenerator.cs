@@ -319,7 +319,8 @@ namespace NeonVoid.Missions.Generation
                 ? PickSupplyCell(seed, grid, rooms, bossRoom, objectiveRooms, taken, enemies, hazards, spec.Hardware)
                 : null;
 
-            AreaCell? challenge = spec.GeneratorVersion >= 6
+            AreaCell? challenge = spec.GeneratorVersion >= 6 &&
+                (spec.GeneratorVersion < 7 || OffersChallenge(spec.Seed))
                 ? PickSupplyCell(seed, grid, rooms, bossRoom, objectiveRooms, taken, enemies,
                     hazards, spec.Hardware, eliteOnly: true, excludedRoomCell: supply)
                 : null;
@@ -434,6 +435,14 @@ namespace NeonVoid.Missions.Generation
 
             return placed;
         }
+
+        // GDD 2.4 draft: a 40% chance to attempt a special card event per hardware.
+        // An independent requested-seed stream cannot move existing spawns or reroll
+        // event availability when the generator needs a fallback seed.
+        public const int DraftChallengeOfferPercent = 40;
+
+        public static bool OffersChallenge(uint seed) =>
+            new DeterministicRng(seed ^ 0x7E1E17A5u).NextInt(0, 100) < DraftChallengeOfferPercent;
 
         private static AreaCell? PickSupplyCell(uint seed, AreaGrid grid, List<AreaRoom> rooms,
             int bossRoom, List<int> objectiveRooms, HashSet<AreaCell> fixtures,

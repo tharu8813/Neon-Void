@@ -230,6 +230,30 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void EventRerollsAreOncePerHardwareAndResetWithTheMission()
+        {
+            RewardSession session = Session(out _);
+            Assert.IsTrue(session.TryGrantEventReroll(NeonVoid.Missions.HardwareId.Cpu));
+            Assert.AreEqual(4, session.RerollsLeft);
+            Assert.AreEqual(4, session.TotalRerollsGranted);
+            Assert.AreEqual(0, session.ScreensThisMission);
+            Assert.IsFalse(session.TryGrantEventReroll(NeonVoid.Missions.HardwareId.Cpu));
+            Assert.IsFalse(session.TryGrantEventReroll(NeonVoid.Missions.HardwareId.None));
+            session.Open(Run, Normal(), Seed);
+            Assert.IsFalse(session.TryGrantEventReroll(NeonVoid.Missions.HardwareId.Gpu));
+            Assert.IsTrue(session.Reroll(0).Ok);
+            Assert.AreEqual(3, session.RerollsLeft);
+            session.Dismiss();
+            Assert.IsTrue(session.TryGrantEventReroll(NeonVoid.Missions.HardwareId.Gpu));
+            Assert.AreEqual(4, session.RerollsLeft);
+            Assert.AreEqual(5, session.TotalRerollsGranted);
+            session.BeginMission();
+            Assert.AreEqual(3, session.TotalRerollsGranted);
+            Assert.AreEqual(3, session.RerollsLeft);
+            Assert.IsTrue(session.TryGrantEventReroll(NeonVoid.Missions.HardwareId.Cpu));
+        }
+
+        [Test]
         public void ARerollSpendsOneAndChangesOnlyItsSlot()
         {
             RewardSession session = Session(out _);

@@ -954,6 +954,15 @@
     border-bottom-color: rgba(120, 230, 255, 0.45);
 }
 
+.supply-choices {
+    flex-direction: row;
+    margin-top: 6px;
+}
+.supply-choices Button {
+    margin-left: 4px;
+    margin-right: 4px;
+}
+
 .prompt__subject {
     font-size: 18px;
     color: rgb(235, 245, 255);
