@@ -53,6 +53,7 @@ namespace NeonVoid.UI
 
         public void Render(AreaBuildResult area, Transform player, bool covered)
         {
+            if (area != null && area.Root == null) area = null;
             if (_area != area)
                 Bind(area);
 
@@ -134,7 +135,15 @@ namespace NeonVoid.UI
             _phase = AreaProgressPhase.None;
             _canExtract = false;
             _bossOpen = false;
-            if (area == null) return;
+            if (area == null)
+            {
+                _gates = null;
+                _alive = null;
+                _markers = null;
+                _visited = null;
+                _map.MarkDirtyRepaint();
+                return;
+            }
             _heading.text = area.Layout.Spec.Hardware.ToString().ToUpperInvariant() + "   /   구역 지도";
             _visited = new bool[area.Layout.Rooms.Count];
             _markers = new Label[_visited.Length];

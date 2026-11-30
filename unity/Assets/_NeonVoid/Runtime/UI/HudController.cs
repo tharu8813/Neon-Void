@@ -420,6 +420,7 @@ namespace NeonVoid.UI
             _graphics.Close();
             _damageOverlay.Disable();
             _actorVitals.Clear();
+            _areaMap?.Render(null, null, true);
             if (hub != null)
             {
                 hub.SkillTerminalUsed -= OpenSkillScreen;

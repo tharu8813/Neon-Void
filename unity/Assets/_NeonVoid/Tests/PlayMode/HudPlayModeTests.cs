@@ -49,9 +49,9 @@ namespace NeonVoid.Tests.PlayModeTests
             _arena = null;
         }
 
-        private IEnumerator ArenaWithTheHud()
+        private IEnumerator ArenaWithTheHud(params Vector3[] enemies)
         {
-            _arena = PrototypeArena.Build();
+            _arena = PrototypeArena.Build(enemies);
             yield return _arena.Tick(1);
 
             var uxml = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(UxmlPath);
@@ -169,6 +169,53 @@ namespace NeonVoid.Tests.PlayModeTests
                 StringAssert.DoesNotContain("x2", number.text);
             }
             finally { PresentationOptions.Apply(new GraphicsOptions()); }
+            _hud.enabled = false;
+            Assert.AreEqual(0, layer.childCount);
+        }
+
+        [UnityTest]
+        public IEnumerator OverheadPlatesReuseStatusSlotsAndRetireActorsUnderModal()
+        {
+            yield return ArenaWithTheHud(new Vector3(2f, 1f, 2f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            var host = _arena.Track(new GameObject("Vitals test camera"));
+            host.tag = "MainCamera";
+            var camera = host.AddComponent<Camera>();
+            camera.transform.position = new Vector3(0f, 12f, -5f);
+            camera.transform.LookAt(_arena.Player.transform.position);
+            camera.orthographic = true;
+            camera.orthographicSize = 8f;
+            yield return _arena.Tick(2);
+            var layer = Element<VisualElement>("actorVitalsLayer");
+            var plate = layer.Q<VisualElement>(className: "actor-vitals--player");
+            Assert.IsNotNull(plate);
+            Assert.AreEqual(2, layer.childCount);
+            var chips = plate.Q<VisualElement>(className: "actor-vitals__chips");
+            Assert.AreEqual(5, chips.childCount, "four fixed status slots and one overflow");
+            var first = (Label)chips[0];
+            _arena.Player.ApplyStatus(StatusEffectId.Empower, 0.1f);
+            yield return new WaitForSecondsRealtime(0.15f);
+            Assert.AreSame(first, chips[0]);
+            Assert.AreEqual(DisplayStyle.Flex, first.style.display.value);
+            _arena.Player.Status.Remove(StatusEffectId.Empower);
+            _arena.Player.ApplyStatus(StatusEffectId.Regeneration, 1f);
+            yield return new WaitForSecondsRealtime(0.15f);
+            Assert.AreSame(first, chips[0]);
+            Assert.AreEqual(DisplayStyle.Flex, first.style.display.value);
+            Assert.AreEqual(5, chips.childCount);
+
+            _hud.OpenSettings();
+            yield return null;
+            _arena.Enemies[0].gameObject.SetActive(false);
+            yield return null;
+            yield return null;
+            Assert.AreEqual(DisplayStyle.None, layer.style.display.value);
+            Assert.AreEqual(1, layer.childCount, "a retired actor must not survive in a covered overlay");
+            _hud.CloseSettings();
+            yield return null;
+            yield return null;
+            Assert.AreSame(plate, layer.Q<VisualElement>(className: "actor-vitals--player"));
             _hud.enabled = false;
             Assert.AreEqual(0, layer.childCount);
         }
