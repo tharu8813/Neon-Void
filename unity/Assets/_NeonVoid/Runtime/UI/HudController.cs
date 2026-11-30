@@ -1849,7 +1849,7 @@ namespace NeonVoid.UI
             SetText(_rewardRefusal, session.LastRefusal);
 
             PluginLoadout held = session.Loadout;
-            string signature = $"{screen}|{session.RerollsLeft}|{session.LastRefusal}|{held?.OwnedCount ?? -1}";
+            string signature = $"{screen}|{session.IsChallenge}|{session.RerollsLeft}|{session.LastRefusal}|{held?.OwnedCount ?? -1}";
             foreach (RewardCard card in screen.Cards)
                 if (!card.IsEmpty)
                     signature += $"|{held?.LevelOf(card.Definition.ProposalId) ?? 0}:{held?.IsSuppressed(card.Definition.ProposalId) ?? false}";
@@ -1857,7 +1857,8 @@ namespace NeonVoid.UI
                 return;
 
             _rewardSignature = signature;
-            SetText(_rewardSubtitle, $"구역 정화 보상 · {screen.Offered}장 중 1장 선택 · 의뢰 소지 {held?.OwnedCount ?? 0}개");
+            string source = session.IsChallenge ? "정예 도전 보상" : "구역 정화 보상";
+            SetText(_rewardSubtitle, $"{source} · {screen.Offered}장 중 1장 선택 · 의뢰 소지 {held?.OwnedCount ?? 0}개");
             RebuildRewardSlots(session, screen);
         }
 

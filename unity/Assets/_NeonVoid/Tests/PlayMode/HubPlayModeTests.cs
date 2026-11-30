@@ -1597,6 +1597,42 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator ChallengeRewardCannotReplaceAnotherScreenOrBeClaimedTwice()
+        {
+            yield return Hub();
+            var rewards = Rewards();
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            yield return EnterArea(HardwareId.Cpu);
+            Assert.IsFalse(rewards.TryOpenChallenge(HardwareId.Gpu));
+            var conditions = new NeonVoid.Plugins.RewardConditions(
+                NeonVoid.Plugins.RewardDifficulty.Normal, 0, 0f);
+            rewards.Session.Open(Flow.Run.Identity.RunId, conditions, 123u);
+            var original = rewards.Session.Screen;
+            Assert.IsFalse(rewards.TryOpenChallenge(HardwareId.Cpu));
+            Assert.AreSame(original, rewards.Session.Screen);
+            rewards.Session.Dismiss();
+            int rerolls = rewards.Session.RerollsLeft;
+            int revision = _store.Snapshot.snapshotRevision;
+            Assert.IsTrue(rewards.TryOpenChallenge(HardwareId.Cpu));
+            Assert.IsTrue(rewards.Session.IsChallenge);
+            Assert.AreEqual(rerolls, rewards.Session.RerollsLeft);
+            int offered = rewards.Session.ScreensThisMission;
+            int slot = -1;
+            for (int i = 0; i < rewards.Session.Screen.Cards.Count; i++)
+                if (!rewards.Session.Screen.Cards[i].IsEmpty) { slot = i; break; }
+            Assert.GreaterOrEqual(slot, 0);
+            Assert.IsTrue(rewards.Session.Pick(slot).Ok);
+            Assert.IsFalse(rewards.Session.IsChallenge);
+            Assert.IsFalse(rewards.TryOpenChallenge(HardwareId.Cpu));
+            Assert.AreEqual(offered, rewards.Session.ScreensThisMission);
+            Assert.AreEqual(revision, _store.Snapshot.snapshotRevision);
+            yield return ClearTheStandingArea();
+            Assert.IsTrue(rewards.Session.IsOpen);
+            Assert.IsFalse(rewards.Session.IsChallenge);
+            Assert.AreEqual(offered + 1, rewards.Session.ScreensThisMission);
+        }
+
+        [UnityTest]
         public IEnumerator TakingACardPutsItOnThePlayerForTheRestOfTheMission()
         {
             // [확정] docs/04 section 1: 임시 플러그인 is 의뢰 상태. It reaches the loadout and

@@ -515,6 +515,38 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void ChallengeRoomsPreserveV5AndContainExistingElites()
+        {
+            int found = 0;
+            foreach (HardwareId hardware in HardwareIds.All)
+            for (uint seed = 1; seed <= 40; seed++)
+            {
+                var old = Generate(new AreaSpec(hardware, seed, 3, generatorVersion: 5));
+                var spec = new AreaSpec(hardware, seed, 3);
+                var current = Generate(spec);
+                Assert.IsFalse(old.ChallengeCell.HasValue);
+                Assert.AreEqual(old.EffectiveSeed, current.EffectiveSeed);
+                Assert.AreEqual(old.SupplyCell, current.SupplyCell);
+                Assert.AreEqual(old.Enemies, current.Enemies);
+                Assert.AreEqual(old.Hazards, current.Hazards);
+                Assert.AreEqual(old.Objectives, current.Objectives);
+                Assert.AreEqual(current.ChallengeCell, Generate(spec).ChallengeCell);
+                if (!current.ChallengeCell.HasValue) continue;
+                found++;
+                var cell = current.ChallengeCell.Value;
+                int index = -1;
+                for (int i = 0; i < current.Rooms.Count; i++)
+                    if (current.Rooms[i].Contains(cell)) index = i;
+                Assert.GreaterOrEqual(index, 0);
+                Assert.IsTrue(System.Linq.Enumerable.Any(current.Enemies,
+                    enemy => enemy.RoomIndex == index && enemy.IsElite));
+                Assert.IsTrue(current.Grid.PathExists(current.Start, cell));
+                Assert.IsTrue(AreaLayoutValidator.Validate(current).IsValid);
+            }
+            Assert.Greater(found, 0);
+        }
+
+        [Test]
         public void DifferentSeedsBuildDifferentMaps()
         {
             // The other half of determinism. A generator that ignored its seed would pass the

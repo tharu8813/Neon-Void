@@ -319,10 +319,15 @@ namespace NeonVoid.Missions.Generation
                 ? PickSupplyCell(seed, grid, rooms, bossRoom, objectiveRooms, taken, enemies, hazards, spec.Hardware)
                 : null;
 
+            AreaCell? challenge = spec.GeneratorVersion >= 6
+                ? PickSupplyCell(seed, grid, rooms, bossRoom, objectiveRooms, taken, enemies,
+                    hazards, spec.Hardware, eliteOnly: true, excludedRoomCell: supply)
+                : null;
+
             refusal = string.Empty;
             return new AreaLayout(
                 spec, seed, attempt, DraftCellSizeUnits, grid, rooms, start, objectives,
-                boss.Centre, purification, extraction, enemies, hazards, supply);
+                boss.Centre, purification, extraction, enemies, hazards, supply, challenge);
         }
 
         /// <summary>
@@ -432,7 +437,8 @@ namespace NeonVoid.Missions.Generation
 
         private static AreaCell? PickSupplyCell(uint seed, AreaGrid grid, List<AreaRoom> rooms,
             int bossRoom, List<int> objectiveRooms, HashSet<AreaCell> fixtures,
-            List<AreaEnemySpawn> enemies, List<AreaCell> hazards, HardwareId hardware)
+            List<AreaEnemySpawn> enemies, List<AreaCell> hazards, HardwareId hardware,
+            bool eliteOnly = false, AreaCell? excludedRoomCell = null)
         {
             var occupied = new HashSet<AreaCell>(fixtures);
             foreach (var enemy in enemies) occupied.Add(enemy.Cell);
@@ -442,6 +448,8 @@ namespace NeonVoid.Missions.Generation
             {
                 if (i == bossRoom || objectiveRooms.Contains(i)) continue;
                 AreaRoom room = rooms[i];
+                if (excludedRoomCell.HasValue && room.Contains(excludedRoomCell.Value)) continue;
+                if (eliteOnly && !enemies.Exists(enemy => enemy.RoomIndex == i && enemy.IsElite)) continue;
                 for (int y = room.MinY + 1; y < room.MaxY; y++)
                 for (int x = room.MinX + 1; x < room.MaxX; x++)
                 {
@@ -453,7 +461,7 @@ namespace NeonVoid.Missions.Generation
             }
 
             if (candidates.Count == 0) return null;
-            var eventRng = new DeterministicRng(seed ^ 0xA17E5EEDu);
+            var eventRng = new DeterministicRng(seed ^ (eliteOnly ? 0xC6A11E6Eu : 0xA17E5EEDu));
             return candidates[eventRng.NextInt(0, candidates.Count)];
         }
 

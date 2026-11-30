@@ -355,6 +355,12 @@ namespace NeonVoid.Missions
             if (supply != null)
                 foreach (AreaRoomGate gate in roomGates)
                     if (gate.Contains(supply.position)) { supplyGate = gate; break; }
+            Transform challenge = layout.ChallengeCell.HasValue
+                ? SpawnStation("정예 도전 보상", layout, layout.ChallengeCell.Value, root.transform) : null;
+            AreaRoomGate challengeGate = null;
+            if (challenge != null)
+                foreach (AreaRoomGate gate in roomGates)
+                    if (gate.Contains(challenge.position)) { challengeGate = gate; break; }
             AreaHazard[] hazards = BuildHazards(layout, root.transform);
             int mutated = _mutatedThisBuild;
             _mutationLevel = AreaMutation.NoMutation;
@@ -378,6 +384,7 @@ namespace NeonVoid.Missions
                     // learned its 환경 a tick later would infect them a tick into the fight.
                     r.UseConditions(areaConditions);
                     r.ConfigureSupply(supply, supplyGate);
+                    r.ConfigureChallenge(challenge, challengeGate);
                 });
 
             Debug.Log(

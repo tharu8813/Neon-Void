@@ -40,6 +40,7 @@ namespace NeonVoid.Plugins
         private MissionFlow _flow;
         private MissionRunDirector _subscribedMission;
         private int _missionsSeen = -1;
+        private readonly System.Collections.Generic.HashSet<HardwareId> _challengeClaimed = new System.Collections.Generic.HashSet<HardwareId>();
 
         /// <summary>The screens this mission has shown and what they offered.</summary>
         public RewardSession Session { get; private set; }
@@ -122,7 +123,23 @@ namespace NeonVoid.Plugins
                 return;
 
             _missionsSeen = missionDirector.MissionsBegun;
+            _challengeClaimed.Clear();
             Session.BeginMission();
+        }
+
+        /// <summary>One optional screen per hardware per run, before purification.</summary>
+        public bool TryOpenChallenge(HardwareId hardware)
+        {
+            if (!isActiveAndEnabled || Session == null || Session.IsOpen || _flow == null ||
+                _flow.Phase != MissionFlowPhase.InArea || _flow.CurrentArea != hardware ||
+                _flow.AreaPhase == AreaProgressPhase.Purified || missionDirector == null ||
+                procs == null || !procs.isActiveAndEnabled || procs.Loadout == null ||
+                !_challengeClaimed.Add(hardware))
+                return false;
+
+            var conditions = new RewardConditions(DifficultyOf(hardware), _flow.PurifiedCount, EffectiveLuck);
+            Session.Open(missionDirector.Identity.RunId, conditions, missionDirector.Identity.Seed, isChallenge: true);
+            return true;
         }
 
         private void OnAreaPurified(HardwareId hardware)

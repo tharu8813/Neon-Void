@@ -121,6 +121,7 @@ namespace NeonVoid.Plugins
         public RewardScreen Screen => _screen;
 
         public bool IsOpen => _screen != null;
+        public bool IsChallenge { get; private set; }
 
         /// <summary>[확정] docs/03 section 3 item 4: 의뢰당 기본 리롤 3회.</summary>
         public int RerollsLeft { get; private set; }
@@ -144,6 +145,7 @@ namespace NeonVoid.Plugins
             RerollsLeft = DesignConstants.InitialRewardRerolls;
             ScreensThisMission = 0;
             _screen = null;
+            IsChallenge = false;
             LastRefusal = string.Empty;
         }
 
@@ -151,8 +153,9 @@ namespace NeonVoid.Plugins
         /// Opens a screen. Called when an area is purified, which is what docs/01 ties a reward
         /// to. Replaces whatever was open: a player cannot be holding two screens.
         /// </summary>
-        public RewardScreen Open(long runId, in RewardConditions conditions, uint sessionSeed)
+        public RewardScreen Open(long runId, in RewardConditions conditions, uint sessionSeed, bool isChallenge = false)
         {
+            IsChallenge = isChallenge;
             _runId = runId;
             _screenId = ScreensThisMission;
             _conditions = conditions;
@@ -206,6 +209,7 @@ namespace NeonVoid.Plugins
             // Only now. A card the loadout refused must not take the screen with it, or the
             // player loses the reward and the other two choices at once.
             _screen = null;
+            IsChallenge = false;
             LastRefusal = string.Empty;
             return RewardResult.Accepted(card);
         }
@@ -244,6 +248,7 @@ namespace NeonVoid.Plugins
         public void Dismiss()
         {
             _screen = null;
+            IsChallenge = false;
             LastRefusal = string.Empty;
         }
 

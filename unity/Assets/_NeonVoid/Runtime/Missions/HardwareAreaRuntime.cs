@@ -138,6 +138,34 @@ namespace NeonVoid.Missions
             actor.Heal(actor.Health.Max * DraftSupplyHealFraction);
         }
 
+        private Transform _challenge;
+        private AreaRoomGate _challengeGate;
+        private Plugins.RewardDirector _challengeRewards;
+        public bool ChallengeConsumed { get; private set; }
+
+        public void ConfigureChallenge(Transform station, AreaRoomGate gate)
+        {
+            _challenge = station;
+            _challengeGate = gate;
+        }
+
+        private void TickChallenge(MissionFlow flow)
+        {
+            if (ChallengeConsumed || _challenge == null || _challengeGate == null ||
+                player == null || flow.Phase != MissionFlowPhase.InArea ||
+                flow.AreaPhase == AreaProgressPhase.Purified || _challengeGate.AliveCount != 0 ||
+                DistanceToPlayer(_challenge) > DraftSupplyReachUnits)
+                return;
+            var actor = player.GetComponent<NeonVoid.Combat.CombatActor>();
+            if (actor == null || !actor.IsAlive) return;
+            if (_challengeRewards == null)
+                _challengeRewards = FindFirstObjectByType<Plugins.RewardDirector>();
+            if (_challengeRewards == null || !_challengeRewards.TryOpenChallenge(area))
+                return;
+            ChallengeConsumed = true;
+            _challenge.gameObject.SetActive(false);
+        }
+
         /// <summary>소목표 still outstanding in this room.</summary>
         public int ObjectivesOutstanding
         {
@@ -406,6 +434,7 @@ namespace NeonVoid.Missions
 
             WakeNearbyRooms();
             TickSupply(flow);
+            TickChallenge(flow);
             TickObjectives(flow);
             SyncBossGate(flow);
             TickPurificationConsole(flow);
@@ -783,6 +812,14 @@ namespace NeonVoid.Missions
         private void TickPurificationConsole(MissionFlow flow)
         {
             if (purificationConsole == null || flow.AreaPhase != AreaProgressPhase.Purification)
+            {
+                _console.Reset();
+                return;
+            }
+
+            // Do not replace an outstanding optional reward with the mandatory one.
+            if (_challengeRewards != null && _challengeRewards.Session != null &&
+                _challengeRewards.Session.IsOpen && _challengeRewards.Session.IsChallenge)
             {
                 _console.Reset();
                 return;
