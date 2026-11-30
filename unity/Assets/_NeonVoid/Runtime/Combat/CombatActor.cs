@@ -130,6 +130,7 @@ namespace NeonVoid.Combat
         private readonly List<StatusPeriodicEvent> _periodicEvents = new List<StatusPeriodicEvent>();
         private float _passiveMoveSpeedFraction;
         private bool _statsDirty = true;
+        private long _resolvedStatusRevision = -1;
 
         public int ActorId { get; private set; }
         public int TeamId => teamId;
@@ -163,7 +164,7 @@ namespace NeonVoid.Combat
         {
             get
             {
-                if (_statsDirty)
+                if (_statsDirty || _resolvedStatusRevision != _status.Revision)
                     RecomputeStats();
                 return _stats;
             }
@@ -320,11 +321,9 @@ namespace NeonVoid.Combat
             // even when nobody attacks so the HUD and the next hit see the same layers.
             Shields.Expire(tickIndex);
 
-            // An expiry changes what the stat snapshot should say, so the next read recomputes.
+            // Status revision invalidates the snapshot, including direct cleanses.
             _periodicEvents.Clear();
-            IReadOnlyList<StatusEffectId> expired = _status.Tick(_periodicEvents);
-            if (expired != null && expired.Count > 0)
-                _statsDirty = true;
+            _status.Tick(_periodicEvents);
 
             ApplyPeriodicStatusEvents();
 
@@ -351,6 +350,7 @@ namespace NeonVoid.Combat
 
             _stats = CombatStatResolution.Resolve(
                 _baseStats, null, _temporaryModifiers, _caps, out int rejected);
+            _resolvedStatusRevision = _status.Revision;
             _statsDirty = false;
 
             if (rejected > 0)
@@ -538,14 +538,8 @@ namespace NeonVoid.Combat
         public StatusApplyOutcome ApplyStatus(
             StatusEffectId id, float magnitude, float controlResistancePercent = 0f, int durationTicksOverride = -1)
         {
-            StatusApplyOutcome outcome = _status.Apply(
+            return _status.Apply(
                 id, magnitude, Stats.TenacityPercent, controlResistancePercent, durationTicksOverride);
-
-            // A status that changed anything may change the stat snapshot, so the next read of
-            // it recomputes from the base. Marking unconditionally is deliberate: deciding here
-            // which statuses are "only" control effects would put that knowledge in two places.
-            _statsDirty = true;
-            return outcome;
         }
 
         /// <summary>
@@ -612,6 +606,8 @@ namespace NeonVoid.Combat
             _mana = ManaPool.ForStats(_baseStats);
             _status.Clear();
             Shields.Clear();
+            // A synchronous revive from a periodic hit must not inherit the old life’s queued events.
+            _periodicEvents.Clear();
             _statsDirty = true;
 
             Revived?.Invoke(this);

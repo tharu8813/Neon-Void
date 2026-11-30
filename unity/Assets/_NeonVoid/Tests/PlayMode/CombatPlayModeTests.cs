@@ -503,6 +503,47 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator DirectStatusCleanseInvalidatesCachedCombatStats()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var actor = _arena.Player;
+            float baseline = actor.Stats.AttackDamage;
+            actor.Status.Apply(StatusEffectId.Empower, 0.5f);
+            Assert.Greater(actor.Stats.AttackDamage, baseline);
+            actor.Status.Remove(StatusEffectId.Empower);
+            Assert.AreEqual(baseline, actor.Stats.AttackDamage, 0.001f);
+            actor.ApplyStatus(StatusEffectId.Empower, 0.5f);
+            Assert.Greater(actor.Stats.AttackDamage, baseline);
+            actor.Status.Clear();
+            Assert.AreEqual(baseline, actor.Stats.AttackDamage, 0.001f);
+        }
+
+        [UnityTest]
+        public IEnumerator SynchronousReviveDiscardsRemainingPeriodicHitsFromOldLife()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var actor = _arena.Player;
+            int deaths = 0;
+            actor.Died += a => { deaths++; a.Revive(); };
+            actor.ApplyStatus(StatusEffectId.IntegrityAttack, actor.Health.Max * 100f);
+            actor.ApplyStatus(StatusEffectId.IntegrityAttack, actor.Health.Max * 100f);
+            int interval = StatusCatalog.Draft()[StatusEffectId.IntegrityAttack].PeriodicIntervalTicks;
+            var receiver = (NeonVoid.Core.ISimulationTickReceiver)actor;
+            for (int i = 1; i <= interval; i++)
+                receiver.OnSimulationTick(_arena.Runner.TickIndex + i);
+            Assert.AreEqual(1, deaths);
+            Assert.IsTrue(actor.IsAlive);
+            Assert.AreEqual(actor.Health.Max, actor.Health.Current, 0.001f);
+            Assert.IsEmpty(actor.Status.Instances);
+        }
+
+        [UnityTest]
         public IEnumerator ActorExpiresShieldsWithoutTakingDamage()
         {
             _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
