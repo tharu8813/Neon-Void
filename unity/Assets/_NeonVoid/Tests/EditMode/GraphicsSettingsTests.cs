@@ -1,6 +1,9 @@
+using NeonVoid.Combat.AI;
+using NeonVoid.Missions;
 using NeonVoid.Presentation;
 using NeonVoid.Progression.Save;
 using NUnit.Framework;
+using UnityEngine;
 
 namespace NeonVoid.Tests
 {
@@ -127,6 +130,74 @@ namespace NeonVoid.Tests
             Assert.IsFalse(PresentationOptions.LargeText);
             Assert.IsFalse(PresentationOptions.HighContrast);
             Assert.AreEqual(40f, PresentationOptions.DamageNumberRise);
+        }
+
+        [Test]
+        public void WarningGeometryUsesFullSingleShotRangeAndEveryGpuFanDirection()
+        {
+            var host = new GameObject("Warning geometry fixture");
+            try
+            {
+                var line = host.AddComponent<LineRenderer>();
+                Vector3 at = new Vector3(3f, 0.1f, 4f);
+                Vector3 forward = Vector3.right;
+                var single = EnemyArchetypeCatalog.Ranged();
+                EnemyCombatFeedback.WriteWarning(line, at, forward, 0.7f, single, false, 0f, false);
+                Assert.AreEqual(5, line.positionCount);
+                Assert.AreEqual(at, line.GetPosition(0));
+                Assert.Less(Vector3.Distance(at + forward * single.Brain.AttackRange, line.GetPosition(1)), 0.001f);
+                Assert.AreEqual(line.GetPosition(1), line.GetPosition(3));
+
+                for (int stage = 0; stage <= 2; stage += 2)
+                {
+                    var fan = EnemyArchetypeCatalog.ForHardware(HardwareId.Gpu, EnemyArchetypeId.Ranged, stage);
+                    EnemyCombatFeedback.WriteWarning(line, at, forward, 0.7f, fan, false, 0.5f, false);
+                    Assert.AreEqual(fan.EffectiveProjectileCount * 2 + 1, line.positionCount);
+                    for (int i = 0; i < fan.EffectiveProjectileCount; i++)
+                    {
+                        Vector3 expected = at + Quaternion.Euler(0f, fan.ProjectileAngleAt(i), 0f) *
+                            forward * fan.Brain.AttackRange;
+                        Assert.Less(Vector3.Distance(expected, line.GetPosition(i * 2 + 1)), 0.001f);
+                        Assert.AreEqual(at, line.GetPosition(i * 2 + 2));
+                    }
+                }
+            }
+            finally { Object.DestroyImmediate(host); }
+        }
+
+        [Test]
+        public void WarningContactArcAndChargeChevronRetainTheirShapeInHighContrast()
+        {
+            var host = new GameObject("Warning contrast fixture");
+            try
+            {
+                var line = host.AddComponent<LineRenderer>();
+                Vector3 at = Vector3.zero;
+                Vector3 forward = Vector3.forward;
+                var guardian = EnemyArchetypeCatalog.ForHardware(HardwareId.Hdd, EnemyArchetypeId.Guardian, 0);
+                EnemyCombatFeedback.WriteWarning(line, at, forward, 0.7f, guardian, false, 0f, false);
+                Assert.AreEqual(19, line.positionCount);
+                Assert.AreEqual(at, line.GetPosition(0));
+                Assert.AreEqual(at, line.GetPosition(18));
+                Vector3 left = Quaternion.Euler(0f, -guardian.EffectiveContactHalfAngle, 0f) *
+                    forward * guardian.Brain.AttackRange;
+                Assert.Less(Vector3.Distance(left, line.GetPosition(1)), 0.001f);
+                float width = line.widthMultiplier;
+                EnemyCombatFeedback.WriteWarning(line, at, forward, 0.7f, guardian, false, 0f, true);
+                Assert.Greater(line.widthMultiplier, width);
+                Assert.AreEqual(1f, line.startColor.a, 0.001f);
+                Assert.Less(Vector3.Distance(left, line.GetPosition(1)), 0.001f);
+                float highStart = line.widthMultiplier;
+                EnemyCombatFeedback.WriteWarning(line, at, forward, 0.7f, guardian, false, 1f, true);
+                Assert.Greater(line.widthMultiplier, highStart);
+
+                var charger = EnemyArchetypeCatalog.Charger();
+                EnemyCombatFeedback.WriteWarning(line, at, forward, 0.7f, charger, true, 0.5f, true);
+                Assert.AreEqual(3, line.positionCount);
+                Vector3 middle = (line.GetPosition(0) + line.GetPosition(2)) * 0.5f;
+                Assert.Greater(Vector3.Dot((line.GetPosition(1) - middle).normalized, forward), 0.99f);
+            }
+            finally { Object.DestroyImmediate(host); }
         }
 
         [Test]

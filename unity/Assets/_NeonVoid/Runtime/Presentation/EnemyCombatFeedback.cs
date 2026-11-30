@@ -148,51 +148,10 @@ namespace NeonVoid.Presentation
                     forward.y = 0f;
                     forward.Normalize();
                     if (forward.sqrMagnitude < 1e-6f) forward = Vector3.forward;
-                    Vector3 side = Vector3.Cross(Vector3.up, forward);
                     Vector3 at = center + Vector3.up * 0.085f;
                     float progress = charging ? _agent.ChargeWarningProgress : _agent.AttackWarningProgress;
-                    float length = charging ? radius + 1.35f :
-                        Mathf.Min(_agent.Archetype.Brain.AttackRange, 4.5f);
-                    EnemyArchetype archetype = _agent.Archetype;
-                    if (!charging && archetype.EffectiveProjectileCount > 1)
-                    {
-                        // Draw every actual shot direction, using the same offsets as Fire.
-                        int count = archetype.EffectiveProjectileCount;
-                        _warning.positionCount = count * 2 + 1;
-                        _warning.SetPosition(0, at);
-                        for (int i = 0; i < count; i++)
-                        {
-                            Vector3 ray = Quaternion.Euler(0f, archetype.ProjectileAngleAt(i), 0f) * forward;
-                            _warning.SetPosition(i * 2 + 1, at + ray * archetype.Brain.AttackRange);
-                            _warning.SetPosition(i * 2 + 2, at);
-                        }
-                    }
-                    else if (!charging && archetype.AttackMode == EnemyAttackMode.Contact)
-                    {
-                        const int segments = 16;
-                        _warning.positionCount = segments + 3;
-                        _warning.SetPosition(0, at);
-                        for (int i = 0; i <= segments; i++)
-                        {
-                            float angle = Mathf.Lerp(-archetype.EffectiveContactHalfAngle,
-                                archetype.EffectiveContactHalfAngle, i / (float)segments);
-                            Vector3 ray = Quaternion.Euler(0f, angle, 0f) * forward;
-                            _warning.SetPosition(i + 1, at + ray * archetype.Brain.AttackRange);
-                        }
-                        _warning.SetPosition(segments + 2, at);
-                    }
-                    else
-                    {
-                        _warning.positionCount = 3;
-                        Vector3 tip = at + forward * length;
-                        Vector3 basePoint = at + forward * (radius + 0.42f);
-                        _warning.SetPosition(0, basePoint - side * 0.65f);
-                        _warning.SetPosition(1, tip);
-                        _warning.SetPosition(2, basePoint + side * 0.65f);
-                    }
-                    _warning.widthMultiplier = Mathf.Lerp(0.12f, 0.25f, progress);
-                    _warning.startColor = _warning.endColor = Color.Lerp(
-                        new Color(1f, 0.54f, 0.10f, 0.9f), new Color(1f, 0.95f, 0.65f, 1f), progress);
+                    WriteWarning(_warning, at, forward, radius, _agent.Archetype, charging,
+                        progress, PresentationOptions.HighContrast);
                     _warning.enabled = true;
                 }
             }
@@ -253,6 +212,86 @@ namespace NeonVoid.Presentation
             }
             else
                 Hide(_shieldHit);
+        }
+
+        /// <summary>Write the mandatory intent cue from the emitted facing and authored attack.
+        /// The lines describe aim/range, not a guaranteed hit volume or unobstructed trajectory.
+        /// Forward must be a normalized planar direction. No allocation or combat side effects.</summary>
+        public static void WriteWarning(LineRenderer line, Vector3 at, Vector3 forward, float radius,
+            in EnemyArchetype archetype, bool charging, float progress, bool highContrast)
+        {
+            Vector3 side = Vector3.Cross(Vector3.up, forward);
+            float range = archetype.Brain.AttackRange;
+            Color start;
+            if (charging)
+            {
+                // Keep the existing short charge chevron: its length is not the dash distance.
+                if (line.positionCount != 3) line.positionCount = 3;
+                Vector3 tip = at + forward * (radius + 1.35f);
+                Vector3 basePoint = at + forward * (radius + 0.42f);
+                line.SetPosition(0, basePoint - side * 0.65f);
+                line.SetPosition(1, tip);
+                line.SetPosition(2, basePoint + side * 0.65f);
+                start = new Color(1f, 0.38f, 0.18f, 0.95f);
+            }
+            else if (archetype.AttackMode == EnemyAttackMode.Projectile)
+            {
+                int count = archetype.EffectiveProjectileCount;
+                if (count > 1)
+                {
+                    // Every ray uses the actual Fire offsets. Range is the attack's aim range,
+                    // not the maximum projectile travel distance, and cover may block a shot.
+                    int vertices = count * 2 + 1;
+                    if (line.positionCount != vertices) line.positionCount = vertices;
+                    line.SetPosition(0, at);
+                    for (int i = 0; i < count; i++)
+                    {
+                        Vector3 ray = Quaternion.Euler(0f, archetype.ProjectileAngleAt(i), 0f) * forward;
+                        line.SetPosition(i * 2 + 1, at + ray * range);
+                        line.SetPosition(i * 2 + 2, at);
+                    }
+                }
+                else
+                {
+                    // Single shots previously used a short charge-like chevron (capped at
+                    // 4.5u). Show the complete aimed line with an arrowhead at its endpoint.
+                    if (line.positionCount != 5) line.positionCount = 5;
+                    Vector3 tip = at + forward * range;
+                    float head = Mathf.Min(0.65f, range * 0.30f);
+                    Vector3 basePoint = tip - forward * head;
+                    line.SetPosition(0, at);
+                    line.SetPosition(1, tip);
+                    line.SetPosition(2, basePoint - side * (head * 0.65f));
+                    line.SetPosition(3, tip);
+                    line.SetPosition(4, basePoint + side * (head * 0.65f));
+                }
+                start = new Color(1f, 0.40f, 0.62f, 0.95f);
+            }
+            else
+            {
+                const int segments = 16;
+                if (line.positionCount != segments + 3) line.positionCount = segments + 3;
+                line.SetPosition(0, at);
+                for (int i = 0; i <= segments; i++)
+                {
+                    float angle = Mathf.Lerp(-archetype.EffectiveContactHalfAngle,
+                        archetype.EffectiveContactHalfAngle, i / (float)segments);
+                    Vector3 ray = Quaternion.Euler(0f, angle, 0f) * forward;
+                    line.SetPosition(i + 1, at + ray * range);
+                }
+                line.SetPosition(segments + 2, at);
+                start = new Color(1f, 0.54f, 0.10f, 0.95f);
+            }
+
+            // High contrast preserves the directional geometry and timing, increasing
+            // minimum width and opacity even at the start of a warning.
+            float ready = Mathf.Clamp01(progress);
+            line.widthMultiplier = highContrast
+                ? Mathf.Lerp(0.20f, 0.32f, ready)
+                : Mathf.Lerp(0.12f, 0.25f, ready);
+            if (highContrast) start = new Color(1f, 0.78f, 0.12f, 1f);
+            line.startColor = line.endColor = Color.Lerp(start,
+                highContrast ? Color.white : new Color(1f, 0.95f, 0.65f, 1f), ready);
         }
 
         private bool EnsureLine(ref LineRenderer line, string label, int count, bool loop)
