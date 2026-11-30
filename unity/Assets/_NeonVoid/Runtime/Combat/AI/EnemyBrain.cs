@@ -249,7 +249,8 @@ namespace NeonVoid.Combat.AI
         public static EnemyIntent Decide(
             ref EnemyBrainState state,
             in EnemyPerception perception,
-            in EnemyBrainConfig config)
+            in EnemyBrainConfig config,
+            bool attackWindup = false)
         {
             if (state.AttackCooldownTicks > 0)
                 state.AttackCooldownTicks--;
@@ -264,14 +265,19 @@ namespace NeonVoid.Combat.AI
                 // mid-flight would resume along a direction the player watched it commit to
                 // seconds earlier, with no warning left to read; winding up again is both
                 // fairer and what a stun is for.
-                state.ChargePhase = EnemyChargePhase.None;
-                state.ChargePhaseTicksRemaining = 0;
+                CancelCharge(ref state, config);
 
                 return new EnemyIntent(Vector2.zero, 0f, Vector2.zero, false, state.TargetActorId);
             }
 
+            int previousTarget = state.TargetActorId;
             int targetId = ResolveTarget(state, perception, config);
             state.TargetActorId = targetId;
+
+            // Losing or changing the warned target must not freeze a half-finished charge
+            // for reuse against a different actor later.
+            if (targetId == 0 || targetId != previousTarget || perception.Rooted)
+                CancelCharge(ref state, config);
 
             if (targetId == 0 || !perception.TryGet(targetId, out PerceivedActor target))
                 return EnemyIntent.Idle;
@@ -305,7 +311,8 @@ namespace NeonVoid.Combat.AI
                 return DecideCharge(ref state, config, distance, facing, move, perception.SpeedMultiplier, targetId,
                     !blocked && !perception.Rooted);
 
-            bool wantsAttack = !blocked && state.AttackCooldownTicks <= 0 && distance <= config.AttackRange;
+            bool wantsAttack = !attackWindup && !blocked && state.AttackCooldownTicks <= 0 &&
+                distance <= config.AttackRange;
             if (wantsAttack)
                 state.AttackCooldownTicks = config.AttackIntervalTicks;
 
@@ -343,6 +350,18 @@ namespace NeonVoid.Combat.AI
         /// so brushing past is not thirty hits.
         /// </para>
         /// </summary>
+        private static void CancelCharge(ref EnemyBrainState state, in EnemyBrainConfig config)
+        {
+            if (state.ChargePhase == EnemyChargePhase.None) return;
+            state.ChargePhase = EnemyChargePhase.None;
+            state.ChargePhaseTicksRemaining = 0;
+            state.ChargeDirectionXZ = Vector2.zero;
+            state.ChargeHasHit = false;
+            // Interrupted attacks still have a recovery cost, rather than restarting
+            // a fresh warning immediately on the next tick.
+            state.AttackCooldownTicks = Math.Max(state.AttackCooldownTicks, config.ChargeRecoverTicks);
+        }
+
         private static EnemyIntent DecideCharge(
             ref EnemyBrainState state,
             in EnemyBrainConfig config,
@@ -364,6 +383,12 @@ namespace NeonVoid.Combat.AI
 
                 state.ChargePhase = EnemyChargePhase.Telegraph;
                 state.ChargePhaseTicksRemaining = config.ChargeTelegraphTicks;
+            }
+
+            if (state.ChargePhase == EnemyChargePhase.Telegraph && !canCharge)
+            {
+                CancelCharge(ref state, config);
+                return new EnemyIntent(approachMove, speedMultiplier, facing, false, targetId);
             }
 
             // ChargePhaseTicksRemaining counts the intents this phase has left to emit,
@@ -402,7 +427,10 @@ namespace NeonVoid.Combat.AI
                 {
                     // At most one hit per charge: brushing past something must not be thirty
                     // hits, one per tick of contact.
-                    bool connects = !state.ChargeHasHit && distance <= config.AttackRange;
+                    bool inFront = distance <= 0.0001f ||
+                        Vector2.Dot(facing, state.ChargeDirectionXZ) >= 0.5f;
+                    bool connects = canCharge && inFront && !state.ChargeHasHit &&
+                        distance <= config.AttackRange;
                     if (connects)
                         state.ChargeHasHit = true;
 

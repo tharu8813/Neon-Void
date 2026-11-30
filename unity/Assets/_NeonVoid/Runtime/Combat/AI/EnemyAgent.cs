@@ -107,7 +107,7 @@ namespace NeonVoid.Combat.AI
         public void ApplyArchetype(in EnemyArchetype archetype)
         {
             _archetype = Validated(archetype);
-            _windupRemaining = 0;
+            ResetAttackState();
 
             if (_self != null)
                 _self.Configure(_self.TeamId, _archetype.Stats());
@@ -148,8 +148,18 @@ namespace NeonVoid.Combat.AI
             _runner.Register(this);
         }
 
+        private void ResetAttackState()
+        {
+            _windupRemaining = 0;
+            _windupTarget = 0;
+            _windupFacing = Vector2.zero;
+            _state = EnemyBrainState.Fresh();
+            LastIntent = EnemyIntent.Idle;
+        }
+
         private void OnDisable()
         {
+            ResetAttackState();
             _knownActors.Clear();
             _knownRevision = -1;
             if (_runner != null)
@@ -172,18 +182,30 @@ namespace NeonVoid.Combat.AI
         void ISimulationTickReceiver.OnSimulationTick(long tickIndex)
         {
             if (_self == null || !_self.IsAlive)
+            {
+                ResetAttackState();
                 return;
+            }
 
             EnemyPerception perception = BuildPerception();
-            EnemyIntent intent = EnemyBrain.Decide(ref _state, perception, _archetype.Brain);
+            bool winding = _windupRemaining > 0;
+            EnemyIntent intent = EnemyBrain.Decide(ref _state, perception, _archetype.Brain, winding);
             LastIntent = intent;
 
-            if (_windupRemaining > 0)
+            if (winding)
             {
-                if (perception.Stunned)
+                if (perception.Stunned || !perception.TryGet(_windupTarget, out PerceivedActor warned) ||
+                    !warned.IsAlive || intent.TargetActorId != _windupTarget)
+                {
                     _windupRemaining = 0;
+                    _windupTarget = 0;
+                }
                 else if (--_windupRemaining == 0)
+                {
                     ExecuteAttack(_windupTarget);
+                    _windupTarget = 0;
+                }
+                if (intent.WantsSupport) SupportAllies();
                 return;
             }
 
@@ -196,12 +218,18 @@ namespace NeonVoid.Combat.AI
                 _windupRemaining = _archetype.WindupTicks;
                 _windupTarget = intent.TargetActorId;
                 _windupFacing = face;
+                if (intent.WantsSupport) SupportAllies();
                 return;
             }
 
+            // Charge intent measures contact at the current position. Resolve it before
+            // movement, not at a later position that may already have passed the target.
+            if (intent.IsCharging && intent.WantsAttack)
+                ExecuteAttack(intent.TargetActorId);
+
             Move(intent, perception);
 
-            if (intent.WantsAttack)
+            if (!intent.IsCharging && intent.WantsAttack)
                 ExecuteAttack(intent.TargetActorId);
 
             if (intent.WantsSupport)
@@ -348,14 +376,15 @@ namespace NeonVoid.Combat.AI
                     !target.isActiveAndEnabled || !_self.IsHostileTo(target))
                     continue;
 
-                if (_navigation != null)
+                if (_navigation != null || _archetype.Brain.RequiresLineOfSight || _archetype.Brain.UsesCharge)
                 {
                     Vector3 delta = target.transform.position - transform.position;
                     var planar = new Vector2(delta.x, delta.z);
                     if (planar.sqrMagnitude > _archetype.Brain.AttackRange * _archetype.Brain.AttackRange ||
                         !HasLineOfSight(target))
                         return;
-                    if (_archetype.WindupTicks > 0 && _archetype.AttackMode == EnemyAttackMode.Contact &&
+                    if (_navigation != null && _archetype.WindupTicks > 0 &&
+                        _archetype.AttackMode == EnemyAttackMode.Contact &&
                         planar.sqrMagnitude > 0.01f && Vector2.Dot(planar.normalized, _windupFacing) < 0.5f)
                         return;
                 }

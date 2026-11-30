@@ -1377,6 +1377,23 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.Less(_arena.Player.Health.Current, before, "The charge never connected at all.");
         }
 
+        [UnityTest]
+        public IEnumerator DisabledChargerCannotResumeAStaleWarning()
+        {
+            _arena = PrototypeArena.Build(new Vector3(5f, 0.7f, 0f));
+            var agent = PrototypeArena.MakeCharger(_arena.Enemies[0]);
+            yield return _arena.Tick(1);
+            ((NeonVoid.Core.ISimulationTickReceiver)agent).OnSimulationTick(1);
+            Assert.AreEqual(EnemyChargePhase.Telegraph, agent.LastIntent.ChargePhase);
+            agent.enabled = false;
+            Assert.AreEqual(EnemyChargePhase.None, agent.LastIntent.ChargePhase);
+            Assert.IsFalse(agent.AttackWarning);
+            agent.enabled = true;
+            ((NeonVoid.Core.ISimulationTickReceiver)agent).OnSimulationTick(2);
+            Assert.AreEqual(EnemyChargePhase.Telegraph, agent.LastIntent.ChargePhase);
+            Assert.Less(agent.ChargeWarningProgress, 0.1f);
+        }
+
         // --- the ranged archetype ----------------------------------------------------------
 
         [UnityTest]

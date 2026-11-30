@@ -31,3 +31,8 @@ User-reported runtime defects take precedence over feature expansion. Existing c
 - Enemy navigation tests planar body radius and subdivides long steps; normal movement can slide along an open axis, while a committed charge never reroutes. Blocked retreat no longer becomes pursuit. Same-cell pursuit no longer returns an unconditional zero vector.
 - Solid scenery wins equal-distance sweep ties and laser initial wall overlap stops just as an ordinary shot does.
 - Added body clearance/long-step regression, muzzle wall parity and generated room enemy hit-before/after-wake regressions. Native tests and direct gameplay still require execution; this is not closure of G2.
+
+## G2 second combat pass
+- Cancel stale charge state on lost/replaced target, root, stun and interrupted line of sight during warning; preserve a recovery interval. A committed dash cannot damage a target behind/sideways or through cover, and one successful intent per charge remains the limit.
+- Suppress additional attack intents during an existing ordinary windup; independent ally support still runs. Clear pending attacks when an agent is disabled, reconfigured or dead. Resolve charge contact at the same position as the decision and recheck range/LOS for charge and ranged attacks.
+- Added six pure brain regression cases and a PlayMode disable/re-enable warning regression. Native Unity execution remains required; balance numbers and the actual player-reported scene are not yet certified.

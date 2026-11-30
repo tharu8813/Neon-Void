@@ -338,6 +338,20 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void ExistingWindupDoesNotSpendAnotherAttackCooldown()
+        {
+            var config = Config();
+            config.AttackIntervalTicks = 1;
+            var state = EnemyBrainState.Fresh();
+            var perception = See(Vector2.zero, Alive(Player, 1.8f, 0f));
+            Assert.IsTrue(EnemyBrain.Decide(ref state, perception, config).WantsAttack);
+            for (int i = 0; i < 5; i++)
+                Assert.IsFalse(EnemyBrain.Decide(ref state, perception, config, attackWindup: true).WantsAttack);
+            Assert.AreEqual(0, state.AttackCooldownTicks);
+            Assert.IsTrue(EnemyBrain.Decide(ref state, perception, config).WantsAttack);
+        }
+
+        [Test]
         public void ItDoesNotAttackOutOfRange()
         {
             var state = EnemyBrainState.Fresh();
