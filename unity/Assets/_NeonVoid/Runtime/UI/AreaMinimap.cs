@@ -22,6 +22,18 @@ namespace NeonVoid.UI
         private AreaProgressPhase _phase;
         private bool _canExtract;
         private bool _bossOpen;
+        private RoomMarkerState[] _roomStates;
+        private int _lastExplored = -1, _lastComplete = -1;
+        private Vector2 _lastPlayerPoint = new Vector2(float.NaN, float.NaN);
+
+        private struct RoomMarkerState
+        {
+            public bool Hazard, Boss, Start, Initialized, Visited, Current;
+            public int Objective, Alive;
+            public string Special;
+        }
+
+        public int MarkerRefreshCount { get; private set; }
 
         public AreaMinimap()
         {
@@ -58,7 +70,7 @@ namespace NeonVoid.UI
                 Bind(area);
 
             bool available = area != null && area.Root != null && player != null;
-            style.display = available && !covered ? DisplayStyle.Flex : DisplayStyle.None;
+            SetDisplay(this, available && !covered);
             if (!available) return;
 
             var flow = area.Runtime.Flow;
@@ -105,7 +117,12 @@ namespace NeonVoid.UI
                 DisplayRoom(i);
 
             int complete = flow?.ObjectivesCompletedInArea ?? 0;
-            SetText(_progress, $"탐험 {explored}/{_visited.Length}   ·   목표 {complete}/{area.Devices.Length}");
+            if (_lastExplored != explored || _lastComplete != complete)
+            {
+                _lastExplored = explored;
+                _lastComplete = complete;
+                SetText(_progress, $"탐험 {explored}/{_visited.Length}   ·   목표 {complete}/{area.Devices.Length}");
+            }
             SetText(_next, phase switch
             {
                 AreaProgressPhase.Objectives => "다음: 목표 완료",
@@ -115,11 +132,18 @@ namespace NeonVoid.UI
                 _ => "구역 탐험",
             });
             PositionDestination();
-            _player.style.display = inside ? DisplayStyle.Flex : DisplayStyle.None;
+            SetDisplay(_player, inside);
             Vector2 point = Point(local.x, local.z);
-            _player.style.left = point.x - 4f;
-            _player.style.top = point.y - 4f;
+            if (_lastPlayerPoint.x != point.x) _player.style.left = point.x - 4f;
+            if (_lastPlayerPoint.y != point.y) _player.style.top = point.y - 4f;
+            _lastPlayerPoint = point;
             if (dirty) _map.MarkDirtyRepaint();
+        }
+
+        private static void SetDisplay(VisualElement element, bool visible)
+        {
+            var display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+            if (element.style.display.value != display) element.style.display = display;
         }
 
         private static void SetText(Label label, string value)
@@ -135,12 +159,16 @@ namespace NeonVoid.UI
             _phase = AreaProgressPhase.None;
             _canExtract = false;
             _bossOpen = false;
+            _lastExplored = _lastComplete = -1;
+            _lastPlayerPoint = new Vector2(float.NaN, float.NaN);
+            MarkerRefreshCount = 0;
             if (area == null)
             {
                 _gates = null;
                 _alive = null;
                 _markers = null;
                 _visited = null;
+                _roomStates = null;
                 _map.MarkDirtyRepaint();
                 return;
             }
@@ -149,9 +177,21 @@ namespace NeonVoid.UI
             _markers = new Label[_visited.Length];
             _gates = new AreaRoomGate[_visited.Length];
             _alive = new int[_visited.Length];
+            _roomStates = new RoomMarkerState[_visited.Length];
             for (int i = 0; i < _markers.Length; ++i)
             {
                 AreaRoom room = area.Layout.Rooms[i];
+                var state = new RoomMarkerState
+                {
+                    Start = room.Contains(area.Layout.Start),
+                    Boss = room.Contains(area.Layout.Boss),
+                    Objective = -1,
+                };
+                foreach (AreaCell hazard in area.Layout.Hazards)
+                    if (room.Contains(hazard)) { state.Hazard = true; break; }
+                for (int objective = 0; objective < area.Layout.Objectives.Count; objective++)
+                    if (room.Contains(area.Layout.Objectives[objective])) state.Objective = objective;
+                _roomStates[i] = state;
                 Vector3 center = area.Origin + area.Layout.WorldPositionOf(room.Centre);
                 foreach (AreaRoomGate gate in area.RoomGates)
                     if (gate != null && gate.Contains(center))
@@ -173,24 +213,31 @@ namespace NeonVoid.UI
 
         private void DisplayRoom(int index)
         {
-            AreaLayout layout = _area.Layout;
-            AreaRoom room = layout.Rooms[index];
+            ref RoomMarkerState state = ref _roomStates[index];
             bool visited = _visited[index];
-            string special = "";
-            bool hazard = false;
-            foreach (AreaCell cell in layout.Hazards)
-                if (room.Contains(cell)) { hazard = true; break; }
-            if (room.Contains(layout.Start)) special = "↳";
-            for (int i = 0; i < layout.Objectives.Count; ++i)
+            bool current = _currentRoom == index;
+            string special = state.Start ? "↳" : "";
+            if (state.Objective >= 0)
             {
-                if (!room.Contains(layout.Objectives[i])) continue;
-                AreaObjectiveDevice device = _area.Devices[i];
+                AreaObjectiveDevice device = _area.Devices[state.Objective];
                 special = device != null && device.IsCompleted ? "✓" :
                     device != null && device.IsLit ? "+" : "!";
             }
-            bool boss = room.Contains(layout.Boss);
+            bool boss = state.Boss, hazard = state.Hazard;
             if (boss)
                 special = _area.BossGate.IsDefeated ? "✓" : _bossOpen ? "B" : "B×";
+
+            // Unvisited rooms do not display counts. Retain the sentinel so an
+            // off-screen kill cannot create a marker string for a hidden count.
+            int displayedAlive = visited ? _alive[index] : -1;
+            if (state.Initialized && state.Visited == visited && state.Current == current &&
+                state.Alive == displayedAlive && state.Special == special) return;
+            state.Initialized = true;
+            state.Visited = visited;
+            state.Current = current;
+            state.Alive = displayedAlive;
+            state.Special = special;
+            MarkerRefreshCount++;
 
             // Unknown and special are independent. Do not reveal living enemy counts
             // in unexplored rooms, and never label a partially cleared room as cleared.
@@ -226,13 +273,15 @@ namespace NeonVoid.UI
             if (_area == null) return;
             bool purify = _phase == AreaProgressPhase.Purification;
             bool extract = _phase == AreaProgressPhase.Purified && _canExtract;
-            _destination.style.display = purify || extract ? DisplayStyle.Flex : DisplayStyle.None;
+            SetDisplay(_destination, purify || extract);
             if (!purify && !extract) return;
             AreaCell cell = purify ? _area.Layout.Purification : _area.Layout.Extraction;
             Vector2 point = Point(cell.X + 0.5f, cell.Y + 0.5f);
             SetText(_destination, purify ? "P" : "E");
-            _destination.style.left = point.x - 8f;
-            _destination.style.top = point.y - 8f;
+            if (_destination.style.left.value.value != point.x - 8f)
+                _destination.style.left = point.x - 8f;
+            if (_destination.style.top.value.value != point.y - 8f)
+                _destination.style.top = point.y - 8f;
         }
 
         private float CellPixels => Mathf.Max(0f, Mathf.Min(

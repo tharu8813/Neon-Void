@@ -920,6 +920,10 @@ namespace NeonVoid.Tests.PlayModeTests
             for (int i = 0; i < area.Layout.Rooms.Count; i++)
                 if (area.Layout.Rooms[i].Contains(area.Layout.Objectives[0])) objectiveRoom = i;
             StringAssert.StartsWith("?!", map.Q<Label>($"mapRoom{objectiveRoom}").text);
+            int stableRefreshes = map.MarkerRefreshCount;
+            for (int i = 0; i < 10; i++) map.Render(area, _arena.PlayerObject.transform, false);
+            Assert.AreEqual(stableRefreshes, map.MarkerRefreshCount,
+                "unchanged room markers should not rebuild");
 
             StandOn(area.Layout.Rooms[roomIndex].Centre);
             map.Render(area, _arena.PlayerObject.transform, false);
@@ -928,11 +932,17 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsFalse(marker.text.StartsWith("?"));
             StringAssert.EndsWith(gate.AliveCount.ToString(), marker.text);
             Assert.IsTrue(marker.ClassListContains("area-minimap__marker--current"));
+            Assert.Greater(map.MarkerRefreshCount, stableRefreshes);
+            int enteredRefreshes = map.MarkerRefreshCount;
             for (int index = 0; index < gate.HeldCount; index++)
                 PrototypeArena.Kill(gate.OccupantAt(index).Actor);
             map.Render(area, _arena.PlayerObject.transform, false);
             Assert.IsTrue(marker.ClassListContains("area-minimap__marker--clear"));
             StringAssert.Contains("✓", marker.text);
+            Assert.Greater(map.MarkerRefreshCount, enteredRefreshes);
+            int clearedRefreshes = map.MarkerRefreshCount;
+            map.Render(area, _arena.PlayerObject.transform, false);
+            Assert.AreEqual(clearedRefreshes, map.MarkerRefreshCount);
 
             StandOn(area.Layout.Start);
             map.Render(area, _arena.PlayerObject.transform, true);

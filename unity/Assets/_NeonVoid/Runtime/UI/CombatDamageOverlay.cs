@@ -20,6 +20,8 @@ namespace NeonVoid.UI
         private readonly bool[] _displayedHealing = new bool[DamageNumberBuffer.Capacity];
         private VisualElement _layer, _root;
         private readonly bool[] _visible = new bool[DamageNumberBuffer.Capacity];
+        private readonly Vector2[] _positions = new Vector2[DamageNumberBuffer.Capacity];
+        private readonly float[] _opacities = new float[DamageNumberBuffer.Capacity];
         private int _visibleCount;
         private Camera _camera;
         private Scene _scene;
@@ -123,6 +125,8 @@ namespace NeonVoid.UI
                     label.AddToClassList("combat-damage-number");
                     _layer.Add(label);
                     _labels[i] = label;
+                    _positions[i] = new Vector2(float.NaN, float.NaN);
+                    _opacities[i] = float.NaN;
                 }
                 var current = _labels[i];
                 if (_displayedHits[i] != entry.Hits || _displayedTotals[i] != entry.Total ||
@@ -147,10 +151,15 @@ namespace NeonVoid.UI
                 }
 
                 // Slot-based staggering reduces overlaps without nondeterministic RNG.
-                current.style.left = local.x - 82f + (i % 3 - 1) * 19f;
-                current.style.top = local.y - 32f - progress * PresentationOptions.DamageNumberRise - (i % 4) * 12f;
-                current.style.opacity = PresentationOptions.ReducedMotion ? 1f :
+                Vector2 position = new Vector2(local.x - 82f + (i % 3 - 1) * 19f,
+                    local.y - 32f - progress * PresentationOptions.DamageNumberRise - (i % 4) * 12f);
+                float opacity = PresentationOptions.ReducedMotion ? 1f :
                     1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.45f, 1f, progress));
+                if (_positions[i].x != position.x) current.style.left = position.x;
+                if (_positions[i].y != position.y) current.style.top = position.y;
+                if (_opacities[i] != opacity) current.style.opacity = opacity;
+                _positions[i] = position;
+                _opacities[i] = opacity;
                 if (!_visible[i])
                 {
                     current.style.display = DisplayStyle.Flex;
