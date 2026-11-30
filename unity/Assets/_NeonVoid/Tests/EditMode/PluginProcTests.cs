@@ -82,6 +82,32 @@ namespace NeonVoid.Tests
             Assert.AreEqual(0, router.PendingCount);
         }
 
+        [Test]
+        public void ActiveEffectIndexFollowsGrantLevelSuppressionRestoreAndClear()
+        {
+            var loadout = new PluginLoadout();
+            var chain = PluginCatalog.ArcChain();
+            var explosion = PluginCatalog.DetonationGlyph();
+            Assert.IsFalse(loadout.TryFindActiveEffect(chain.EffectId, out _));
+            Assert.AreEqual(PluginGrantVerdict.Granted, loadout.TryGrant(chain, out _));
+            Assert.AreEqual(PluginGrantVerdict.Granted, loadout.TryGrant(explosion, out _));
+            Assert.IsTrue(loadout.TryFindActiveEffect(chain.EffectId, out var first));
+            Assert.AreEqual(chain.ProposalId, first.ProposalId);
+            Assert.AreEqual(PluginGrantVerdict.LevelledUp, loadout.TryGrant(chain, out _));
+            Assert.IsTrue(loadout.TryFindActiveEffect(chain.EffectId, out var upgraded));
+            Assert.AreEqual(2, upgraded.Level);
+            Assert.IsTrue(loadout.Suppress(chain.ProposalId));
+            Assert.IsFalse(loadout.TryFindActiveEffect(chain.EffectId, out _));
+            Assert.IsTrue(loadout.TryFindActiveEffect(explosion.EffectId, out var remaining));
+            Assert.AreEqual(explosion.ProposalId, remaining.ProposalId);
+            Assert.AreEqual(1, loadout.RestoreSuppressed());
+            Assert.IsTrue(loadout.TryFindActiveEffect(chain.EffectId, out var restored));
+            Assert.AreEqual(2, restored.Level);
+            loadout.Clear();
+            Assert.IsFalse(loadout.TryFindActiveEffect(chain.EffectId, out _));
+            Assert.IsFalse(loadout.TryFindActiveEffect(explosion.EffectId, out _));
+        }
+
         // --- what may be carried -----------------------------------------------------------
 
         [Test]

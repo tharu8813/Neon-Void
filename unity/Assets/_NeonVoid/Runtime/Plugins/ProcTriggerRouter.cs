@@ -333,7 +333,7 @@ namespace NeonVoid.Plugins
 
             return _queue.DrainChecked((evt, _) =>
             {
-                if (!TryFindByEffectId(evt.EffectId, out PluginDefinition plugin))
+                if (!_loadout.TryFindActiveEffect(evt.EffectId, out PluginDefinition plugin))
                     return false;
 
                 ProcChainPath previous = _activePath;
@@ -367,19 +367,5 @@ namespace NeonVoid.Plugins
             });
         }
 
-        private bool TryFindByEffectId(int effectId, out PluginDefinition definition)
-        {
-            for (int i = 0; i < _loadout.Count; ++i)
-            {
-                if (_loadout.At(i).EffectId != effectId)
-                    continue;
-
-                definition = _loadout.At(i);
-                return true;
-            }
-
-            definition = default;
-            return false;
-        }
     }
 }

@@ -1176,13 +1176,17 @@ namespace NeonVoid.Plugins
             SweepDashPath(tickIndex);
 
             if (!_router.HasPendingReport)
+            {
+                PruneCooldownsAtTickEnd(tickIndex);
                 return;
+            }
 
             long started = PerformanceCounters.StartTiming();
             ProcDrainReport report = _router.DrainChecked(Resolve);
             PerformanceCounters.RecordProc(started, report.Resolved, report.TotalBlocked,
                 !report.CompletedWithinBudget);
             LastDrain = report;
+            PruneCooldownsAtTickEnd(tickIndex);
 
             BlockedByInternalCooldown += report.BlockedByInternalCooldown;
             BlockedByCycleOrLimit +=
@@ -1195,6 +1199,14 @@ namespace NeonVoid.Plugins
                 Debug.LogError(
                     $"{name}: proc drain hit a resource limit on tick {tickIndex} ({report}). " +
                     "Effects the rules allowed did not happen.", this);
+        }
+
+        // Fixed catalogue cooldowns are registered when cards are granted; run boundaries
+        // clear the guard. Prune only after all work for this tick has been drained.
+        private void PruneCooldownsAtTickEnd(long tickIndex)
+        {
+            if (tickIndex % 60 == 0 && _router.PendingCount == 0)
+                _guard.PruneExpiredCooldowns(tickIndex);
         }
 
         /// <summary>

@@ -69,6 +69,41 @@ namespace NeonVoid.Tests
             Assert.IsFalse(queue.HasPendingReport);
         }
 
+        [Test]
+        public void ExpiredCooldownsArePrunedWithoutRemovingActiveReservations()
+        {
+            var guard = Guard();
+            guard.Register(ProcEffectRule.SelfChaining(ChainLightning, 3, internalCooldownTicks: 30));
+            for (int i = 0; i < 2000; i++)
+                guard.NoteFired(ChainLightning, 100 + i, 10L);
+            guard.NoteFired(ChainLightning, EnemyA, 39L);
+
+            Assert.AreEqual(2001, guard.TrackedCooldownCount);
+            Assert.AreEqual(0, guard.PruneExpiredCooldowns(39L));
+            Assert.AreEqual(2000, guard.PruneExpiredCooldowns(40L));
+            Assert.AreEqual(1, guard.TrackedCooldownCount);
+            Assert.IsTrue(guard.Evaluate(ChainLightning, 100, ProcChainPath.Root, 40L).IsAllowed);
+            Assert.AreEqual(ProcVerdict.BlockedByInternalCooldown,
+                guard.Evaluate(ChainLightning, EnemyA, ProcChainPath.Root, 40L).Verdict);
+            Assert.AreEqual(1, guard.PruneExpiredCooldowns(69L));
+            Assert.AreEqual(0, guard.TrackedCooldownCount);
+        }
+
+        [Test]
+        public void CooldownPruningKeepsRefreshedEntriesAndClearsAtRunBoundary()
+        {
+            var guard = Guard();
+            guard.Register(ProcEffectRule.SelfChaining(ChainLightning, 3, internalCooldownTicks: 10));
+            guard.NoteFired(ChainLightning, EnemyA, 0L);
+            guard.NoteFired(ChainLightning, EnemyA, 10L);
+            Assert.AreEqual(0, guard.PruneExpiredCooldowns(10L));
+            Assert.AreEqual(ProcVerdict.BlockedByInternalCooldown,
+                guard.Evaluate(ChainLightning, EnemyA, ProcChainPath.Root, 19L).Verdict);
+            guard.ResetCooldowns();
+            Assert.AreEqual(0, guard.TrackedCooldownCount);
+            Assert.IsTrue(guard.Evaluate(ChainLightning, EnemyA, ProcChainPath.Root, 0L).IsAllowed);
+        }
+
         // --- the legal chain --------------------------------------------------------------
 
         [Test]
