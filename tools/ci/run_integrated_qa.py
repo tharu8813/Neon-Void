@@ -77,6 +77,9 @@ def verify_stage(stage, directory, head, version, editor_version):
             raise ValueError("Balance evidence file set mismatch")
         for name in sorted(expected):
             match_hash(directory / name, record["hashes"][name])
+        actual_version = unity.verify_editor_version(directory / "unity.log", editor_version)
+        if record.get("actual_editor_version") != actual_version:
+            raise ValueError("Balance native Editor version summary mismatch")
         reports = validate(directory, directory / "results.xml", editor_version)
         verify_comparison(reports, directory / "comparison.csv")
         if len(reports) != len(SCENARIOS) or record["scenarios"] != len(reports):
@@ -160,13 +163,19 @@ def repository_checks(root, directory):
     return True
 
 
-def run(root, cli, editor, version):
+def run(root, cli, editor, version, *, expected_head=None, expected_editor_version=None):
     head = unity.git(root, "rev-parse", "HEAD")
     windows.require(windows.HEAD.fullmatch(head), "invalid Git HEAD")
     windows.require(windows.VERSION.fullmatch(version), "invalid QA version")
+    if expected_head is not None:
+        windows.require(windows.HEAD.fullmatch(expected_head), "invalid expected Git HEAD")
+        windows.require(head == expected_head, "checkout does not match reviewed HEAD")
     clean(root, head)
     editor_version = (root / "unity/ProjectSettings/ProjectVersion.txt").read_text(
         encoding="utf-8").splitlines()[0].split(":", 1)[1].strip()
+    if expected_editor_version is not None:
+        windows.require(editor_version == expected_editor_version,
+                        "project Editor version does not match reviewed version")
     parent = root / "unity/Logs/integrated-qa" / head
     parent.mkdir(parents=True, exist_ok=True)
     directory = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
@@ -219,8 +228,8 @@ def main():
     modes.add_argument("--editor", type=Path)
     modes.add_argument("--verify-evidence", type=Path, metavar="DIRECTORY",
                        help="Offline revalidation of an existing integrated evidence directory")
-    parser.add_argument("--expected-head", help="Full reviewed Git SHA for offline verification")
-    parser.add_argument("--expected-editor-version", help="Pinned Unity version for offline verification")
+    parser.add_argument("--expected-head", help="Full reviewed Git SHA (optional execution guard; required offline)")
+    parser.add_argument("--expected-editor-version", help="Reviewed project Unity version (optional execution guard; required offline)")
     parser.add_argument("--version")
     args = parser.parse_args()
     if args.verify_evidence is not None:
@@ -236,8 +245,6 @@ def main():
         except Exception as exc:
             print(f"Integrated evidence rejected: {type(exc).__name__}: {exc}", file=sys.stderr)
             return 1
-    if args.expected_head or args.expected_editor_version:
-        parser.error("Expected identity options are only for offline verification")
     try:
         windows.require(os.name == "nt", "run on a licensed Windows Unity installation")
         cli = shutil.which(args.unity_cli) if args.unity_cli else None
@@ -245,7 +252,9 @@ def main():
             windows.require(cli, "requested Unity CLI not found")
         editor = args.editor.resolve(strict=True)
         windows.require(editor.is_file(), "editor executable missing")
-        return 0 if run(unity.ROOT, cli, editor, args.version or "0.0.0-qa") else 1
+        return 0 if run(unity.ROOT, cli, editor, args.version or "0.0.0-qa",
+                        expected_head=args.expected_head,
+                        expected_editor_version=args.expected_editor_version) else 1
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"Integrated QA blocked: {exc}", file=sys.stderr)
         return 1

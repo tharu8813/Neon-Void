@@ -49,6 +49,21 @@ class IntegratedQaTests(unittest.TestCase):
         self.assertEqual("blocked", result["release_status"])
         self.assertTrue(all(v == "not_verified" for v in result["manual_gates"].values()))
 
+    def test_execution_identity_guard_rejects_wrong_checkout_before_any_stage(self):
+        with patch.object(qa.unity, "git", side_effect=self.git), patch.object(
+                qa, "repository_checks") as repository, patch.object(
+                qa.unity, "run_verification") as native:
+            for kwargs, message in (
+                    ({"expected_head": "a" * 39}, "invalid expected Git HEAD"),
+                    ({"expected_head": "b" * 40}, "checkout does not match reviewed HEAD"),
+                    ({"expected_head": self.head, "expected_editor_version": "6000.6.10f1"},
+                     "project Editor version does not match reviewed version")):
+                with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, message):
+                    qa.run(self.root, None, Path("Unity.exe"), "0.0.0-qa", **kwargs)
+            repository.assert_not_called()
+            native.assert_not_called()
+        self.assertFalse((self.root / "unity/Logs").exists())
+
     def test_unity_failure_stops_remaining_stages(self):
         with patch.object(qa.unity, "git", side_effect=self.git), patch.object(
                 qa, "repository_checks", side_effect=self.repo), patch.object(
@@ -172,7 +187,7 @@ class IntegratedQaTests(unittest.TestCase):
         reports = [fixture(name) for name in SCENARIOS]
         for data in reports:
             (self.root / f'trial-{data["scenario"]}.json').write_text(json.dumps(data))
-        (self.root / "unity.log").write_text("synthetic log")
+        (self.root / "unity.log").write_text("Initialize engine version: 6000.3.24f1 (fixture)\n")
         output = self.root / "comparison.csv"
         write_comparison(reports, output)
 
@@ -181,12 +196,21 @@ class IntegratedQaTests(unittest.TestCase):
                 f"trial-{name}.json" for name in SCENARIOS]
             (self.root / "summary.json").write_text(json.dumps(
                 dict(head=self.head, status="passed", unity_version="6000.3.24f1",
+                     actual_editor_version="6000.3.24f1",
                      exit_code=0, scenarios=len(reports), hashes={
                          name: qa.windows.digest(self.root / name) for name in names})))
 
         summarize()
         self.assertEqual(len(reports), qa.verify_stage("balance", self.root, self.head,
                          "0.0.0-qa", "6000.3.24f1")["scenarios"])
+        log = self.root / "unity.log"
+        for wrong in ("synthetic log", "Initialize engine version: 6000.6.10f1 (fixture)\n"):
+            log.write_text(wrong)
+            summarize()  # a matching digest is not sufficient for version identity
+            with self.assertRaisesRegex(ValueError, "version mismatch"):
+                qa.verify_stage("balance", self.root, self.head, "0.0.0-qa", "6000.3.24f1")
+        log.write_text("Initialize engine version: 6000.3.24f1 (fixture)\n")
+        summarize()
         original = output.read_text()
         for change in (original.replace("baseline,", "wrong,", 1),
                        original.splitlines()[0] + "\n", original + "extra,row\n"):

@@ -86,3 +86,34 @@ Do not cherry-pick or merge the divergent older branch as a whole. Keep both PRs
 
 ### H7 source cross-check checkpoint
 At `0cf497f0ae8cb3303148e2fee1ffeb55f05495be` reviewed recent regression call sites for mission-level notifications, combat observer dispatch, proc queues, enemy material lifecycle, fixed tick reservations, input and HUD subtree ownership against their declared source APIs and fixture construction. This is a targeted static review, not a complete C# compiler or Unity run. The following banked-dash boundary correction and its new regression must be included in exact-head native verification. All acceptance checklist items above remain pending. Repository/Python CI does not establish that any new EditMode or PlayMode test compiled or ran.
+
+## H7 native handoff — freeze candidate before collecting evidence
+
+Repository-only CI #322 passed for `dde2d591d0d7d5cfe1eee63093a0c3d2959e59ba`; native jobs skipped. The subsequent QA-tool-only checkpoint does not change Unity gameplay. Record the full **reviewed PR #167 head** from GitHub, not the historical SHA in this paragraph. The run can now reject a different checkout or project Editor version before any stage begins.
+
+Use a separate clean worktree, with the exact SHA substituted in the first line (no personal or legacy data):
+
+```powershell
+$head = "<full reviewed PR #167 head SHA>"
+git fetch origin fix/gameplay-polish-death-recovery
+if ($LASTEXITCODE -ne 0) { throw "fetch failed" }
+git worktree add --detach ../Neon-Void-QA $head
+if ($LASTEXITCODE -ne 0) { throw "worktree creation failed" }
+Set-Location ../Neon-Void-QA
+$editor = "C:\Program Files\Unity\Hub\Editor\6000.3.24f1\Editor\Unity.exe"
+python tools/ci/run_integrated_qa.py --editor $editor --expected-head $head --expected-editor-version 6000.3.24f1 --version 0.0.0-qa.1
+if ($LASTEXITCODE -ne 0) { throw "QA failed; preserve logs and stop" }
+```
+
+The balance stage now requires actual engine startup identity in its native log, both at capture and offline revalidation. Earlier balance summaries without the identity field require fresh evidence. Use direct Editor mode for this handoff; optional CLI suite reports do not independently establish the native startup version. Follow the printed evidence directory, then revalidate using the same reviewed SHA, version and Editor version. Retain failed summaries and native logs as well as successful reports. Do not upload license files, credentials or save data.
+
+| Order | Evidence to collect | State at handoff |
+|---|---|---|
+| 1 | Repository, C# compile, full EditMode and PlayMode XML/logs | Repository-only success; native pending |
+| 2 | Eight controlled combat trials, JSON and comparison CSV | Pending |
+| 3 | Windows QA build report, verified ZIP and SHA-256 | Pending |
+| 4 | [100/500/1000-enemy opt-in stress](PERFORMANCE_STRESS.md), repeated samples | Pending |
+| 5 | [Windows actual gameplay/performance](WINDOWS_PERFORMANCE_QA.md), all five hardware areas and disposable save lifecycle | Pending |
+| 6 | Manual gates and ten [policy decisions](RELEASE_GATES.md), separate merge approval | Blocked |
+
+Stop feature churn at this checkpoint. Fix only demonstrated defects or failures until exact-head native evidence is available. Neither automated success nor historical PR #162 results grant approval to merge or release. User previously deferred local QA; when available, the next productive step is the native run above, not another source-only feature cycle.
