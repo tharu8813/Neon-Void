@@ -30,7 +30,11 @@ namespace NeonVoid.Tests
 
         private VaccineSaveState Vaccine => _store.Snapshot.vaccine;
 
-        private void GivePoints(int points) => Vaccine.unusedStatPoints = points;
+        private void GivePoints(int points)
+        {
+            Vaccine.unusedStatPoints = points;
+            _files.PersistFixture(_store);
+        }
 
         private SaveCommitResult Invest(InvestableStat stat, int steps = 1, string nonce = "n1") =>
             _store.Commit(new InvestStatPointsCommand(stat, steps, nonce));
@@ -95,17 +99,12 @@ namespace NeonVoid.Tests
         }
 
         [Test]
-        public void AStatNothingAppliesIsRefused()
+        public void NewlyConnectedStatsCommitAndRefundTheirActualCosts()
         {
-            // 이동속도 is a real row of the table with no field in the combat stat block.
-            // Taking the point would spend something permanent on nothing at all.
             GivePoints(10);
-
-            SaveCommitResult result = Invest(InvestableStat.MoveSpeed);
-
-            Assert.AreEqual(SaveCommitVerdict.Rejected, result.Verdict);
-            Assert.AreEqual(10, Vaccine.unusedStatPoints);
-            Assert.IsEmpty(Vaccine.permanentInvestments);
+            Assert.AreEqual(SaveCommitVerdict.Committed,Invest(InvestableStat.MoveSpeed).Verdict);
+            Assert.AreEqual(9,Vaccine.unusedStatPoints);
+            Assert.AreEqual(1,VaccineInvestments.Read(Vaccine)[0].Steps);
         }
 
         [Test]
@@ -146,6 +145,7 @@ namespace NeonVoid.Tests
             Vaccine.alive = false;
             Vaccine.copiesRemaining = 0;
             Vaccine.deathCount = VaccineSaveState.DesignDeathsBeforeFinalDestruction;
+            _files.PersistFixture(_store);
 
             Assert.AreEqual(SaveCommitVerdict.Rejected, Invest(InvestableStat.MaxHealth).Verdict);
             Assert.AreEqual(SaveCommitVerdict.Rejected, Redistribute().Verdict);
@@ -178,6 +178,7 @@ namespace NeonVoid.Tests
             // would create points out of a patch, or destroy them.
             Vaccine.permanentInvestments.Add(
                 new StatInvestmentState { stat = "maxHealth", steps = 2, pointsSpent = 14 });
+            _files.PersistFixture(_store);
 
             SaveCommitResult result = Redistribute();
 

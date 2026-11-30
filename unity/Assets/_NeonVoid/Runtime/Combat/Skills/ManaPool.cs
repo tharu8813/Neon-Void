@@ -32,6 +32,15 @@ namespace NeonVoid.Combat.Skills
             RegenPerSecond = 5f,
         };
 
+        public static ManaPool ForStats(in CombatStats stats)
+        {
+            var pool = Starting();
+            pool.Max += stats.MaxManaBonus;
+            pool.RegenPerSecond += stats.ManaRegenBonus;
+            pool.Refill();
+            return pool;
+        }
+
         public bool IsFull => Current >= Max;
 
         /// <summary>Fraction filled, for the HUD. 0 when the pool has no size.</summary>

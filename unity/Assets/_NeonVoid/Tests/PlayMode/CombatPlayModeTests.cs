@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using NeonVoid.Combat;
 using NeonVoid.Combat.AI;
 using NeonVoid.Combat.Projectiles;
@@ -7,6 +8,7 @@ using NeonVoid.Combat.Status;
 using NeonVoid.Plugins;
 using NeonVoid.Missions;
 using NeonVoid.Progression;
+using NeonVoid.Presentation;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -34,6 +36,287 @@ namespace NeonVoid.Tests.PlayModeTests
         {
             _arena?.Dispose();
             _arena = null;
+        }
+
+        [UnityTest]
+        public IEnumerator ActorRosterTracksLateSpawnsDisableReenableAndTeamChanges()
+        {
+            _arena = PrototypeArena.Build();
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var first = _arena.SpawnEnemyNear(_arena.Player, "first", 30f);
+            var second = _arena.SpawnEnemyNear(_arena.Player, "second", 32f);
+            var list = new List<CombatActor>();
+            CombatActor.CopyActiveHostiles(PrototypeArena.PlayerTeam, list);
+            Assert.Contains(first, list);
+            Assert.Contains(second, list);
+            Assert.Less(list.IndexOf(first), list.IndexOf(second));
+            Assert.IsTrue(CombatActor.TryFindActive(first.ActorId, out var found));
+            Assert.AreSame(first, found);
+            long revision = CombatActor.ActiveRosterRevision;
+            first.gameObject.SetActive(false);
+            Assert.Greater(CombatActor.ActiveRosterRevision, revision);
+            Assert.IsFalse(CombatActor.TryFindActive(first.ActorId, out _));
+            CombatActor.CopyActiveHostiles(PrototypeArena.PlayerTeam, list);
+            Assert.IsFalse(list.Contains(first));
+            first.gameObject.SetActive(true);
+            Assert.IsTrue(CombatActor.TryFindActive(first.ActorId, out found));
+            Assert.AreSame(first, found);
+            first.Configure(PrototypeArena.PlayerTeam, PrototypeArena.PlayerStats());
+            CombatActor.CopyActiveHostiles(PrototypeArena.PlayerTeam, list);
+            Assert.IsFalse(list.Contains(first));
+            Assert.Contains(second, list);
+            CombatActor.CopyActiveHostiles(PrototypeArena.EnemyTeam, list);
+            Assert.Contains(first, list);
+            Assert.Contains(_arena.Player, list);
+            Assert.IsFalse(list.Contains(second));
+            int removedId = second.ActorId;
+            Object.Destroy(second.gameObject);
+            yield return _arena.Tick(2);
+            Assert.IsFalse(CombatActor.TryFindActive(removedId, out _));
+        }
+
+        [UnityTest]
+        public IEnumerator EnemyAcquiresNewHostileWithoutExplicitSceneRefresh()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.5f, 0f));
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var enemy = _arena.Enemies[0];
+            var agent = PrototypeArena.MakeChaser(enemy);
+            yield return _arena.Tick(2);
+            var newTarget = _arena.SpawnEnemyNear(enemy, "late hostile", 3f);
+            newTarget.Configure(PrototypeArena.PlayerTeam, PrototypeArena.PlayerStats());
+            // The existing player is farther away. Removing it also rules out target stickiness.
+            _arena.Player.gameObject.SetActive(false);
+            yield return _arena.Tick(2);
+            Assert.AreEqual(newTarget.ActorId, agent.LastIntent.TargetActorId);
+            newTarget.gameObject.SetActive(false);
+            _arena.Player.gameObject.SetActive(true);
+            yield return _arena.Tick(2);
+            Assert.AreEqual(_arena.Player.ActorId, agent.LastIntent.TargetActorId);
+        }
+
+        [UnityTest]
+        public IEnumerator BoomerangPoolReleasesEachFlightExactlyOnce()
+        {
+            _arena=PrototypeArena.Build();
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            int released=0;
+            var position=_arena.Player.transform.position;
+            var disc=CombatEffectPool.RentBoomerang(_arena.Runner,position,null);
+            var damage=new DamageRequest {Flat=1f,Type=DamageType.True};
+            disc.Throw(_arena.Player,damage,Vector3.right,1f,1,0.1f,1f,()=>released++);
+            ((NeonVoid.Core.ISimulationTickReceiver)disc).OnSimulationTick(0);
+            Assert.IsFalse(disc.gameObject.activeSelf);
+            Assert.AreEqual(1,released);
+            var next=CombatEffectPool.RentBoomerang(_arena.Runner,position+Vector3.right*5f,null);
+            Assert.AreSame(disc,next);
+            next.Throw(_arena.Player,damage,Vector3.forward,1f,10,0.1f,1f,()=>released++);
+            Assert.IsFalse(next.IsReturning);
+            Assert.AreEqual(0,next.CaughtThisLeg);
+            next.gameObject.SetActive(false);
+            next.gameObject.SetActive(true);
+            next.gameObject.SetActive(false);
+            Assert.AreEqual(2,released);
+        }
+
+        [UnityTest]
+        public IEnumerator FieldPoolResetsScheduleRadiusAndVisualPhase()
+        {
+            _arena=PrototypeArena.Build();
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            var p=new Vector3(0f,10f,0f);
+            var damage=new DamageRequest {Flat=1f,Type=DamageType.True};
+            var field=CombatEffectPool.RentField(_arena.Runner,"first",p,1f,null);
+            field.Begin(_arena.Player,damage,SkillStatusEffect.None,1f,FieldSchedule.Of(1,1));
+            var tick=(NeonVoid.Core.ISimulationTickReceiver)field;
+            tick.OnSimulationTick(0); tick.OnSimulationTick(1);
+            Assert.IsFalse(field.gameObject.activeSelf);
+            var second=CombatEffectPool.RentField(_arena.Runner,"second",p,2f,null);
+            Assert.AreSame(field,second);
+            second.Begin(_arena.Player,damage,SkillStatusEffect.None,2f,FieldSchedule.Of(3,2));
+            tick.OnSimulationTick(2);
+            Assert.IsTrue(second.gameObject.activeSelf);
+            var block=new MaterialPropertyBlock();
+            second.GetComponent<Renderer>().GetPropertyBlock(block);
+            Assert.AreEqual(2f,block.GetVector("_CueData").z);
+            Assert.AreEqual(1f,block.GetVector("_CueData").y);
+            tick.OnSimulationTick(3);tick.OnSimulationTick(4);
+            Assert.IsTrue(second.gameObject.activeSelf);
+            tick.OnSimulationTick(5);
+            Assert.IsFalse(second.gameObject.activeSelf);
+        }
+
+        [UnityTest]
+        public IEnumerator OrdinaryShotsReuseObjectAndResetLaunchState()
+        {
+            _arena=PrototypeArena.Build();
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(1);
+            Vector3 position=new Vector3(0f,10f,0f);
+            var first=ProjectilePool.Rent(_arena.Runner,"first",position,0.3f,null);
+            first.Launch(_arena.Player,new DamageRequest{Flat=1f,Type=DamageType.True},
+                Vector3.right,0f,1,1,homingTurnDegreesPerTick:5f);
+            ((NeonVoid.Core.ISimulationTickReceiver)first).OnSimulationTick(0);
+            Assert.IsFalse(first.gameObject.activeSelf);
+            var pool=_arena.Runner.GetComponent<ProjectilePool>();
+            Assert.AreEqual(1,pool.RetainedCount);
+            var second=ProjectilePool.Rent(_arena.Runner,"second",position+Vector3.forward,0.6f,null);
+            Assert.AreSame(first,second);
+            second.Launch(_arena.Player,new DamageRequest{Flat=2f,Type=DamageType.True},
+                Vector3.forward,0f,2,3,radiusUnits:0.3f);
+            Assert.IsFalse(second.IsHoming);
+            Assert.IsNull(second.HomingTarget);
+            Assert.AreEqual(Vector3.forward,second.Direction);
+            Assert.AreEqual(0.6f,second.transform.lossyScale.x,0.001f);
+            var block=new MaterialPropertyBlock();
+            second.GetComponent<Renderer>().GetPropertyBlock(block);
+            Assert.AreEqual((float)CombatSurfaceKind.PlayerShot,block.GetVector("_CueData").x);
+            Assert.AreEqual(0.3f,block.GetVector("_CueData").z,0.001f);
+            Assert.AreEqual(1,pool.CreatedCount);
+            Assert.AreEqual(1,pool.ReusedCount);
+            yield return _arena.Tick(3);
+            Assert.IsFalse(second.gameObject.activeSelf);
+        }
+
+        [UnityTest]
+        public IEnumerator VaccineVisualPreservesColliderAndShowsActualShotAndDash()
+        {
+            _arena = PrototypeArena.Build();
+            var player = _arena.PlayerObject;
+            var controller = player.GetComponent<CharacterController>();
+            float radius = controller.radius;
+            var visual = player.AddComponent<VaccineCombatVisual>();
+            yield return _arena.Tick(1);
+            visual.Refresh();
+            Assert.IsTrue(visual.ModelVisible);
+            Assert.IsFalse(player.GetComponent<Renderer>().enabled);
+            Assert.AreEqual(radius,controller.radius);
+            Assert.AreEqual(1,player.GetComponentsInChildren<Collider>().Length);
+            Assert.AreEqual(2,player.transform.Find("Vaccine visual").GetComponentsInChildren<MeshRenderer>().Length);
+            Assert.AreEqual(0f,visual.RecoilOffset);
+
+            _arena.Attacker.enabled=true;
+            yield return _arena.Tick(1);
+            visual.Refresh();
+            Assert.Greater(visual.RecoilOffset,0f);
+            _arena.Attacker.enabled=false;
+
+            _arena.Driver.RequestDash(Vector2.right);
+            yield return _arena.Tick(2);
+            visual.Refresh();
+            Assert.GreaterOrEqual(visual.TrailPointCount,2);
+            Assert.LessOrEqual(visual.TrailPointCount,VaccineCombatVisual.MaxTrailPoints);
+            var trail=player.transform.Find("Dash trail").GetComponent<LineRenderer>();
+            Assert.IsTrue(trail.enabled);
+            Assert.Greater(trail.GetPosition(trail.positionCount-1).x,trail.GetPosition(0).x);
+
+            _arena.Driver.TeleportTo(new Vector2(20f,20f));
+            Assert.AreEqual(0,visual.TrailPointCount);
+            Assert.IsFalse(trail.enabled);
+            visual.enabled=false;
+            Assert.IsTrue(player.GetComponent<Renderer>().enabled);
+            Assert.IsTrue(controller.enabled);
+            Assert.AreEqual(radius,controller.radius);
+        }
+
+        [UnityTest]
+        public IEnumerator LaserVisualReachesFullRangeWhenPierceBudgetRemains()
+        {
+            _arena = PrototypeArena.Build(new Vector3(5f,0.7f,0f));
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(2);
+            Vector3 origin=_arena.PlayerObject.transform.position;
+            int hit=LaserBeam.Fire(_arena.Player,
+                new DamageRequest { Flat=1f, Type=DamageType.True },origin,
+                Vector3.right,12f,0.2f,2,1f,null,_arena.Runner);
+            Assert.AreEqual(1,hit);
+            var beam=Object.FindFirstObjectByType<LaserBeam>();
+            Assert.IsNotNull(beam);
+            Assert.AreEqual(12f,beam.transform.localScale.z,0.001f);
+            var collider=beam.GetComponent<Collider>();
+            Assert.IsTrue(collider==null || !collider.enabled);
+            var renderer=beam.GetComponent<Renderer>();
+            Assert.AreEqual("NeonVoid/CombatSurface",renderer.sharedMaterial.shader.name);
+            var block=new MaterialPropertyBlock();
+            renderer.GetPropertyBlock(block);
+            Assert.AreEqual((float)CombatSurfaceKind.Laser,block.GetVector("_CueData").x);
+            Assert.AreEqual(1f,block.GetVector("_CueData").y);
+            ((NeonVoid.Core.ISimulationTickReceiver)beam).OnSimulationTick(0);
+            renderer.GetPropertyBlock(block);
+            Assert.Less(block.GetVector("_CueData").y,1f);
+            yield return _arena.Tick(12);
+            Assert.IsTrue(beam!=null && !beam.gameObject.activeSelf);
+            var pool=_arena.Runner.GetComponent<LaserVisualPool>();
+            Assert.AreEqual(1,pool.RetainedCount);
+            LaserBeam.Fire(_arena.Player,new DamageRequest{Flat=1f,Type=DamageType.True},
+                origin+Vector3.up*10f,Vector3.forward,7f,0.3f,1,1f,null,_arena.Runner);
+            Assert.AreSame(beam,Object.FindFirstObjectByType<LaserBeam>());
+            Assert.AreEqual(1,pool.CreatedCount);
+            Assert.AreEqual(1,pool.ReusedCount);
+            Assert.AreEqual(7f,beam.transform.lossyScale.z,0.001f);
+            beam.GetComponent<Renderer>().GetPropertyBlock(block);
+            Assert.AreEqual(1f,block.GetVector("_CueData").y);
+            Assert.AreEqual(0.3f,block.GetVector("_CueData").z,0.001f);
+        }
+
+        [UnityTest]
+        public IEnumerator CombatSurfaceSharesMaterialAndKeepsPrimitiveColliderInactive()
+        {
+            _arena = PrototypeArena.Build();
+            yield return _arena.Tick(1);
+            var first=_arena.Track(GameObject.CreatePrimitive(PrimitiveType.Sphere));
+            var second=_arena.Track(GameObject.CreatePrimitive(PrimitiveType.Sphere));
+            CombatSurfaceVisual.RemovePrimitiveCollider(first);
+            CombatSurfaceVisual.RemovePrimitiveCollider(second);
+            var a=CombatSurfaceVisual.Bind(first,CombatSurfaceKind.PlayerShot,0.13f);
+            var b=CombatSurfaceVisual.Bind(second,CombatSurfaceKind.HomingShot,0.26f);
+            Assert.IsNotNull(a);
+            Assert.IsNotNull(b);
+            Assert.IsFalse(first.GetComponent<Collider>().enabled);
+            Assert.IsFalse(second.GetComponent<Collider>().enabled);
+            Assert.AreSame(first.GetComponent<Renderer>().sharedMaterial,second.GetComponent<Renderer>().sharedMaterial);
+            b.SetPhase(1f);
+            var block=new MaterialPropertyBlock();
+            second.GetComponent<Renderer>().GetPropertyBlock(block);
+            Assert.AreEqual(new Vector4((float)CombatSurfaceKind.HomingShot,1f,0.26f,0f),block.GetVector("_CueData"));
+            first.GetComponent<Renderer>().GetPropertyBlock(block);
+            Assert.AreEqual(new Vector4((float)CombatSurfaceKind.PlayerShot,0f,0.13f,0f),block.GetVector("_CueData"));
+        }
+
+        [UnityTest]
+        public IEnumerator CombatBurstPoolIsBoundedAndDoesNotCreateColliders()
+        {
+            _arena=PrototypeArena.Build();
+            yield return _arena.Tick(1);
+            Vector3 start=_arena.PlayerObject.transform.position;
+            Vector3 end=start+Vector3.right*3f;
+            CombatBurstVisual.Link(_arena.Player,CombatBurstKind.Chain,start,end);
+            var pool=_arena.PlayerObject.GetComponent<CombatBurstVisual>();
+            Assert.IsNotNull(pool);
+            var line=pool.GetComponentInChildren<LineRenderer>();
+            Assert.AreEqual(start,line.GetPosition(0));
+            Assert.AreEqual(end,line.GetPosition(line.positionCount-1));
+            Assert.AreEqual(9,line.positionCount);
+            for(int i=0;i<CombatBurstVisual.Capacity*3;i++)
+                CombatBurstVisual.Ring(_arena.Player,CombatBurstKind.Explosion,start,2f);
+            Assert.AreEqual(CombatBurstVisual.Capacity,pool.AllocatedCount);
+            var lines=pool.GetComponentsInChildren<LineRenderer>();
+            Assert.AreEqual(CombatBurstVisual.Capacity,lines.Length);
+            foreach(var cue in lines)
+            {
+                Assert.IsEmpty(cue.GetComponentsInChildren<Collider>());
+                Assert.AreSame(line.sharedMaterial,cue.sharedMaterial);
+            }
+            yield return _arena.Tick(30);
+            foreach(var cue in lines) Assert.IsFalse(cue.enabled);
+            int before=pool.EmittedCount;
+            pool.enabled=false;
+            CombatBurstVisual.Ring(_arena.Player,CombatBurstKind.Heal,start,1f);
+            Assert.AreEqual(before,pool.EmittedCount);
         }
 
         // --- enemy AI ----------------------------------------------------------------------
@@ -284,6 +567,9 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return _arena.Tick(2);
 
             Assert.IsTrue(result.Succeeded, $"The cast was refused: {result.Rejection}");
+            var cues=_arena.PlayerObject.GetComponent<CombatBurstVisual>();
+            Assert.IsNotNull(cues);
+            Assert.AreEqual(CombatBurstKind.Cone,cues.LastKind);
             Assert.Less(enemy.Health.Current, before, "The cone hit nothing.");
             Assert.IsTrue(enemy.Status.Has(StatusEffectId.Slow), "The slow was not applied.");
             Assert.Less(_arena.Player.Mana.Current, _arena.Player.Mana.Max, "No mana was spent.");
@@ -345,6 +631,16 @@ namespace NeonVoid.Tests.PlayModeTests
                 SkillStatusEffect.None));
 
             _arena.Caster.CastSlot(1, new Vector2(0f, 1f));
+            var field=Object.FindFirstObjectByType<PersistentDamageField>();
+            Assert.IsNotNull(field);
+            var fieldRenderer=field.GetComponent<Renderer>();
+            Assert.AreEqual("NeonVoid/CombatSurface",fieldRenderer.sharedMaterial.shader.name);
+            var block=new MaterialPropertyBlock();
+            ((NeonVoid.Core.ISimulationTickReceiver)field).OnSimulationTick(0);
+            fieldRenderer.GetPropertyBlock(block);
+            Assert.AreEqual((float)CombatSurfaceKind.Field,block.GetVector("_CueData").x);
+            Assert.AreEqual(1f,block.GetVector("_CueData").y);
+            Assert.AreEqual(3f,block.GetVector("_CueData").z);
             yield return _arena.Tick(5);
             float afterFirstTick = enemy.Health.Current;
 
@@ -434,6 +730,10 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsTrue(_arena.Caster.CastSlot(0, Vector2.zero).Succeeded);
             yield return _arena.Tick(2);
             Assert.Greater(_arena.Player.Health.Current, wounded, "The heal did nothing.");
+            var cues=_arena.PlayerObject.GetComponent<CombatBurstVisual>();
+            Assert.IsNotNull(cues);
+            Assert.AreEqual(CombatBurstKind.Heal,cues.LastKind);
+            int emitted=cues.EmittedCount;
 
             // At full health the cast is still spent. docs/03 lists this case and does not say
             // how to resolve it, so the mana goes and the decision stays open.
@@ -446,6 +746,7 @@ namespace NeonVoid.Tests.PlayModeTests
 
             Assert.AreEqual(_arena.Player.Health.Max, _arena.Player.Health.Current, 1e-3f);
             Assert.Less(_arena.Player.Mana.Current, manaBefore, "A full-health cast was free.");
+            Assert.AreEqual(emitted,cues.EmittedCount,"No actual healing must not show a heal cue.");
         }
 
         [UnityTest]
@@ -875,6 +1176,68 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         // --- the charger -------------------------------------------------------------------
+
+        [UnityTest]
+        public IEnumerator ChargeCueReadsTheEmittedWarningAndClearsOnDash()
+        {
+            _arena = PrototypeArena.Build(new Vector3(7f, 0.7f, 0f));
+            CombatActor enemy = _arena.Enemies[0];
+            EnemyAgent agent = PrototypeArena.MakeCharger(enemy);
+            var feedback = enemy.gameObject.AddComponent<EnemyCombatFeedback>();
+            for (int i = 0; i < 300 && agent.LastIntent.ChargePhase != EnemyChargePhase.Telegraph; i++)
+                yield return _arena.Tick(1);
+
+            Assert.AreEqual(EnemyChargePhase.Telegraph, agent.LastIntent.ChargePhase);
+            feedback.Refresh();
+            Assert.IsTrue(feedback.WarningVisible);
+            var cue = enemy.transform.Find("Charge direction cue").GetComponent<LineRenderer>();
+            Assert.AreEqual("NeonVoid/CombatCue", cue.sharedMaterial.shader.name);
+            Assert.IsEmpty(cue.GetComponentsInChildren<Collider>());
+            Vector3 midpoint = (cue.GetPosition(0) + cue.GetPosition(2)) * 0.5f;
+            Vector3 tip = cue.GetPosition(1) - midpoint;
+            Vector2 direction = new Vector2(tip.x, tip.z).normalized;
+            Assert.Greater(Vector2.Dot(direction, agent.LastIntent.FaceXZ.normalized), 0.99f);
+
+            float first = agent.ChargeWarningProgress;
+            yield return _arena.Tick(2);
+            Assert.Greater(agent.ChargeWarningProgress, first);
+            for (int i = 0; i < 100 && agent.LastIntent.ChargePhase == EnemyChargePhase.Telegraph; i++)
+                yield return _arena.Tick(1);
+            Assert.AreEqual(EnemyChargePhase.Dashing, agent.LastIntent.ChargePhase);
+            feedback.Refresh();
+            Assert.IsFalse(feedback.WarningVisible);
+        }
+
+        [UnityTest]
+        public IEnumerator HitCueUsesActualHealthLossAndClearsWhenDisabled()
+        {
+            _arena = PrototypeArena.Build(new Vector3(20f, 0.7f, 0f));
+            CombatActor enemy = _arena.Enemies[0];
+            EnemyAgent agent = PrototypeArena.MakeChaser(enemy);
+            var feedback = enemy.gameObject.AddComponent<EnemyCombatFeedback>();
+            yield return _arena.Tick(1);
+            Assert.IsFalse(feedback.HitVisible);
+            var request = new DamageRequest { Flat = 1f, Type = DamageType.True };
+            DamageOutcome hit = enemy.ReceiveDamage(request, _arena.Player.Stats);
+            Assert.Greater(hit.HealthRemoved, 0f);
+            feedback.Refresh();
+            Assert.IsTrue(feedback.HitVisible);
+            var ring = enemy.transform.Find("Confirmed health loss ring").GetComponent<LineRenderer>();
+            Assert.IsTrue(ring.loop);
+            Assert.IsEmpty(ring.GetComponentsInChildren<Collider>());
+            yield return _arena.Tick(30);
+            feedback.Refresh();
+            Assert.IsFalse(feedback.HitVisible);
+
+            enemy.ApplyStatus(StatusEffectId.Invulnerable, 1f, durationTicksOverride: 60);
+            DamageOutcome blocked = enemy.ReceiveDamage(request, _arena.Player.Stats);
+            Assert.AreEqual(0f, blocked.HealthRemoved);
+            feedback.Refresh();
+            Assert.IsFalse(feedback.HitVisible, "a blocked hit looked like health damage");
+            feedback.enabled = false;
+            Assert.IsFalse(ring.enabled);
+            Assert.IsTrue(agent.enabled, "disabling presentation must not disable the AI");
+        }
 
         [UnityTest]
         public IEnumerator AChargerStandsStillToWarnAndThenCoversGround()

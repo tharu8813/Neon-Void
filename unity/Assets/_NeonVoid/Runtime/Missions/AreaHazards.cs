@@ -142,6 +142,20 @@ namespace NeonVoid.Missions
         /// <summary>[초안] hazards an area places per room it has to spare.</summary>
         public const int DraftHazardsPerArea = 3;
 
+        /// <summary>Moving hazards need an unoccupied station to move to.</summary>
+        public static int StationBudget(in AreaHazardShape shape) =>
+            DraftHazardsPerArea + (shape.MovesBetweenCycles ? 1 : 0);
+
+        /// <summary>Keep one station vacant where possible; a one-station map still has a hazard.</summary>
+        public static int ActiveHazardCount(in AreaHazardShape shape, int stationCount)
+        {
+            if (shape.IsNone || stationCount <= 0)
+                return 0;
+            int available = shape.MovesBetweenCycles && stationCount > 1
+                ? stationCount - 1 : stationCount;
+            return Math.Min(DraftHazardsPerArea, available);
+        }
+
         /// <summary>
         /// [초안] how far a hazard must stand from the entrance, the objectives, the boss and
         /// the pad, in cells.

@@ -1,7 +1,11 @@
 #if UNITY_EDITOR
 using System.Collections;
 using NeonVoid.Combat;
+using NeonVoid.Combat.Skills;
+using NeonVoid.Combat.Status;
 using NeonVoid.UI;
+using NeonVoid.Presentation;
+using NeonVoid.Missions;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -76,6 +80,128 @@ namespace NeonVoid.Tests.PlayModeTests
             var found = Root.Q<T>(name);
             Assert.IsNotNull(found, $"the HUD has no {typeof(T).Name} named '{name}'");
             return found;
+        }
+
+        [UnityTest]
+        public IEnumerator AccessibilityClassesFollowPresentationWithoutReplacingHud()
+        {
+            yield return ArenaWithTheHud();
+            var hud = Element<VisualElement>("hud");
+            try
+            {
+                PresentationOptions.Apply(new GraphicsOptions {largeText=true,highContrast=true,reducedMotion=true});
+                yield return _arena.Tick(2);
+                Assert.AreSame(hud, Element<VisualElement>("hud"));
+                Assert.IsTrue(hud.ClassListContains("accessibility-large-text"));
+                Assert.IsTrue(hud.ClassListContains("accessibility-high-contrast"));
+                Assert.AreEqual(PickingMode.Ignore, Element<VisualElement>("onboardingPanel").pickingMode);
+                PresentationOptions.Apply(new GraphicsOptions());
+                yield return _arena.Tick(2);
+                Assert.IsFalse(hud.ClassListContains("accessibility-large-text"));
+                Assert.IsFalse(hud.ClassListContains("accessibility-high-contrast"));
+            }
+            finally { PresentationOptions.Apply(new GraphicsOptions()); }
+        }
+
+        [UnityTest]
+        public IEnumerator OnboardingPanelIsPassiveAndCanBeDisabled()
+        {
+            yield return ArenaWithTheHud();
+            var panel = Element<VisualElement>("onboardingPanel");
+            Assert.AreEqual(PickingMode.Ignore, panel.pickingMode);
+            Assert.AreEqual(PickingMode.Ignore, Element<Label>("onboardingDetail").pickingMode);
+            Assert.IsNotNull(Element<Button>("sessionGuide"));
+            Assert.IsNotNull(Element<Label>("sessionControls"));
+            _hud.SetOnboardingEnabled(false);
+            yield return _arena.Tick(1);
+            Assert.IsTrue(panel.ClassListContains("hidden"));
+            _hud.SetOnboardingEnabled(true);
+            yield return _arena.Tick(1);
+            Assert.IsTrue(_hud.OnboardingEnabled);
+            // The arena may use a test-only flow, so compare against the observed state.
+            var flow = _arena.Mission.Flow;
+            var expected = OnboardingHint.From(flow?.Phase, flow?.AreaPhase ?? AreaProgressPhase.None,
+                flow?.PurifiedCount ?? 0, flow?.CanExtract ?? false, true,
+                _hud.SessionMenuOpen || _hud.SettingsOpen || _hud.SkillScreenOpen ||
+                _hud.DatabaseOpen || _hud.RewardOpen || _hud.ExtractOpen || _hud.Death.Shown ||
+                _hud.Growth.Shown || _hud.Prompt.HasSubject || !_arena.Player.IsAlive, "F");
+            Assert.AreEqual(!expected.Visible, panel.ClassListContains("hidden"));
+            if (expected.Visible) Assert.AreEqual(expected.Title, Element<Label>("onboardingTitle").text);
+        }
+
+        [UnityTest]
+        public IEnumerator CombatNumbersUseActualDamageAndIgnorePointerPicking()
+        {
+            yield return ArenaWithTheHud();
+            var cameraObject = _arena.Track(new GameObject("Damage number test camera"));
+            cameraObject.tag = "MainCamera";
+            Camera camera = cameraObject.AddComponent<Camera>();
+            camera.transform.position = new Vector3(0f, 12f, -5f);
+            camera.transform.LookAt(_arena.Player.transform.position);
+            yield return _arena.Tick(2);
+
+            var layer = Element<VisualElement>("combatDamageLayer");
+            Assert.AreEqual(PickingMode.Ignore, layer.pickingMode);
+            var request = new DamageRequest { Flat = 3f, Type = DamageType.True };
+            var one = _arena.Player.ReceiveDamage(request, CombatStats.StartingVaccine());
+            var two = _arena.Player.ReceiveDamage(request, CombatStats.StartingVaccine());
+            Assert.Greater(one.HealthRemoved + two.HealthRemoved, 0f);
+            yield return _arena.Tick(2);
+
+            var number = layer.Q<Label>(className: "combat-damage-number");
+            Assert.IsNotNull(number);
+            StringAssert.Contains("TRUE x2", number.text);
+            Assert.AreEqual(PickingMode.Ignore, number.pickingMode);
+            try
+            {
+                PresentationOptions.Apply(new GraphicsOptions {damageNumbers=false});
+                yield return _arena.Tick(2);
+                Assert.AreSame(number, layer.Q<Label>(className: "combat-damage-number"));
+                Assert.AreEqual(DisplayStyle.None, number.style.display.value);
+                _arena.Player.ReceiveDamage(request, CombatStats.StartingVaccine());
+                PresentationOptions.Apply(new GraphicsOptions());
+                yield return _arena.Tick(2);
+                Assert.AreEqual(DisplayStyle.None, number.style.display.value);
+                _arena.Player.ReceiveDamage(request, CombatStats.StartingVaccine());
+                yield return _arena.Tick(2);
+                Assert.AreSame(number, layer.Q<Label>(className: "combat-damage-number"));
+                Assert.AreEqual(DisplayStyle.Flex, number.style.display.value);
+                StringAssert.DoesNotContain("x2", number.text);
+            }
+            finally { PresentationOptions.Apply(new GraphicsOptions()); }
+            _hud.enabled = false;
+            Assert.AreEqual(0, layer.childCount);
+        }
+
+        [UnityTest]
+        public IEnumerator CombatDetailsShowSkillRestrictionsAndDashState()
+        {
+            yield return ArenaWithTheHud();
+            var skill=PrototypeArena.SkillFrom("skill.hud_test",new SkillDefinition
+            {
+                SkillId=1234, ManaCost=0f, BaseCooldownTicks=120
+            },new SkillShape{Kind=SkillEffectKind.SelfHeal},SkillStatusEffect.None);
+            _arena.Caster.Equip(0,skill);
+            _hud.Redraw();
+            Assert.AreEqual("준비",Element<Label>("skillState0").text);
+            Assert.AreEqual(skill.DisplayName,Element<Label>("skillName0").text);
+            Assert.IsTrue(Element<VisualElement>("missionPanel").ClassListContains("hidden"));
+
+            _arena.Player.ApplyStatus(StatusEffectId.Silence,1f);
+            _hud.Redraw();
+            Assert.AreEqual("제한",Element<Label>("skillState0").text);
+            Assert.IsFalse(Element<VisualElement>("skillSlot0").ClassListContains("skill--ready"));
+            var chips=Element<VisualElement>("statusList");
+            bool found=false;
+            foreach(var child in chips.Children())
+                if(child is Label label && !label.ClassListContains("hidden") && label.text.StartsWith("제한"))
+                    found=true;
+            Assert.IsTrue(found);
+            _arena.Player.Status.Remove(StatusEffectId.Silence);
+            _arena.Driver.RequestDash(Vector2.right);
+            yield return _arena.Tick(2);
+            Assert.Less(Element<ProgressBar>("dashBar").value,1f);
+            Assert.AreEqual(PickingMode.Ignore,Element<ProgressBar>("dashBar").pickingMode);
         }
 
         [UnityTest]

@@ -1,6 +1,6 @@
 # NEON VOID · Unity Rework
 
-**새 프로젝트 선언 (2026-11-20):** 과거 Godot 프로젝트는 폐기되었고, 여기에는 존재하지 않습니다. `unity/`는 Unity 6.3 LTS 기반의 **신규 개발 출발점**, `python/`은 **절대 수정·삭제하지 않는 레퍼런스 게임**입니다. Unity 게임의 제작·실행·품질 검증은 아직 시작 단계입니다.
+**새 프로젝트 선언 (2026-11-20):** 과거 Godot 프로젝트는 폐기되었고, 여기에는 존재하지 않습니다. `unity/`는 Unity 6.3 LTS 기반의 **신규 개발 출발점**, `python/`은 **절대 수정·삭제하지 않는 레퍼런스 게임**입니다. 현재 Unity 구현은 P5(5개 하드웨어 콘텐츠)까지 진행 중이며, 아래 진행 현황과 검증 한계를 함께 확인하세요.
 
 ## 60초 온보딩
 
@@ -51,19 +51,43 @@ Python 레거시 다섯 JSON(`save.json`, `settings.json`, `profile.json`, `anti
 - [x] 사망 처리·사망 영수증 ID·저장 커밋 대기 (P2-02, 저장 서비스는 의도적 미구현)
 - [x] 프로토타입 스킬 3종 Q/E/R 실연결·상태이상 부여·광역 지속 흡혈 (P2-03)
 - [x] 플러그인 3종 프록 큐 연결·체인 추적·디버그 오버레이 (P2-04, 27종 중 3종)
-- [ ] 보상 카드/획득 경로·리스폰·의뢰 재생성 (P2)
-- [ ] 게임 정식 시스템·콘텐츠/전체 Windows QA 및 배포
+- [x] 저장 슬롯·영수증·복제·백신 성장·DB·철수의 구현 경로 (P2)
+- [x] CPU 수직 슬라이스 및 의뢰/정화/철수 통합 테스트 코드 (P3)
+- [x] 플러그인 카탈로그·보상 카드·스킬·장기 성장 구현 경로 (P4; 전체 실기기 검증과 미확정 정책은 별도)
+- [ ] 5개 하드웨어의 목표·AI·보스·절차 맵·환경 함정 완성 및 통합 검증 (P5 진행 중)
+- [ ] 정식 UI/UX·연출·오디오·접근성 검증 (P6)
+- [ ] 실측 플레이 기반 밸런스 및 8~12분 페이싱 (P7)
+- [ ] 신화와 미확정 정책의 승인 및 반영 (P8)
+- [ ] Windows 빌드·실기기 QA·릴리스 후보 (P9)
 
-## CI
+**검증 상태 (2026-11-30):** 기존 main `87aaea5`의 커밋 메시지는 EditMode 1,351/1,351 및 PlayMode 274/274 실행 통과를 기록합니다. GitHub Actions #75의 결과는 성공으로 표시되었으나 Unity 라이선스 확인만 실행되었고 EditMode 잡은 건너뛰었습니다. 이 CI 결과를 실제 테스트 통과나 Windows 배포 승인으로 간주하지 않습니다. 신규 변경은 별도로 검증해야 합니다.
 
-`.github/workflows/unity-editmode-tests.yml`이 push와 PR마다 EditMode 테스트를 실행합니다.
-GameCI 같은 제3자 액션 대신 **Unity 공식 CLI**를 씁니다 (`unity ci init`이 뼈대를 생성).
+## CI 및 실제 테스트
 
-**최초 1회 설정이 필요합니다.** `UNITY_LICENSE_FILE_BASE64` 시크릿이 없으면 테스트 잡은
-**건너뛰고 경고만 남깁니다** — 아무것도 검증하지 않은 녹색 체크보다 눈에 보이는 공백이 낫기 때문입니다.
-이 프로젝트가 쓰는 Unity Personal은 시리얼이나 서비스 계정으로 CI 활성화가 **불가능**하며,
-오프라인 `.ulf` 라이선스 파일만 가능합니다. 생성 절차는 워크플로 파일 상단 주석에 있습니다.
+push/PR 자동 CI는 `.github/workflows/repository-checks.yml`의 **Repository checks and opt-in Unity verification** 입니다. 패키지 구조, Unity 자산 메타데이터, assembly 정의, 패키지 lock 및 Python 검증기 테스트를 수행합니다. 이 성공은 C# 컴파일이나 Unity 실행 검증이 아닙니다.
 
-`.ulf`는 계정·머신에 묶인 **자격증명**입니다. 시크릿에만 두고 저장소에 커밋하지 않습니다.
+동일 워크플로의 **Unity verification gate** 및 라이선스 관련 잡은 수동 실행(workflow_dispatch)에서만 동작합니다. 기본 브랜치에 정의가 반영된 후 Actions에서 실행할 수 있습니다. 일반 push/PR의 성공은 저장소 검사에만 해당하며 Unity 검증 잡은 명시적으로 skipped 상태입니다. 공식 Unity CLI로 EditMode와 PlayMode를 실행합니다. 두 모드의 원본 NUnit3 XML과 JUnit XML을 별도 아티팩트로 저장하고, 원본 보고서가 없거나 실제 통과 테스트가 0개이거나 실패/판정 불가/집계 불일치가 있으면 검증을 거부합니다. `Unity verification gate`는 라이선스 확인·검증기 자체 테스트·Unity 테스트가 모두 성공해야 통과합니다.
+
+**Hosted CI:** 해당 러너에서 사용할 수 있고 Unity가 지원하는 라이선스 파일이 있는 경우에만 `UNITY_LICENSE_FILE_BASE64`를 Actions 시크릿으로 등록합니다. 수동 실행 시 미설정 또는 활성화 실패는 명시적인 실패입니다. 자동 저장소 검사와 별도로 실제 Unity 검증 증거를 확보하기 전에는 병합/출시 완료로 보고하지 않습니다. 라이선스 파일은 자격증명이므로 저장소·로그·아티팩트에 넣지 않습니다.
+
+**Unity Personal (권장 로컬 검증):** Unity Hub에서 라이선스를 활성화하고 프로젝트 Editor를 닫습니다. 공식 Unity CLI, Python 3, Git이 설치된 상태에서 검토할 PR의 정확한 커밋을 체크아웃한 뒤 저장소 루트에서 실행합니다.
+
+```powershell
+python tools/ci/run_unity_local.py
+```
+
+스크립트는 변경 사항이 없는 체크아웃에서만 실행하며, EditMode와 PlayMode의 원본 XML·JUnit·CLI 로그·커밋 SHA·보고서 SHA256·종료 코드를 `unity/Logs/verification/<head>/<run>/`에 기록합니다. 두 모드가 모두 검증되어야 종료 코드 0을 반환합니다. 결과 파일은 Git 추적 대상이 아닙니다. 개인 라이선스 복사, 발급, 반환이나 저장 파일 마이그레이션은 수행하지 않습니다.
+
+로컬 결과는 hosted CI 성공으로 자동 인정되지 않습니다. 공개 저장소의 미검토 PR을 개인 PC의 self-hosted runner에서 자동 실행하지 않습니다. hosted CI를 정상화하려면 해당 러너에서 Unity가 지원하는 라이선스가 별도로 필요합니다.
+
+공식 문서: [Unity 6.3 라이선스 안내](https://docs.unity.com/en-us/engine/6000.3/manual/get-started/install-and-upgrade/licenses-and-activation/manual-license-activation/manual-activation-cmd-win), [Unity CLI 테스트 옵션](https://github.com/Unity-Technologies/skills/blob/main/skills/unity-cli/references/build-run-test.md).
+
+## Windows 내부 QA 패키지 (P9)
+
+[빌드 및 패키징 실행 문서](docs/WINDOWS_QA_BUILD.md)에 따라 라이선스가 있는 Windows PC에서 `python tools/ci/build_windows_qa.py --editor <Unity.exe 경로>`를 실행할 수 있습니다. 원본 체크아웃과 실제 저장을 변경하지 않는 QA 전용 빌드이며 정식 출시가 아닙니다. 실제 빌드 및 Windows 플레이는 별도 확인이 필요합니다.
 
 **제3자 패키지나 에셋을 쓰는 것은 적극 허용합니다.** 단 출처·라이선스·버전·배포 권한 확인 없이 소스 저장소에 넣거나 유료 에셋을 무단 복제하지 않습니다. 자세한 기준은 `docs/09_EXTERNAL_ASSETS.md`에 있습니다.
+
+## 통합 내부 QA
+
+[통합 검증 절차](docs/FINAL_QA.md): 라이선스가 있는 Windows 환경에서 `python tools/ci/run_integrated_qa.py --editor <Unity.exe 경로>`를 실행한다. 저장소 검사, Unity 두 시험, 밸런스 및 내부 QA ZIP을 한 커밋 기준으로 검증하며 출시 승인은 별도다.

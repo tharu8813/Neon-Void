@@ -45,6 +45,7 @@ namespace NeonVoid.Tests
         {
             // [확정] docs/04 section 3.4: 보관 DB에서 출전 목록으로 꺼내면 DB에서 사라진다.
             Vaccine.archivePluginInstanceIds.Add("inst-1");
+            _files.PersistFixture(_store);
 
             SaveCommitResult result = Move("inst-1", PluginHolding.Archive, PluginHolding.Loadout);
 
@@ -59,6 +60,7 @@ namespace NeonVoid.Tests
         {
             // 플레이어가 직접 DB로 넣어야 한다 (section 3.5). The same command, the other way.
             Vaccine.carriedPluginInstanceIds.Add("inst-1");
+            _files.PersistFixture(_store);
 
             Move("inst-1", PluginHolding.Loadout, PluginHolding.Archive);
 
@@ -72,6 +74,7 @@ namespace NeonVoid.Tests
             // docs/04 section 7's forbidden result, checked after every step of a round trip
             // rather than only at the end.
             Vaccine.archivePluginInstanceIds.Add("inst-1");
+            _files.PersistFixture(_store);
 
             Move("inst-1", PluginHolding.Archive, PluginHolding.Loadout, "out");
             AssertHeldOnce("inst-1");
@@ -97,6 +100,7 @@ namespace NeonVoid.Tests
         {
             // A different mistake from "it does not exist", and the UI needs to tell them apart.
             Vaccine.carriedPluginInstanceIds.Add("inst-1");
+            _files.PersistFixture(_store);
 
             SaveCommitResult result = Move("inst-1", PluginHolding.Archive, PluginHolding.Loadout);
 
@@ -125,6 +129,7 @@ namespace NeonVoid.Tests
         {
             // 4번째 사망에서 해당 백신에 속한 DB까지 파기 (section 3.6).
             Vaccine.archivePluginInstanceIds.Add("inst-1");
+            _files.PersistFixture(_store);
             for (int sequence = 1; sequence <= 4; ++sequence)
                 _store.Commit(new RegisterDeathCommand(DeathId.For(1L, 1, sequence), DeathSettlement.None));
 
@@ -142,6 +147,7 @@ namespace NeonVoid.Tests
             // A retry after a lost ack must not move the instance and then move it back, which
             // is what a second application of the same move would look like from the UI.
             Vaccine.archivePluginInstanceIds.Add("inst-1");
+            _files.PersistFixture(_store);
             SaveCommitResult first = Move("inst-1", PluginHolding.Archive, PluginHolding.Loadout, "hub-click-7");
 
             SaveCommitResult retry = Move("inst-1", PluginHolding.Archive, PluginHolding.Loadout, "hub-click-7");
@@ -159,6 +165,7 @@ namespace NeonVoid.Tests
             // Out, back, out again. Without the nonce the third move would be answered from the
             // receipt for the first one and silently do nothing.
             Vaccine.archivePluginInstanceIds.Add("inst-1");
+            _files.PersistFixture(_store);
 
             Assert.AreEqual(
                 SaveCommitVerdict.Committed,
@@ -178,6 +185,7 @@ namespace NeonVoid.Tests
         public void AFailedWriteMovesNothingAndTheRetryMovesItOnce()
         {
             Vaccine.archivePluginInstanceIds.Add("inst-1");
+            _files.PersistFixture(_store);
             _files.WriteDenied.Add(_layout.TempPath);
 
             SaveCommitResult failed = Move("inst-1", PluginHolding.Archive, PluginHolding.Loadout);
@@ -204,6 +212,7 @@ namespace NeonVoid.Tests
             const int many = 200;
             for (int i = 0; i < many; ++i)
                 Vaccine.archivePluginInstanceIds.Add($"inst-{i}");
+            _files.PersistFixture(_store);
 
             for (int i = 0; i < many; ++i)
             {
@@ -223,6 +232,7 @@ namespace NeonVoid.Tests
             // into the archive first is kept. This is the decision the hub exists to offer.
             Vaccine.archivePluginInstanceIds.Add("kept");
             Vaccine.archivePluginInstanceIds.Add("risked");
+            _files.PersistFixture(_store);
             Move("risked", PluginHolding.Archive, PluginHolding.Loadout, "take-it");
 
             _store.Commit(new RegisterDeathCommand(DeathId.For(1L, 1, 1), DeathSettlement.None));

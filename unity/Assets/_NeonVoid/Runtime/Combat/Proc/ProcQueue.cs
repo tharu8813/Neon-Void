@@ -160,7 +160,9 @@ namespace NeonVoid.Combat.Proc
                 BlockedByDepthBudget = _tally.BlockedByDepthBudget,
                 BudgetExhausted = budgetExhausted,
                 Abandoned = abandoned,
-                BudgetRefusals = new List<ProcDecision>(_budgetRefusals),
+                BudgetRefusals = _budgetRefusals.Count == 0
+                    ? (IReadOnlyList<ProcDecision>)Array.Empty<ProcDecision>()
+                    : new List<ProcDecision>(_budgetRefusals),
             };
 
             ResetTally();

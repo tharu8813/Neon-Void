@@ -124,6 +124,75 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(1, audio.Played, "the interval let a cue through more than once in a tick");
         }
 
+        [UnityTest]
+        public IEnumerator AmbienceSwitchesWithoutAllocatingAnotherSourceAndObeysVolume()
+        {
+            _audioObject=new GameObject("Ambience fixture");
+            using(var ambience=new HardwareAmbience(_audioObject))
+            {
+                ambience.Update(AmbientZone.Cpu,1f,HardwareAmbience.FadeSeconds);
+                ambience.Update(AmbientZone.Cpu,1f,HardwareAmbience.FadeSeconds);
+                var source=_audioObject.GetComponentInChildren<AudioSource>();
+                Assert.AreEqual(AmbientZone.Cpu,ambience.Current);
+                Assert.IsTrue(source.loop);
+                Assert.AreEqual(HardwareAmbience.Gain,source.volume,0.0001f);
+                var cpu=source.clip;
+                ambience.SetVolume(0f);
+                Assert.AreEqual(0f,source.volume);
+                ambience.Update(AmbientZone.Gpu,1f,HardwareAmbience.FadeSeconds*0.5f);
+                Assert.AreEqual(AmbientZone.Cpu,ambience.Current);
+                ambience.Update(AmbientZone.Gpu,1f,HardwareAmbience.FadeSeconds);
+                Assert.AreEqual(AmbientZone.Gpu,ambience.Current);
+                Assert.AreNotSame(cpu,source.clip);
+                Assert.AreEqual(0f,source.volume);
+                ambience.Update(AmbientZone.Gpu,1f,HardwareAmbience.FadeSeconds);
+                Assert.AreEqual(HardwareAmbience.Gain,source.volume,0.0001f);
+                ambience.Update(AmbientZone.Cpu,1f,HardwareAmbience.FadeSeconds);
+                Assert.AreSame(cpu,source.clip);
+                Assert.AreEqual(1,_audioObject.GetComponentsInChildren<AudioSource>().Length);
+                ambience.Stop();
+                Assert.AreEqual(AmbientZone.Silent,ambience.Current);
+                Assert.IsFalse(source.isPlaying);
+            }
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator ExistingVoicesRespondImmediatelyToMixAndDisable()
+        {
+            GameAudio audio=Audio(Settings(),null);
+            var claim=audio.Play(AudioCue.UiConfirm);
+            Assert.IsTrue(claim.Ok);
+            var source=_audioObject.transform.GetChild(claim.Voice).GetComponent<AudioSource>();
+            Assert.Greater(source.volume,0f);
+            audio.ApplyMix(audio.Mix.WithMuted(AudioBus.Ui,true));
+            Assert.AreEqual(0f,source.volume);
+            audio.ApplyMix(audio.Mix.WithMuted(AudioBus.Ui,false));
+            Assert.Greater(source.volume,0f);
+            audio.enabled=false;
+            Assert.IsFalse(source.isPlaying);
+            Assert.IsFalse(audio.Play(AudioCue.UiConfirm).Ok);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator ActualLandedHitsUseTheNewFeedbackWithoutGrowingThePool()
+        {
+            _arena=PrototypeArena.Build();
+            GameAudio audio=Audio(Settings(),_arena.Player);
+            yield return _arena.Tick(1);
+            int before=audio.Played;
+            _arena.Player.NotifyHitLanded(new HitReport(_arena.Player.ActorId,999,
+                HitOrigin.Projectile,DamageType.Physical,healthRemoved:2f,isCritical:true));
+            Assert.AreEqual(before+1,audio.Played);
+            var source=_audioObject.transform.GetChild(audio.LastClaim.Voice).GetComponent<AudioSource>();
+            StringAssert.Contains("CriticalHit",source.clip.name);
+            _arena.Player.NotifyHitLanded(new HitReport(_arena.Player.ActorId,999,
+                HitOrigin.Projectile,DamageType.Physical,healthRemoved:0f));
+            Assert.AreEqual(before+1,audio.Played);
+            Assert.AreEqual(audio.Voices,_audioObject.transform.childCount);
+        }
+
         // --- the volumes --------------------------------------------------------------------
 
         [UnityTest]

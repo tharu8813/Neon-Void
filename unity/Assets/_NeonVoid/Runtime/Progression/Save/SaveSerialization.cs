@@ -36,6 +36,9 @@ namespace NeonVoid.Progression.Save
 
         /// <summary>Parsed and checksummed, but the contents break an invariant.</summary>
         Invalid = 6,
+
+        /// <summary>A verified document belongs to a different slot.</summary>
+        ForeignSlot = 7,
     }
 
     public readonly struct SaveParseResult

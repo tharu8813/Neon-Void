@@ -1,6 +1,8 @@
+using NeonVoid.Presentation;
 using System;
 using System.Collections.Generic;
 using NeonVoid.Combat.Status;
+using NeonVoid.Combat.Projectiles;
 using NeonVoid.Core;
 using NeonVoid.Player;
 using UnityEngine;
@@ -249,7 +251,11 @@ namespace NeonVoid.Combat.Skills
                     break;
                 case SkillEffectKind.Teleport:
                     if (motionDriver != null)
+                    {
+                        Vector3 departure = transform.position;
                         motionDriver.TeleportTo(new Vector2(blinkDestination.x, blinkDestination.z));
+                        CombatBurstVisual.Blink(_actor, departure, transform.position);
+                    }
                     break;
                 case SkillEffectKind.SelfHeal:
                     CastSelfHeal(asset);
@@ -283,12 +289,14 @@ namespace NeonVoid.Combat.Skills
 
             SkillShape shape = asset.Shape;
             _hitThisCast.Clear();
-            Collider[] candidates = Physics.OverlapSphere(
-                self, shape.RadiusUnits, ~0, QueryTriggerInteraction.Ignore);
+            using var candidates = CombatPhysicsQuery.Overlap(
+                self, shape.RadiusUnits);
 
-            for (int i = 0; i < candidates.Length; ++i)
+            for (int i = 0; i < candidates.Count; ++i)
             {
-                var actor = candidates[i].GetComponentInParent<CombatActor>();
+                var hitCollider = candidates.ColliderAt(i);
+                if (hitCollider == null) continue;
+                var actor = hitCollider.GetComponentInParent<CombatActor>();
                 if (actor == null || !actor.IsAlive || !_actor.IsHostileTo(actor))
                     continue;
                 if (!_hitThisCast.Add(actor.ActorId))
@@ -310,6 +318,7 @@ namespace NeonVoid.Combat.Skills
                 if (status.Applies)
                     actor.ApplyStatus(status.Id, status.Magnitude, 0f, status.DurationTicksOverride);
             }
+            CombatBurstVisual.Cone(_actor, self, facing, shape.RadiusUnits, shape.ConeHalfAngleDegrees);
         }
 
         /// <summary>
@@ -331,6 +340,8 @@ namespace NeonVoid.Combat.Skills
             float healed = _actor.Heal(amount);
             if (healed <= 0f)
                 Debug.Log($"{asset.DisplayName}: already at full health; the cast was spent anyway.", this);
+            else
+                CombatBurstVisual.Ring(_actor, CombatBurstKind.Heal, transform.position, 0.85f);
         }
 
         /// <summary>
@@ -349,8 +360,11 @@ namespace NeonVoid.Combat.Skills
                 return;
 
             long now = _runner != null ? _runner.TickIndex : 0L;
+            float before = _actor.Shields.Total;
             _actor.Shields.Grant(
                 asset.Definition.SkillId.ToString(), amount, now, asset.Shape.Field.DurationTicks);
+            if (_actor.Shields.Total > before)
+                CombatBurstVisual.Ring(_actor, CombatBurstKind.Shield, transform.position, 0.95f);
         }
 
         /// <summary>
@@ -374,7 +388,10 @@ namespace NeonVoid.Combat.Skills
                 removed += _actor.Status.Remove(cleansed[i]);
 
             if (removed > 0)
+            {
                 Debug.Log($"{asset.DisplayName}: cleared {removed} control effect(s).", this);
+                CombatBurstVisual.Ring(_actor, CombatBurstKind.Cleanse, transform.position, 1.05f);
+            }
         }
 
         /// <summary>
@@ -385,17 +402,19 @@ namespace NeonVoid.Combat.Skills
         private void CastSingleTarget(SkillAsset asset)
         {
             Vector3 self = transform.position;
-            Collider[] candidates = Physics.OverlapSphere(
-                self, asset.Shape.RadiusUnits, ~0, QueryTriggerInteraction.Ignore);
+            using var candidates = CombatPhysicsQuery.Overlap(
+                self, asset.Shape.RadiusUnits);
 
             CombatActor best = null;
             float bestDistanceSqr = float.MaxValue;
             int bestId = int.MaxValue;
             _hitThisCast.Clear();
 
-            for (int i = 0; i < candidates.Length; ++i)
+            for (int i = 0; i < candidates.Count; ++i)
             {
-                var actor = candidates[i].GetComponentInParent<CombatActor>();
+                var hitCollider = candidates.ColliderAt(i);
+                if (hitCollider == null) continue;
+                var actor = hitCollider.GetComponentInParent<CombatActor>();
                 if (actor == null || !actor.IsAlive || !_actor.IsHostileTo(actor))
                     continue;
                 if (!_hitThisCast.Add(actor.ActorId))
@@ -418,6 +437,7 @@ namespace NeonVoid.Combat.Skills
             if (best == null)
                 return;
 
+            Vector3 targetPosition = best.transform.position;
             DamageOutcome outcome = best.ReceiveDamage(
                 asset.Definition.Damage, _actor.Stats, _actor.RollCrit(asset.Definition.Damage));
 
@@ -429,30 +449,16 @@ namespace NeonVoid.Combat.Skills
             SkillStatusEffect status = asset.AppliedStatus;
             if (status.Applies)
                 best.ApplyStatus(status.Id, status.Magnitude, 0f, status.DurationTicksOverride);
+            CombatBurstVisual.Link(_actor, CombatBurstKind.LockOn, self, targetPosition);
         }
 
         private void CastField(SkillAsset asset)
         {
             SkillShape shape = asset.Shape;
 
-            var field = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            field.name = $"NV Field ({asset.DocumentKey})";
-            field.transform.position = new Vector3(transform.position.x, 0.03f, transform.position.z);
-            // A cylinder primitive is 2 units tall, so 0.02 makes a disc on the floor.
-            field.transform.localScale = new Vector3(shape.RadiusUnits * 2f, 0.02f, shape.RadiusUnits * 2f);
-
-            // The visual must not take part in physics: the field does its own overlap query,
-            // and a collider here would shove the player and stop their shots.
-            UnityEngine.Object.Destroy(field.GetComponent<Collider>());
-
-            if (fieldMaterial != null)
-            {
-                var renderer = field.GetComponent<Renderer>();
-                if (renderer != null)
-                    renderer.sharedMaterial = fieldMaterial;
-            }
-
-            field.AddComponent<PersistentDamageField>().Begin(
+            var field = CombatEffectPool.RentField(_runner,$"NV Field ({asset.DocumentKey})",
+                new Vector3(transform.position.x,0.03f,transform.position.z),shape.RadiusUnits,fieldMaterial);
+            field.Begin(
                 _actor, asset.Definition.Damage, asset.AppliedStatus, shape.RadiusUnits, shape.Field);
         }
 
@@ -496,11 +502,12 @@ namespace NeonVoid.Combat.Skills
 
         private bool IsBlocked(Vector3 point, float radius)
         {
-            Collider[] overlaps = Physics.OverlapSphere(point, radius, ~0, QueryTriggerInteraction.Ignore);
-            for (int i = 0; i < overlaps.Length; ++i)
+            using var overlaps = CombatPhysicsQuery.Overlap(point, radius);
+            for (int i = 0; i < overlaps.Count; ++i)
             {
                 // The caster's own body is not an obstacle to the caster.
-                if (overlaps[i].transform == transform || overlaps[i].transform.IsChildOf(transform))
+                var hitCollider = overlaps.ColliderAt(i);
+                if (hitCollider == null || hitCollider.transform == transform || hitCollider.transform.IsChildOf(transform))
                     continue;
                 return true;
             }

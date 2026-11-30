@@ -217,6 +217,9 @@ namespace NeonVoid.Progression.Save
                     $"run {_runId} was never begun in this slot (it has begun {next.runsStarted})");
             }
 
+            if (!next.RunBelongsToCurrentGeneration(_runId))
+                return SaveCommandOutcome.Reject("run belongs to a previous or unverified vaccine generation");
+
             if (_settlement.PurifiedAreas < 1)
             {
                 // Unreachable through the constructor, which refuses it. Checked anyway: this is

@@ -1255,3 +1255,327 @@
   white-space: normal;
   padding: 8px 0;
 }
+
+/* Floating combat numbers are behind interactive HUD elements and never pick input. */
+.combat-damage-layer {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    overflow: hidden;
+}
+.combat-damage-number {
+    position: absolute;
+    width: 164px;
+    height: 32px;
+    -unity-text-align: middle-center;
+    -unity-font-style: bold;
+    font-size: 19px;
+    -unity-text-outline-width: 1px;
+    -unity-text-outline-color: rgb(12, 15, 25);
+    white-space: nowrap;
+}
+.combat-damage-number--crit {
+    font-size: 23px;
+}
+
+
+/* P6 combat HUD. Keep the center clear and preserve the existing modal layouts. */
+.combat-card {
+    background-color: rgba(18, 29, 57, 0.92);
+    border-top-width: 2px;
+    border-top-color: rgb(125, 234, 255);
+    border-bottom-width: 1px;
+    border-bottom-color: rgba(125, 234, 255, 0.22);
+    padding: 10px 12px;
+    margin-left: 4px;
+    margin-right: 4px;
+    min-width: 0;
+    flex-shrink: 1;
+}
+.combat-heading {
+    font-size: 12px;
+    letter-spacing: 1px;
+    color: rgb(125, 234, 255);
+    -unity-font-style: bold;
+    margin-bottom: 5px;
+}
+.combat-caption {
+    font-size: 12px;
+    color: rgb(202, 220, 240);
+    margin-top: 3px;
+    white-space: normal;
+}
+.combat-action { width: 390px; }
+.combat-mission { width: 230px; }
+.combat-mission-level {
+    font-size: 21px;
+    color: rgb(235, 244, 255);
+    -unity-font-style: bold;
+}
+.combat-status-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-bottom: 3px;
+}
+.combat-status-chip {
+    font-size: 11px;
+    color: rgb(127, 236, 181);
+    background-color: rgba(42, 83, 74, 0.70);
+    padding: 2px 4px;
+    margin: 1px;
+    white-space: normal;
+}
+.combat-status-chip--negative {
+    color: rgb(255, 190, 215);
+    background-color: rgba(101, 36, 68, 0.85);
+}
+.combat-status-chip--control {
+    border-left-width: 2px;
+    border-left-color: rgb(243, 107, 170);
+    -unity-font-style: bold;
+}
+.combat-skill-name {
+    font-size: 12px;
+    color: rgb(235, 244, 255);
+    white-space: normal;
+    -unity-text-align: middle-center;
+}
+.combat-skill-state {
+    font-size: 11px;
+    color: rgb(202, 220, 240);
+    white-space: normal;
+    -unity-text-align: middle-center;
+}
+.combat-skill-blocked .combat-skill-state { color: rgb(255, 167, 195); }
+.combat-action .skills {
+    align-items: stretch;
+}
+.combat-action .skill {
+    width: 33%;
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    margin: 2px;
+    padding: 5px;
+    background-color: rgba(8, 14, 32, 0.84);
+    border-bottom-width: 2px;
+    border-bottom-color: rgb(67, 89, 128);
+}
+.combat-action .skill--ready { border-bottom-color: rgb(127, 236, 181); }
+.combat-action .skill__key {
+    font-size: 19px;
+    -unity-font-style: bold;
+}
+.bar--mission .unity-progress-bar__progress { background-color: rgb(189, 139, 250); }
+.hud__bottom { flex-wrap: wrap; }
+.vitals { width: 300px; }
+.area { width: 240px; }
+
+
+/* Only the selection modal, not extraction/database which reuse reward classes. */
+.reward__card--selection { width: 1000px; max-height: 88%; }
+.reward-selection-scroll { flex-shrink: 1; min-height: 0; }
+.reward__card--selection .reward__slots { flex-wrap: wrap; align-items: stretch; }
+.reward__card--selection .reward-slot {
+    min-width: 210px;
+    flex-grow: 1;
+    flex-shrink: 1;
+    margin: 4px;
+    border-top-width: 3px;
+    border-top-color: rgb(150,168,190);
+}
+.reward__card--selection .reward-slot--rare {
+    border-left-color: rgb(189,139,250);
+    border-top-color: rgb(189,139,250);
+    background-color: rgba(32,23,52,0.96);
+}
+.reward__card--selection .reward-slot--rare .reward-slot__grade { color: rgb(211,178,255); }
+.reward__card--selection .reward-slot--legendary {
+    border-top-color: rgb(255,211,122);
+    border-left-color: rgb(255,211,122);
+}
+.reward__card--selection .reward-slot__name { font-size: 19px; }
+.reward__card--selection .reward-slot__effect { font-size: 12px; min-height: 0; }
+.reward-slot__level {
+    font-size: 15px;
+    -unity-font-style: bold;
+    color: rgb(127,236,181);
+    white-space: normal;
+}
+.reward-slot__ownership {
+    font-size: 11px;
+    color: rgb(178,193,217);
+    white-space: normal;
+    margin-bottom: 8px;
+}
+.reward-slot__values {
+    flex-grow: 1;
+    margin-top: 6px;
+    padding: 6px;
+    background-color: rgba(8,14,32,0.88);
+}
+.reward-slot__values-heading {
+    font-size: 11px;
+    color: rgb(125,234,255);
+    -unity-font-style: bold;
+    white-space: normal;
+}
+.reward-slot__value {
+    font-size: 12px;
+    color: rgb(235,244,255);
+    white-space: normal;
+    margin-top: 3px;
+}
+.reward__card--selection .reward-slot__buttons { flex-wrap: wrap; }
+.reward__card--selection .reward-slot__take { min-width: 64px; height: 32px; }
+.reward__card--selection .reward-slot__reroll { width: auto; min-width: 88px; height: 32px; }
+.reward__card--selection Button:disabled { opacity: 0.45; }
+
+/* P6 permanent growth / database; ownership moves, never copies. */
+.growth { width: 530px; max-width: 90%; border-top-width: 3px; }
+.growth__title { font-size: 18px; }
+.growth-identity { font-size: 14px; color: rgb(235,244,255); white-space: normal; }
+.growth__points { font-size: 16px; -unity-font-style: bold; color: rgb(125,234,255); white-space: normal; }
+.growth__rows { min-height: 0; }
+.growth-section, .database-section {
+    font-size: 13px; -unity-font-style: bold; color: rgb(125,234,255);
+    background-color: rgba(28,44,68,0.95); padding: 5px 8px; margin-top: 7px; margin-bottom: 4px;
+}
+.growth-row { padding: 7px 4px; }
+.growth-row__name { font-size: 14px; white-space: normal; }
+.growth-row__values { flex-wrap: wrap; }
+.growth-row__remaining { font-size: 11px; color: rgb(178,193,217); }
+.growth-row__buy { height: 30px; }
+.growth-row__why { white-space: normal; }
+.database-card { width: 850px; max-height: 88%; }
+.database-card .learn__slots { flex-direction: column; min-height: 0; }
+.database-card .learn-slot { margin-bottom: 6px; }
+.database-filters { flex-direction: row; flex-wrap: wrap; margin-bottom: 6px; }
+.database-filter { flex-grow: 1; height: 32px; background-color: rgb(28,44,68); color: rgb(214,226,242); }
+.database-filter--selected { background-color: rgb(44,78,94); border-bottom-color: rgb(125,234,255); border-bottom-width: 2px; }
+.database-risk { font-size: 12px; color: rgb(214,186,132); white-space: normal; margin-bottom: 4px; }
+.database-risk--exposed { color: rgb(255,167,195); }
+.database-destination { font-size: 11px; color: rgb(178,193,217); white-space: normal; }
+
+/* P6 skill library: scope to the existing equip modal. */
+.skills-screen__card { width: 920px; border-top-width: 3px; }
+.skills-screen__slots { align-items: stretch; }
+.skill-slot { flex-shrink: 1; min-width: 0; }
+.skill-slot__select, .skill-slot__clear {
+    background-color: rgba(28,44,68,0.95); color: rgb(226,236,250);
+    height: 28px; font-size: 12px; white-space: normal;
+}
+.skill-slot--chosen .skill-slot__select { color: rgb(255,211,122); }
+.skill-slot__clear { color: rgb(214,186,132); }
+.skills-screen__pool { min-height: 0; }
+.skill-row { padding: 8px 3px; align-items: center; }
+.skill-row__name { font-size: 15px; -unity-font-style: bold; white-space: normal; }
+.skill-row__detail { font-size: 12px; }
+.skill-row__range {
+    width: 84px; height: 84px; flex-shrink: 0; margin-right: 10px;
+    background-color: rgb(13,22,39);
+}
+.skill-row__equip { width: 126px; min-height: 32px; height: auto; white-space: normal; flex-shrink: 0; }
+
+/* Session entry is available only in the hub; no in-run exit/restart action. */
+.session-menu { position:absolute; left:0; right:0; top:0; bottom:0;
+    align-items:center; justify-content:center; background-color:rgba(6,10,21,0.98); }
+.session-card { width:620px; max-width:94%; max-height:92%; padding:24px;
+    background-color:rgb(16,25,45); border-top-width:3px; border-top-color:rgb(125,234,255); }
+.session-brand { font-size:44px; -unity-font-style:bold; letter-spacing:7px;
+    color:rgb(125,234,255); white-space:normal; }
+.session-subtitle { font-size:14px; color:rgb(178,193,217); margin-bottom:16px; white-space:normal; }
+.session-scroll { flex-shrink:1; min-height:0; }
+.session-vaccine { padding:14px; background-color:rgb(24,38,60);
+    border-left-width:3px; border-left-color:rgb(125,234,255); }
+.session-save { color:rgb(125,234,255); font-size:13px; white-space:normal; }
+.session-identity { color:rgb(235,244,255); font-size:21px; -unity-font-style:bold; white-space:normal; margin-top:6px; }
+.session-value { color:rgb(217,230,247); font-size:15px; white-space:normal; margin-top:8px; }
+.session-notice { color:rgb(230,195,139); font-size:13px; white-space:normal; margin-top:10px; margin-bottom:10px; }
+.session-primary { height:46px; font-size:18px; color:rgb(231,249,255);
+    background-color:rgb(35,77,94); border-top-color:rgb(125,234,255); }
+.session-primary:disabled { opacity:0.45; }
+.session-actions { flex-direction:row; margin-top:4px; }
+.session-secondary { flex-grow:1; height:36px; color:rgb(220,234,250); background-color:rgb(28,44,68); }
+.session-foot { font-size:11px; color:rgb(178,193,217); white-space:normal; margin-top:8px; }
+.session-reopen { position:absolute; top:14px; right:14px; height:30px; color:rgb(220,234,250);
+    background-color:rgb(28,44,68); }
+
+.settings-tabs { flex-direction:row; margin-bottom:8px; }
+.settings-tabs Button { flex-grow:1; height:32px; color:rgb(226,236,250); background-color:rgb(28,44,68); }
+.settings-graphics { flex-grow:1; min-height:0; }
+.settings-graphics .unity-base-field { margin-top:5px; margin-bottom:5px; }
+.settings-graphics .unity-base-field__label { min-width:190px; white-space:normal; color:rgb(214,226,242); }
+.settings-graphics Label { white-space:normal; color:rgb(214,226,242); }
+.settings-graphics Button { min-height:30px; color:rgb(226,236,250); background-color:rgb(28,44,68); }
+.graphics-notice { margin-top:8px; margin-bottom:8px; color:rgb(255,211,122); }
+
+/* P9 non-interactive guide; shares the prompt's layout instead of adding an overlay. */
+.onboarding {
+    max-width: 86%; width: 540px; padding: 8px 14px;
+    background-color: rgba(10,16,28,0.88);
+    border-left-width: 2px; border-left-color: rgb(125,234,255);
+}
+.onboarding-title { color: rgb(125,234,255); font-size: 13px; -unity-font-style: bold; white-space: normal; }
+.onboarding-detail { color: rgb(226,236,250); font-size: 13px; white-space: normal; margin-top: 3px; }
+.session-controls { color: rgb(214,226,242); font-size: 13px; white-space: normal; margin-top: 6px; }
+.guide-toggle { flex-grow: 0; margin-top: 8px; margin-bottom: 8px; }
+
+/* P9 accessibility: selected text and panels, not an unverified whole-screen zoom.
+   Keep warning/rarity colours and semantic labels; preserve original default layout. */
+.accessibility-large-text .combat-caption,
+.accessibility-large-text .combat-heading,
+.accessibility-large-text .combat-skill-state,
+.accessibility-large-text .combat-skill-name,
+.accessibility-large-text .area__objectives,
+.accessibility-large-text .area__gauge-label,
+.accessibility-large-text .onboarding-title,
+.accessibility-large-text .onboarding-detail,
+.accessibility-large-text .prompt__subject,
+.accessibility-large-text .prompt__detail,
+.accessibility-large-text .session-notice,
+.accessibility-large-text .session-controls,
+.accessibility-large-text .session-foot,
+.accessibility-large-text .database-risk,
+.accessibility-large-text .database-destination,
+.accessibility-large-text .growth__note,
+.accessibility-large-text .skill-row__detail,
+.accessibility-large-text .reward-slot__effect,
+.accessibility-large-text .reward-slot__value,
+.accessibility-large-text .reward-slot__ownership,
+.accessibility-large-text .reward-slot__values-heading {
+    font-size: 16px; white-space: normal;
+}
+.accessibility-large-text .combat-damage-number { font-size: 21px; }
+.accessibility-high-contrast .combat-card,
+.accessibility-high-contrast .board,
+.accessibility-high-contrast .onboarding,
+.accessibility-high-contrast .prompt,
+.accessibility-high-contrast .session-card,
+.accessibility-high-contrast .session-vaccine,
+.accessibility-high-contrast .growth,
+.accessibility-high-contrast .database-card,
+.accessibility-high-contrast .skills-screen__card,
+.accessibility-high-contrast .settings__card {
+    background-color: rgb(6,10,18);
+    border-left-color: rgb(184,229,255);
+    border-right-color: rgb(184,229,255);
+    border-top-color: rgb(184,229,255);
+    border-bottom-color: rgb(184,229,255);
+}
+.accessibility-high-contrast .combat-caption,
+.accessibility-high-contrast .combat-skill-name,
+.accessibility-high-contrast .onboarding-detail,
+.accessibility-high-contrast .session-controls,
+.accessibility-high-contrast .session-foot,
+.accessibility-high-contrast .skill-row__detail,
+.accessibility-high-contrast .growth__note,
+.accessibility-high-contrast .database-destination {
+    color: rgb(245,249,255);
+}
+.accessibility-high-contrast .combat-damage-number {
+    -unity-text-outline-color: rgb(0,0,0);
+    -unity-text-outline-width: 1px;
+}

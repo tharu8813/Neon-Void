@@ -2,12 +2,15 @@
   <ui:Style src="NeonVoidHud.uss" />
   <ui:VisualElement name="hud" class="hud" picking-mode="Ignore">
 
+    <ui:VisualElement name="combatDamageLayer" class="combat-damage-layer" picking-mode="Ignore" />
+
     <ui:VisualElement name="boardPanel" class="board hidden" picking-mode="Ignore">
       <ui:Label name="boardTitle" class="board__title" text="메인보드" />
       <ui:VisualElement name="boardRows" picking-mode="Ignore" />
     </ui:VisualElement>
 
     <ui:Label name="saveNotice" class="save-notice hidden" text="" picking-mode="Ignore" />
+    <ui:Button name="sessionReopen" class="session-reopen hidden" text="백신 메뉴" />
 
     <ui:VisualElement name="hudTop" class="hud__top" picking-mode="Ignore">
       <ui:VisualElement name="bossPanel" class="boss hidden" picking-mode="Ignore">
@@ -17,6 +20,10 @@
     </ui:VisualElement>
 
     <ui:VisualElement name="hudMiddle" class="hud__middle" picking-mode="Ignore">
+      <ui:VisualElement name="onboardingPanel" class="onboarding hidden" picking-mode="Ignore">
+        <ui:Label name="onboardingTitle" class="onboarding-title" text="" picking-mode="Ignore" />
+        <ui:Label name="onboardingDetail" class="onboarding-detail" text="" picking-mode="Ignore" />
+      </ui:VisualElement>
       <ui:VisualElement name="promptPanel" class="prompt hidden" picking-mode="Ignore">
         <ui:Label name="promptSubject" class="prompt__subject" text="" />
         <ui:Label name="promptDetail" class="prompt__detail" text="" />
@@ -26,31 +33,54 @@
 
     <ui:VisualElement name="hudBottom" class="hud__bottom" picking-mode="Ignore">
 
-      <ui:VisualElement name="vitalsPanel" class="vitals" picking-mode="Ignore">
+      <ui:VisualElement name="vitalsPanel" class="vitals combat-card" picking-mode="Ignore">
+        <ui:Label class="combat-heading" text="VACCINE / 생존 상태" picking-mode="Ignore" />
+        <ui:VisualElement name="statusList" class="combat-status-list" picking-mode="Ignore" />
         <ui:VisualElement name="shieldRow" class="vitals__shield hidden" picking-mode="Ignore">
           <ui:Label name="shieldLabel" class="vitals__shield-label" text="보호막" />
           <ui:Label name="shieldValue" class="vitals__shield-value" text="0" />
         </ui:VisualElement>
+        <ui:Label class="combat-caption" text="HP / 체력" picking-mode="Ignore" />
         <ui:ProgressBar name="healthBar" class="bar bar--health" low-value="0" high-value="1" value="1" />
+        <ui:Label class="combat-caption" text="MP / 마나" picking-mode="Ignore" />
         <ui:ProgressBar name="manaBar" class="bar bar--mana" low-value="0" high-value="1" value="1" />
       </ui:VisualElement>
 
-      <ui:VisualElement name="skillsPanel" class="skills" picking-mode="Ignore">
+      <ui:VisualElement name="actionPanel" class="combat-action combat-card" picking-mode="Ignore">
+        <ui:Label class="combat-heading" text="ACTIVE / 스킬" picking-mode="Ignore" />
+        <ui:VisualElement name="skillsPanel" class="skills" picking-mode="Ignore">
         <ui:VisualElement name="skillSlot0" class="skill" picking-mode="Ignore">
           <ui:Label name="skillKey0" class="skill__key" text="Q" />
+          <ui:Label name="skillName0" class="combat-skill-name" text="미장착" picking-mode="Ignore" />
+          <ui:Label name="skillState0" class="combat-skill-state" text="" picking-mode="Ignore" />
           <ui:ProgressBar name="skillBar0" class="bar bar--skill" low-value="0" high-value="1" value="1" />
         </ui:VisualElement>
         <ui:VisualElement name="skillSlot1" class="skill" picking-mode="Ignore">
           <ui:Label name="skillKey1" class="skill__key" text="E" />
+          <ui:Label name="skillName1" class="combat-skill-name" text="미장착" picking-mode="Ignore" />
+          <ui:Label name="skillState1" class="combat-skill-state" text="" picking-mode="Ignore" />
           <ui:ProgressBar name="skillBar1" class="bar bar--skill" low-value="0" high-value="1" value="1" />
         </ui:VisualElement>
         <ui:VisualElement name="skillSlot2" class="skill" picking-mode="Ignore">
           <ui:Label name="skillKey2" class="skill__key" text="R" />
+          <ui:Label name="skillName2" class="combat-skill-name" text="미장착" picking-mode="Ignore" />
+          <ui:Label name="skillState2" class="combat-skill-state" text="" picking-mode="Ignore" />
           <ui:ProgressBar name="skillBar2" class="bar bar--skill" low-value="0" high-value="1" value="1" />
         </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:Label name="dashState" class="combat-caption" text="" picking-mode="Ignore" />
+        <ui:ProgressBar name="dashBar" class="bar bar--gauge" low-value="0" high-value="1" value="1" picking-mode="Ignore" />
       </ui:VisualElement>
 
-      <ui:VisualElement name="areaPanel" class="area hidden" picking-mode="Ignore">
+      <ui:VisualElement name="missionPanel" class="combat-mission combat-card hidden" picking-mode="Ignore">
+        <ui:Label class="combat-heading" text="MISSION / 의뢰" picking-mode="Ignore" />
+        <ui:Label name="missionLevel" class="combat-mission-level" text="" picking-mode="Ignore" />
+        <ui:ProgressBar name="missionXp" class="bar bar--mission" low-value="0" high-value="1" value="0" picking-mode="Ignore" />
+        <ui:Label name="pluginCount" class="combat-caption" text="" picking-mode="Ignore" />
+      </ui:VisualElement>
+
+      <ui:VisualElement name="areaPanel" class="area combat-card hidden" picking-mode="Ignore">
+        <ui:Label class="combat-heading" text="SECTOR / 구역" picking-mode="Ignore" />
         <ui:Label name="areaName" class="area__name" text="CPU" />
         <ui:Label name="areaObjectives" class="area__objectives" text="0 / 3" />
         <ui:VisualElement name="purificationGauge" class="area__gauge hidden" picking-mode="Ignore">
@@ -67,6 +97,8 @@
 
     <ui:VisualElement name="growthPanel" class="growth hidden">
       <ui:Label name="growthTitle" class="growth__title" text="백신 성장 터미널" picking-mode="Ignore" />
+      <ui:Label name="growthIdentity" class="growth-identity" text="" picking-mode="Ignore" />
+      <ui:Label name="growthRisk" class="database-risk" text="" picking-mode="Ignore" />
       <ui:Label name="growthPoints" class="growth__points" text="" picking-mode="Ignore" />
       <ui:Label name="growthUnavailable" class="growth__unavailable hidden" text="" picking-mode="Ignore" />
       <ui:Button name="growthRedistribute" class="growth__redistribute" text="무료 재분배" />
@@ -81,7 +113,7 @@
         <ui:Label name="skillTitle" class="skills-screen__title" text="스킬 장착" picking-mode="Ignore" />
         <ui:Label name="skillSubtitle" class="skills-screen__subtitle" text="" picking-mode="Ignore" />
         <ui:VisualElement name="skillSlotRow" class="skills-screen__slots" />
-        <ui:Label name="skillPoolTitle" class="key-group" text="보유 스킬" picking-mode="Ignore" />
+        <ui:Label name="skillPoolTitle" class="key-group" text="스킬 라이브러리 · 범위 도식은 개별 축척" picking-mode="Ignore" />
         <ui:ScrollView name="skillPool" class="skills-screen__pool" />
         <ui:Label name="skillMessage" class="skills-screen__message hidden" text="" picking-mode="Ignore" />
         <ui:VisualElement name="skillFooter" class="skills-screen__footer">
@@ -91,10 +123,12 @@
     </ui:VisualElement>
 
     <ui:VisualElement name="rewardScreen" class="reward hidden">
-      <ui:VisualElement name="rewardCard" class="reward__card">
+      <ui:VisualElement name="rewardCard" class="reward__card reward__card--selection">
         <ui:Label name="rewardTitle" class="reward__title" text="보상 플러그인" picking-mode="Ignore" />
         <ui:Label name="rewardSubtitle" class="reward__subtitle" text="" picking-mode="Ignore" />
-        <ui:VisualElement name="rewardSlots" class="reward__slots" />
+        <ui:ScrollView name="rewardScroll" class="reward-selection-scroll">
+          <ui:VisualElement name="rewardSlots" class="reward__slots" />
+        </ui:ScrollView>
         <ui:Label name="rewardRefusal" class="reward__refusal hidden" text="" picking-mode="Ignore" />
         <ui:VisualElement name="rewardFooter" class="reward__footer">
           <ui:Label name="rewardRerolls" class="reward__rerolls" text="" picking-mode="Ignore" />
@@ -118,9 +152,10 @@
     </ui:VisualElement>
 
     <ui:VisualElement name="databaseScreen" class="reward hidden">
-      <ui:VisualElement name="databaseCard" class="reward__card">
+      <ui:VisualElement name="databaseCard" class="reward__card database-card">
         <ui:Label name="databaseTitle" class="reward__title" text="플러그인 데이터베이스" picking-mode="Ignore" />
         <ui:Label name="databaseSubtitle" class="reward__subtitle" text="" picking-mode="Ignore" />
+        <ui:Label class="database-risk" text="보관: 복제 시 보존 / 출전: 사망 시 소실 / 최종 파기: 전체 소실" picking-mode="Ignore" />
         <ui:ScrollView name="databaseScroll" class="reward__slots learn__slots">
           <ui:VisualElement name="databaseSlots" class="learn__slots" />
         </ui:ScrollView>
@@ -132,11 +167,42 @@
       </ui:VisualElement>
     </ui:VisualElement>
 
+    <ui:VisualElement name="sessionMenu" class="session-menu hidden">
+      <ui:VisualElement class="session-card">
+        <ui:Label class="session-brand" text="NEON VOID" picking-mode="Ignore" />
+        <ui:Label class="session-subtitle" text="DEFENDER HUB / 백신 접속" picking-mode="Ignore" />
+        <ui:ScrollView class="session-scroll">
+          <ui:VisualElement class="session-vaccine">
+            <ui:Label name="sessionSave" class="session-save" text="" picking-mode="Ignore" />
+            <ui:Label name="sessionIdentity" class="session-identity" text="" picking-mode="Ignore" />
+            <ui:Label name="sessionGrowth" class="session-value" text="" picking-mode="Ignore" />
+            <ui:Label name="sessionClones" class="session-value" text="" picking-mode="Ignore" />
+            <ui:Label name="sessionPlugins" class="session-value" text="" picking-mode="Ignore" />
+          </ui:VisualElement>
+          <ui:Label name="sessionNotice" class="session-notice" text="" picking-mode="Ignore" />
+          <ui:Label class="onboarding-title" text="조작 및 출전 안내" picking-mode="Ignore" />
+          <ui:Label name="sessionControls" class="session-controls" text="" picking-mode="Ignore" />
+          <ui:Button name="sessionGuide" class="session-secondary guide-toggle" text="진행 안내: 켜짐" />
+        </ui:ScrollView>
+        <ui:Button name="sessionEnter" class="session-primary" text="허브 입장" />
+        <ui:VisualElement class="session-actions">
+          <ui:Button name="sessionSettings" class="session-secondary" text="설정" />
+          <ui:Button name="sessionQuit" class="session-secondary" text="게임 종료" />
+        </ui:VisualElement>
+        <ui:Label class="session-foot" text="허브 진입 후 임무 터미널에서 새 의뢰를 시작합니다." picking-mode="Ignore" />
+      </ui:VisualElement>
+    </ui:VisualElement>
+
     <ui:VisualElement name="settingsScreen" class="settings hidden">
       <ui:VisualElement name="settingsCard" class="settings__card">
-        <ui:Label name="settingsTitle" class="settings__title" text="설정 · 키" picking-mode="Ignore" />
+        <ui:Label name="settingsTitle" class="settings__title" text="설정" picking-mode="Ignore" />
         <ui:Label name="settingsMessage" class="settings__message hidden" text="" picking-mode="Ignore" />
         <ui:Label name="settingsConflicts" class="settings__conflicts hidden" text="" picking-mode="Ignore" />
+        <ui:VisualElement class="settings-tabs">
+          <ui:Button name="settingsInputTab" text="키 / 음량" />
+          <ui:Button name="settingsGraphicsTab" text="화면 / 접근성" />
+        </ui:VisualElement>
+        <ui:ScrollView name="settingsGraphics" class="settings-graphics hidden" />
         <ui:VisualElement name="settingsVolumes" class="settings__volumes" />
         <ui:Label name="settingsKeysTitle" class="key-group" text="키" picking-mode="Ignore" />
         <ui:ScrollView name="settingsRows" class="settings__rows" />

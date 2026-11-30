@@ -249,8 +249,12 @@ namespace NeonVoid.Missions
             int wallSlabs = 0;
             if (buildTerrain)
             {
-                floorSlabs = BuildFloor(layout, root.transform);
-                wallSlabs = BuildWalls(layout, root.transform);
+                var terrainVisual = root.AddComponent<NeonVoid.Presentation.AreaTerrainVisual>();
+                terrainVisual.Configure(layout.Spec.Hardware, worldOrigin, layout.CellSizeUnits);
+                floorSlabs = BuildFloor(layout, root.transform, terrainVisual.FloorMaterial);
+                wallSlabs = BuildWalls(layout, root.transform, terrainVisual.WallMaterial);
+                root.AddComponent<NeonVoid.Presentation.AreaLandmarkVisual>()
+                    .Configure(layout, worldOrigin, wallHeightUnits);
             }
 
             // [초안] docs/01 section 2's own objectives for this hardware, in its own 핵심 동사.
@@ -346,8 +350,8 @@ namespace NeonVoid.Missions
         /// the generator, which kept them clear of the entrance, the objectives and the spawns.
         /// </para>
         /// <para>
-        /// A hazard that moves is handed every hazard cell as its stations, so RAM's 재배열 has
-        /// somewhere to go. The others ignore all but their own.
+        /// Moving hazards share the station list and reserve distinct positions. One station
+        /// is left vacant whenever possible, so RAM can move without stacking its patches.
         /// </para>
         /// </summary>
         private AreaHazard[] BuildHazards(AreaLayout layout, Transform parent)
@@ -361,26 +365,22 @@ namespace NeonVoid.Missions
             for (int i = 0; i < cells.Count; ++i)
                 stations[i] = PositionOf(layout, cells[i]);
 
-            var built = new AreaHazard[cells.Count];
-            for (int i = 0; i < cells.Count; ++i)
+            var built = new AreaHazard[AreaHazards.ActiveHazardCount(shape, cells.Count)];
+            for (int i = 0; i < built.Length; ++i)
             {
-                var marker = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                var marker = new GameObject();
                 marker.name = $"Hazard {AreaHazards.NameOf(shape.Kind)} {i}";
                 marker.transform.SetParent(parent, worldPositionStays: true);
                 marker.transform.position = stations[i];
 
-                // The telegraph has to be readable 이펙트 품질 최저에서도, so the hazard is a
-                // flat disc on the floor at its own reach - the shape IS the warning, rather
-                // than a particle system drawn over one.
-                marker.transform.localScale =
-                    new Vector3(shape.RadiusUnits * 2f, 0.02f, shape.RadiusUnits * 2f);
-                UnityEngine.Object.Destroy(marker.GetComponent<Collider>());
-
+                // Essential phase-driven floor overlay, not a collider or optional particle.
+                // A unit-scale root also keeps the visual and simulation coordinates identical.
+                marker.AddComponent<AreaHazardVisual>();
                 var hazard = marker.AddComponent<AreaHazard>();
 
                 // Seeded per hazard from the area's own seed, so the same map plays the same
                 // way twice - including which of them is warning when the player walks in.
-                hazard.Configure(shape, stations, i, layout.EffectiveSeed + (uint)(i * 2654435761u));
+                hazard.Configure(shape, stations, i, layout.EffectiveSeed + (uint)(i * 2654435761u), built);
                 built[i] = hazard;
             }
 
@@ -439,6 +439,7 @@ namespace NeonVoid.Missions
             // [초안] docs/05 section 6 wants 보스 경고 to have a face of its own, and section 6
             // also says 위험 공격은 음향 없이도 피할 수 있어야 한다 - so this is a second
             // channel on a warning the telegraph already draws, never the only one.
+            bossActor.gameObject.AddComponent<NeonVoid.Presentation.BossTelegraphVisual>().Configure(worldOrigin.y);
             bossActor.gameObject.AddComponent<NeonVoid.Presentation.BossWarningSound>();
         }
 
@@ -596,6 +597,10 @@ namespace NeonVoid.Missions
                 agent = body.AddComponent<EnemyAgent>();
 
             agent.ApplyArchetype(archetype);
+            var feedback = agent.GetComponent<NeonVoid.Presentation.EnemyCombatFeedback>();
+            if (feedback == null)
+                feedback = agent.gameObject.AddComponent<NeonVoid.Presentation.EnemyCombatFeedback>();
+            feedback.Configure(worldOrigin.y);
             return actor;
         }
 
@@ -637,30 +642,30 @@ namespace NeonVoid.Missions
             driver.TeleportTo(new Vector2(standing.x, standing.z));
         }
 
-        private int BuildFloor(AreaLayout layout, Transform parent)
+        private int BuildFloor(AreaLayout layout, Transform parent, Material material)
         {
             List<AreaRoom> slabs = AreaTerrain.FloorSlabs(layout.Grid);
             for (int i = 0; i < slabs.Count; ++i)
             {
                 // The top surface at the origin's height, so the floor is where the player
                 // stands rather than where they are half buried.
-                Box($"Floor {i}", layout, slabs[i], floorThicknessUnits, -floorThicknessUnits * 0.5f, parent);
+                Box($"Floor {i}", layout, slabs[i], floorThicknessUnits, -floorThicknessUnits * 0.5f, parent, material);
             }
 
             return slabs.Count;
         }
 
-        private int BuildWalls(AreaLayout layout, Transform parent)
+        private int BuildWalls(AreaLayout layout, Transform parent, Material material)
         {
             List<AreaRoom> slabs = AreaTerrain.WallSlabs(layout.Grid);
             for (int i = 0; i < slabs.Count; ++i)
-                Box($"Wall {i}", layout, slabs[i], wallHeightUnits, wallHeightUnits * 0.5f, parent);
+                Box($"Wall {i}", layout, slabs[i], wallHeightUnits, wallHeightUnits * 0.5f, parent, material);
 
             return slabs.Count;
         }
 
         /// <summary>One merged rectangle as a box, centred on the cells it covers.</summary>
-        private void Box(string name, AreaLayout layout, in AreaRoom slab, float height, float centreY, Transform parent)
+        private void Box(string name, AreaLayout layout, in AreaRoom slab, float height, float centreY, Transform parent, Material material)
         {
             GameObject box = GameObject.CreatePrimitive(PrimitiveType.Cube);
             box.name = name;
@@ -672,6 +677,8 @@ namespace NeonVoid.Missions
 
             box.transform.position = new Vector3((min.x + max.x) * 0.5f, worldOrigin.y + centreY, (min.z + max.z) * 0.5f);
             box.transform.localScale = new Vector3(slab.Width * cell, height, slab.Height * cell);
+            if (material != null)
+                box.GetComponent<Renderer>().sharedMaterial = material;
         }
 
         /// <summary>An empty transform the dwell gates measure against.</summary>

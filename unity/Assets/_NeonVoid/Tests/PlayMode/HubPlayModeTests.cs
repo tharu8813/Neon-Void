@@ -637,14 +637,40 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
-        public IEnumerator AStatWithNoFieldToLandOnIsRefusedBeforeAnythingIsSpent()
+        public IEnumerator NewInvestmentsReachRuntimeAndRedistributionRestoresBaselines()
         {
             yield return Hub();
             _store.Snapshot.vaccine.unusedStatPoints = 10;
-
-            Assert.IsFalse(_growth.TryInvest(InvestableStat.MoveSpeed), "a point was spent on nothing");
-            Assert.AreEqual(10, _growth.UnusedStatPoints);
-            Assert.IsNotEmpty(_growth.LastRefusal);
+            float walk=_arena.Driver.EffectiveWalkBaseSpeed;
+            float speed=_arena.Attacker.EffectiveProjectileSpeed;
+            float radius=_arena.Attacker.EffectiveProjectileRadius;
+            int interval=_arena.Attacker.IntervalTicks;
+            float mana=_arena.Player.Mana.Max;
+            float regen=_arena.Player.Mana.RegenPerSecond;
+            foreach(var stat in new[]{InvestableStat.MoveSpeed,InvestableStat.AttacksPerSecond,
+                InvestableStat.ProjectileSpeed,InvestableStat.ProjectileSize,InvestableStat.Luck,
+                InvestableStat.MaxMana,InvestableStat.ManaRegen})
+                Assert.IsTrue(_growth.TryInvest(stat),_growth.LastRefusal);
+            yield return _arena.Tick(1);
+            Assert.AreEqual(2,_growth.UnusedStatPoints);
+            Assert.AreEqual(walk+0.05f,_arena.Driver.EffectiveWalkBaseSpeed,0.001f);
+            Assert.LessOrEqual(_arena.Attacker.IntervalTicks,interval);
+            Assert.AreEqual(speed*1.02f,_arena.Attacker.EffectiveProjectileSpeed,0.001f);
+            Assert.AreEqual(radius*1.1f,_arena.Attacker.EffectiveProjectileRadius,0.001f);
+            Assert.AreEqual(0.5f,_arena.Player.BaseStats.LuckPercentPoints);
+            Assert.AreEqual(mana+5,_arena.Player.Mana.Max);
+            Assert.AreEqual(regen+0.25f,_arena.Player.Mana.RegenPerSecond);
+            _growth.Refresh();
+            Assert.AreEqual(mana+5,_arena.Player.Mana.Max);
+            Assert.IsTrue(_growth.TryRedistribute(),_growth.LastRefusal);
+            Assert.AreEqual(10,_growth.UnusedStatPoints);
+            Assert.AreEqual(walk,_arena.Driver.EffectiveWalkBaseSpeed,0.001f);
+            Assert.AreEqual(speed,_arena.Attacker.EffectiveProjectileSpeed,0.001f);
+            Assert.AreEqual(radius,_arena.Attacker.EffectiveProjectileRadius,0.001f);
+            Assert.AreEqual(interval,_arena.Attacker.IntervalTicks);
+            Assert.AreEqual(mana,_arena.Player.Mana.Max);
+            Assert.AreEqual(regen,_arena.Player.Mana.RegenPerSecond);
+            Assert.AreEqual(0f,_arena.Player.BaseStats.LuckPercentPoints);
         }
 
         [UnityTest]

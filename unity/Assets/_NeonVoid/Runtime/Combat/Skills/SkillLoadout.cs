@@ -16,11 +16,13 @@ namespace NeonVoid.Combat.Skills
     {
         private readonly SkillDefinition[] _slots;
         private readonly int[] _cooldownRemainingTicks;
+        private readonly int[] _cooldownTotalTicks;
 
         public SkillLoadout()
         {
             _slots = new SkillDefinition[DesignConstants.ActiveSkillSlots];
             _cooldownRemainingTicks = new int[DesignConstants.ActiveSkillSlots];
+            _cooldownTotalTicks = new int[DesignConstants.ActiveSkillSlots];
         }
 
         public int SlotCount => _slots.Length;
@@ -30,6 +32,9 @@ namespace NeonVoid.Combat.Skills
 
         public int CooldownRemaining(int index) =>
             IsValidSlot(index) ? _cooldownRemainingTicks[index] : 0;
+
+        public int CooldownTotal(int index) =>
+            IsValidSlot(index) ? _cooldownTotalTicks[index] : 0;
 
         public bool IsReady(int index) =>
             IsValidSlot(index) && !_slots[index].IsEmpty && _cooldownRemainingTicks[index] <= 0;
@@ -44,6 +49,7 @@ namespace NeonVoid.Combat.Skills
             definition.Validate();
             _slots[index] = definition;
             _cooldownRemainingTicks[index] = 0;
+            _cooldownTotalTicks[index] = 0;
         }
 
         public void Clear(int index)
@@ -52,6 +58,7 @@ namespace NeonVoid.Combat.Skills
                 return;
             _slots[index] = SkillDefinition.Empty;
             _cooldownRemainingTicks[index] = 0;
+            _cooldownTotalTicks[index] = 0;
         }
 
         /// <summary>Advances every slot's cooldown by one logic tick.</summary>
@@ -96,6 +103,7 @@ namespace NeonVoid.Combat.Skills
 
             int cooldown = CooldownMath.EffectiveCooldownTicks(skill.BaseCooldownTicks, stats.SkillHaste);
             _cooldownRemainingTicks[slotIndex] = cooldown;
+            _cooldownTotalTicks[slotIndex] = cooldown;
 
             return SkillCastResult.Cast(skill.SkillId, skill.ManaCost, cooldown);
         }
@@ -104,7 +112,10 @@ namespace NeonVoid.Combat.Skills
         public void ResetCooldowns()
         {
             for (int i = 0; i < _cooldownRemainingTicks.Length; ++i)
+            {
                 _cooldownRemainingTicks[i] = 0;
+                _cooldownTotalTicks[i] = 0;
+            }
         }
 
         private bool IsValidSlot(int index) => index >= 0 && index < _slots.Length;

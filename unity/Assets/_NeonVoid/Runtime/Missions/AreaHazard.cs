@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using NeonVoid.Combat;
 using NeonVoid.Core;
 using UnityEngine;
@@ -25,8 +26,8 @@ namespace NeonVoid.Missions
     /// 먼저 나타나고 실제 레이저 판정은 늦게 발생. 비디오 이펙트만 반짝이고 판정 없는 것 금지</i>,
     /// and the same section's 합격 line asks that the danger read <i>이펙트 품질 최저에서도</i>.
     /// So the telegraph is counted in ticks by this component and the visual is drawn from the
-    /// phase - turning every effect off would make the hazard invisible, never harmless, and
-    /// never early.
+    /// phase. The essential floor marker is independent of optional effects; presentation never
+    /// changes damage timing.
     /// </para>
     /// <para>
     /// <b>It damages on the tick, not on a trigger.</b> A trigger would fire at the physics
@@ -46,8 +47,11 @@ namespace NeonVoid.Missions
         private DeterministicRng _rng;
         private Vector3[] _stations = new Vector3[0];
         private int _station;
+        private AreaHazard[] _peers;
+        private readonly HashSet<int> _hitActors = new HashSet<int>();
         private int _ticksInPhase;
         private bool _configured;
+        private AreaHazardVisual _visual;
 
         int ISimulationTickReceiver.TickOrder => SimulationRunner.Order.Effects + 3;
 
@@ -86,11 +90,14 @@ namespace NeonVoid.Missions
         /// Configure that put them all at the first one stacked the whole area's hazards into a
         /// single point - which is exactly what it did until this was a parameter.
         /// </param>
-        public void Configure(in AreaHazardShape shape, Vector3[] stations, int station, uint seed)
+        public void Configure(in AreaHazardShape shape, Vector3[] stations, int station, uint seed,
+            AreaHazard[] peers = null)
         {
             shape.Validate();
 
             _shape = shape;
+            _peers = peers;
+            HitsDealt = 0;
             _stations = stations != null && stations.Length > 0
                 ? stations
                 : new[] { transform.position };
@@ -104,6 +111,12 @@ namespace NeonVoid.Missions
             Phase = AreaHazardPhase.Resting;
             _ticksInPhase = shape.RestTicks > 0 ? (int)(_rng.NextUInt() % (uint)shape.RestTicks) : 0;
             _configured = true;
+            _visual = GetComponent<AreaHazardVisual>();
+            if (_visual != null)
+            {
+                _visual.Configure(shape.RadiusUnits);
+                RefreshVisual();
+            }
         }
 
         private void OnEnable()
@@ -111,12 +124,15 @@ namespace NeonVoid.Missions
             _runner = _runner != null ? _runner : FindFirstObjectByType<SimulationRunner>();
             if (_runner != null)
                 _runner.Register(this);
+            RefreshVisual();
         }
 
         private void OnDisable()
         {
             if (_runner != null)
                 _runner.Unregister(this);
+            if (_visual != null)
+                _visual.Sync(AreaHazardPhase.Resting, 0f);
         }
 
         void ISimulationTickReceiver.OnSimulationTick(long tickIndex)
@@ -128,7 +144,10 @@ namespace NeonVoid.Missions
                 Burn();
 
             if (++_ticksInPhase < LengthOf(Phase))
+            {
+                RefreshVisual();
                 return;
+            }
 
             _ticksInPhase = 0;
             Phase = NextAfter(Phase);
@@ -137,6 +156,15 @@ namespace NeonVoid.Missions
             // after drawing its line would be a telegraph that lied.
             if (Phase == AreaHazardPhase.Telegraphing && _shape.MovesBetweenCycles)
                 MoveToAnotherStation();
+
+            RefreshVisual();
+        }
+
+        private void RefreshVisual()
+        {
+            if (_visual != null)
+                _visual.Sync(_configured && !_shape.IsNone && isActiveAndEnabled
+                    ? Phase : AreaHazardPhase.Resting, PhaseProgress);
         }
 
         private static AreaHazardPhase NextAfter(AreaHazardPhase phase)
@@ -164,14 +192,43 @@ namespace NeonVoid.Missions
             if (_stations.Length < 2)
                 return;
 
-            // A different one, so "moves" always means moved. Rolled from the hazard's own
-            // stream, so the same area plays the same way twice.
-            int next = (int)(_rng.NextUInt() % (uint)(_stations.Length - 1));
-            if (next >= _station)
-                next++;
+            // Every hazard reserves its current station, even while resting. A free
+            // station is selected before the warning starts; no two patches may stack.
+            int free = 0;
+            for (int i = 0; i < _stations.Length; ++i)
+                if (i != _station && !IsReservedByPeer(i))
+                    free++;
 
-            _station = next;
-            transform.position = _stations[_station];
+            if (free == 0)
+                return;
+
+            int choice = (int)(_rng.NextUInt() % (uint)free);
+            for (int i = 0; i < _stations.Length; ++i)
+            {
+                if (i == _station || IsReservedByPeer(i))
+                    continue;
+                if (choice-- != 0)
+                    continue;
+
+                _station = i;
+                transform.position = _stations[_station];
+                return;
+            }
+        }
+
+        private bool IsReservedByPeer(int station)
+        {
+            if (_peers == null)
+                return false;
+
+            for (int i = 0; i < _peers.Length; ++i)
+            {
+                AreaHazard peer = _peers[i];
+                if (peer != null && peer != this && peer._configured && peer._station == station)
+                    return true;
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -184,13 +241,17 @@ namespace NeonVoid.Missions
         /// </summary>
         private void Burn()
         {
-            Collider[] inside = Physics.OverlapSphere(
-                transform.position, _shape.RadiusUnits, ~0, QueryTriggerInteraction.Ignore);
+            _hitActors.Clear();
+            using var inside = CombatPhysicsQuery.Overlap(
+                transform.position, _shape.RadiusUnits);
 
-            for (int i = 0; i < inside.Length; ++i)
+            for (int i = 0; i < inside.Count; ++i)
             {
-                var actor = inside[i].GetComponentInParent<CombatActor>();
-                if (actor == null || !actor.IsAlive || actor.TeamId != PlayerTeamId)
+                var hitCollider = inside.ColliderAt(i);
+                if (hitCollider == null) continue;
+                var actor = hitCollider.GetComponentInParent<CombatActor>();
+                if (actor == null || !actor.IsAlive || actor.TeamId != PlayerTeamId ||
+                    !_hitActors.Add(actor.ActorId))
                     continue;
 
                 actor.ReceiveDamage(

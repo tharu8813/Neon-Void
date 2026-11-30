@@ -249,6 +249,49 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void DelayedOldGenerationCommandsCannotChangeTheSuccessor()
+        {
+            SaveStore store = PreparedWithRun();
+            Assert.IsTrue(store.Commit(new CleanseHardwareCommand(1L, "cpu")).Acknowledged);
+            for (int sequence = 1; sequence <= 4; ++sequence)
+                Assert.IsTrue(DieIn(1L, sequence).Acknowledged);
+            Assert.IsTrue(store.Commit(new StartNextVaccineCommand("vaccine-2", "next:g1")).Acknowledged);
+            Assert.IsTrue(store.Commit(new AllocateRunIdCommand("session-2")).Acknowledged);
+            int revision = store.Snapshot.snapshotRevision;
+            Assert.AreEqual(SaveCommitVerdict.Rejected, DieIn(1L, 5).Verdict);
+            Assert.AreEqual(SaveCommitVerdict.Rejected,
+                store.Commit(new CleanseHardwareCommand(1L, "gpu")).Verdict);
+            Assert.AreEqual(SaveCommitVerdict.Rejected,
+                store.Commit(new ExtractRunCommand(1L, new ExtractionSettlement(100, 1, 1, 0),
+                    new[] {"old-learn"})).Verdict);
+            Assert.AreEqual(SaveCommitVerdict.AlreadyApplied,
+                store.Commit(new CleanseHardwareCommand(1L, "cpu")).Verdict);
+            Assert.AreEqual(revision, store.Snapshot.snapshotRevision);
+            Assert.AreEqual(3, Vaccine.copiesRemaining);
+            Assert.AreEqual(0, Vaccine.permanentXp);
+            Assert.IsEmpty(Vaccine.archivePluginInstanceIds);
+            Assert.IsTrue(store.Commit(new CleanseHardwareCommand(2L, "cpu")).Acknowledged);
+            Assert.IsTrue(DieIn(2L, 1).Acknowledged);
+        }
+
+        [Test]
+        public void SuccessfulExtractionDoesNotAcceptNewPurificationOrDeath()
+        {
+            SaveStore store = PreparedWithRun();
+            Assert.IsTrue(store.Commit(new CleanseHardwareCommand(1L, "cpu")).Acknowledged);
+            var extraction = new ExtractRunCommand(1L, new ExtractionSettlement(100, 1, 1, 0), null);
+            Assert.IsTrue(store.Commit(extraction).Acknowledged);
+            int revision = store.Snapshot.snapshotRevision;
+            Assert.AreEqual(SaveCommitVerdict.Rejected, DieIn(1L, 1).Verdict);
+            Assert.AreEqual(SaveCommitVerdict.Rejected,
+                store.Commit(new CleanseHardwareCommand(1L, "gpu")).Verdict);
+            Assert.AreEqual(SaveCommitVerdict.AlreadyApplied, store.Commit(extraction).Verdict);
+            Assert.AreEqual(revision, store.Snapshot.snapshotRevision);
+            Assert.AreEqual(3, Vaccine.copiesRemaining);
+            Assert.AreEqual(100, Vaccine.permanentXp);
+        }
+
+        [Test]
         public void OnlyOneSuccessorIsCreatedHoweverManyTimesItIsAskedFor()
         {
             SaveStore store = PreparedWithRun();

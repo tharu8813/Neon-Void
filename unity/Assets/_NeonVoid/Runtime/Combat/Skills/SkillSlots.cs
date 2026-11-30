@@ -19,6 +19,9 @@ namespace NeonVoid.Combat.Skills
 
         /// <summary>The slot was emptied.</summary>
         Cleared = 4,
+
+        /// <summary>The requested skill or terminal is not available.</summary>
+        Unavailable = 5,
     }
 
     /// <summary>What an equip produced: the new arrangement and what happened.</summary>
@@ -39,8 +42,8 @@ namespace NeonVoid.Combat.Skills
         /// <summary>The slot the skill came from on a swap, or -1.</summary>
         public int SwappedWith { get; }
 
-        public bool Changed => Verdict != SkillEquipVerdict.AlreadyThere
-                               && Verdict != SkillEquipVerdict.NoSuchSlot;
+        public bool Changed => Verdict == SkillEquipVerdict.Equipped ||
+            Verdict == SkillEquipVerdict.Swapped || Verdict == SkillEquipVerdict.Cleared;
 
         public override string ToString() => $"{Verdict}: {string.Join(" / ", Slots)}";
     }

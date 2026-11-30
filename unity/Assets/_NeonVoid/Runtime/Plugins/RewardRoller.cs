@@ -8,11 +8,11 @@ namespace NeonVoid.Plugins
     public readonly struct RewardConditions
     {
         public RewardConditions(
-            RewardDifficulty difficulty, int purifiedThisMission, int luck)
+            RewardDifficulty difficulty, int purifiedThisMission, float luck)
         {
             Difficulty = difficulty;
             PurifiedThisMission = Math.Max(0, purifiedThisMission);
-            Luck = Math.Max(0, luck);
+            Luck = float.IsNaN(luck) || float.IsInfinity(luck) ? 0f : Math.Max(0f, luck);
         }
 
         /// <summary>The difficulty of the area that produced this reward.</summary>
@@ -22,7 +22,7 @@ namespace NeonVoid.Plugins
         public int PurifiedThisMission { get; }
 
         /// <summary>행운, in stat points.</summary>
-        public int Luck { get; }
+        public float Luck { get; }
 
         public override string ToString() =>
             $"{Difficulty} · 정화 {PurifiedThisMission} · 행운 {Luck}";

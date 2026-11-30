@@ -182,6 +182,11 @@ namespace NeonVoid.Progression.Save
                     $"{next.runsStarted}), so this death's receipt id is not unique");
             }
 
+            if (!next.RunBelongsToCurrentGeneration(_deathId.RunId))
+                return SaveCommandOutcome.Reject("run belongs to a previous or unverified vaccine generation");
+            if (next.HasCommittedExtraction(_deathId.RunId))
+                return SaveCommandOutcome.Reject("run was already successfully extracted");
+
             int deaths = vaccine.deathCount + 1;
             int expectedCopiesBefore = VaccineSaveState.DesignStartingCopies - vaccine.deathCount;
             if (vaccine.copiesRemaining != expectedCopiesBefore)
@@ -257,11 +262,13 @@ namespace NeonVoid.Progression.Save
             vaccine.permanentXp = 0L;
             vaccine.permanentLevel = 1;
             vaccine.unusedStatPoints = 0;
+            int investmentsLost = vaccine.permanentInvestments.Count;
+            vaccine.permanentInvestments.Clear();
 
             return SaveCommandOutcome.Accept(
                 $"deaths={deaths};copiesRemaining=0;destroyed=true;settledXp=0;settledPoints=0;" +
                 $"purifications={_settlement.Purifications};carriedLost={carriedLost};" +
-                $"archiveLost={archiveLost};level=1;levelsGained=0;levelPoints=0;points=0;" +
+                $"archiveLost={archiveLost};investmentRowsLost={investmentsLost};level=1;levelsGained=0;levelPoints=0;points=0;" +
                 $"note=settlement-moot-on-destruction");
         }
     }

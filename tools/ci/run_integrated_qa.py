@@ -1,0 +1,185 @@
+"""Run the internal QA sequence on a licensed Windows machine, not a release approval."""
+import argparse
+import datetime
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import build_windows_qa as windows
+import run_balance_trials as balance
+import run_unity_local as unity
+from verify_unity_results import verify
+from verify_balance_trials import SCENARIOS, validate
+
+STAGES = ("repository", "unity", "balance", "windows")
+MANUAL_GATES = ("Windows actual gameplay and save fault testing",
+                "performance on target hardware", "skipped test review",
+                "policy decisions", "redistribution and signing review",
+                "release and main merge approval")
+
+
+def clean(root, head):
+    if unity.git(root, "rev-parse", "HEAD") != head or unity.git(
+            root, "status", "--porcelain", "--untracked-files=all"):
+        raise ValueError("Checkout changed; do not mix evidence from different commits.")
+
+
+def summary(directory, head):
+    record = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+    if record.get("head") != head or record.get("status") != "passed":
+        raise ValueError("Stage summary not passed or wrong commit.")
+    return record
+
+
+def match_hash(path, expected):
+    if not isinstance(expected, str) or windows.digest(path) != expected:
+        raise ValueError(f"Evidence digest mismatch: {path.name}")
+
+
+def verify_stage(stage, directory, head, version, editor_version):
+    record = summary(directory, head)
+    if stage == "unity":
+        counts = {}
+        runner = record.get("runner", "cli")  # compatibility with old CLI evidence
+        if runner not in ("cli", "editor"):
+            raise ValueError("Unknown Unity runner")
+        for mode in ("EditMode", "PlayMode"):
+            result = record["modes"][mode]
+            native = directory / (mode.lower() + "-results.xml")
+            junit = directory / (mode.lower() + "-junit-results.xml")
+            if result["status"] != "passed" or result["exit_code"] != 0:
+                raise ValueError(f"{mode} did not pass")
+            match_hash(native, result["report_sha256"])
+            if runner == "editor":
+                log = directory / (mode.lower() + "-editor.log")
+                if log.stat().st_size == 0:
+                    raise ValueError("Native Editor log is empty")
+                match_hash(log, result["editor_log_sha256"])
+            else:
+                if junit.stat().st_size == 0:
+                    raise ValueError("JUnit report is empty")
+                match_hash(junit, result["junit_sha256"])
+            counts[mode] = verify(native)
+            if counts[mode] != result["counts"]:
+                raise ValueError(f"{mode} counts mismatch")
+        return {"counts": counts, "runner": runner}
+    if stage == "balance":
+        if record["unity_version"] != editor_version or record["exit_code"] != 0:
+            raise ValueError("Balance editor version or exit code mismatch.")
+        expected = {"results.xml", "unity.log", "comparison.csv"} | {
+            f"trial-{name}.json" for name in SCENARIOS}
+        if set(record["hashes"]) != expected:
+            raise ValueError("Balance evidence file set mismatch")
+        for name in sorted(expected):
+            match_hash(directory / name, record["hashes"][name])
+        reports = validate(directory, directory / "results.xml", editor_version)
+        if len(reports) != len(SCENARIOS) or record["scenarios"] != len(reports):
+            raise ValueError("Balance scenario count mismatch")
+        return {"scenarios": len(reports)}
+    if stage == "windows":
+        name = f"NeonVoid-{version}-win-x64-{head[:12]}.zip"
+        if record["version"] != version or record["archive"] != name or record["exit_code"] != 0:
+            raise ValueError("Windows build identity mismatch")
+        native = directory / "build-report.json"
+        match_hash(native, record["report_sha256"])
+        native_report = json.loads(native.read_text(encoding="utf-8-sig"))
+        windows.validate_report(native_report, head, version, editor_version)
+        sha = windows.verify_archive(directory / name, head, version, editor_version,
+                                     record["archive_sha256"])
+        import zipfile
+        with zipfile.ZipFile(directory / name) as archive:
+            if json.loads(archive.read("BUILD_REPORT.json")) != native_report:
+                raise ValueError("Packaged and native build report differ")
+        return {"archive": name, "sha256": sha}
+    raise ValueError("Unknown stage")
+
+
+def repository_checks(root, directory):
+    directory.mkdir(exist_ok=False)
+    commands = [
+        [sys.executable, "tools/verify_package.py"],
+        [sys.executable, "tools/ci/verify_project_metadata.py"],
+        [sys.executable, "-m", "unittest", "discover", "-s", "tools/ci", "-p", "test_*.py", "-v"],
+    ]
+    with (directory / "checks.log").open("w", encoding="utf-8") as log:
+        for command in commands:
+            result = subprocess.run(command, cwd=root, stdout=log,
+                                    stderr=subprocess.STDOUT, timeout=300)
+            if result.returncode:
+                return False
+    return True
+
+
+def run(root, cli, editor, version):
+    head = unity.git(root, "rev-parse", "HEAD")
+    windows.require(windows.HEAD.fullmatch(head), "invalid Git HEAD")
+    windows.require(windows.VERSION.fullmatch(version), "invalid QA version")
+    clean(root, head)
+    editor_version = (root / "unity/ProjectSettings/ProjectVersion.txt").read_text(
+        encoding="utf-8").splitlines()[0].split(":", 1)[1].strip()
+    parent = root / "unity/Logs/integrated-qa" / head
+    parent.mkdir(parents=True, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+    evidence = {"head": head, "version": version, "unity_version": editor_version,
+                "automated_status": "failed", "release_status": "blocked",
+                "manual_gates": {gate: "not_verified" for gate in MANUAL_GATES},
+                "stages": {stage: {"status": "not_run"} for stage in STAGES}}
+    print(f"Integrated evidence: {directory}", flush=True)
+    actions = {
+        "repository": lambda dest: repository_checks(root, dest),
+        "unity": lambda dest: (unity.run_verification(root, cli, evidence_dir=dest)
+                               if cli is not None else
+                               unity.run_verification(root, editor=editor, evidence_dir=dest)),
+        "balance": lambda dest: balance.run(root, editor, evidence_dir=dest),
+        "windows": lambda dest: windows.run(root, editor, version, evidence_dir=dest),
+    }
+    try:
+        for stage in STAGES:
+            clean(root, head)
+            dest = directory / stage
+            evidence["stages"][stage] = {"status": "failed", "directory": stage}
+            print(f"Running {stage}", flush=True)
+            if not actions[stage](dest):
+                raise ValueError(f"{stage} failed; later stages not run")
+            clean(root, head)
+            if stage == "repository":
+                details = {"log_sha256": windows.digest(dest / "checks.log")}
+            else:
+                details = verify_stage(stage, dest, head, version, editor_version)
+                details["summary_sha256"] = windows.digest(dest / "summary.json")
+            evidence["stages"][stage].update(status="passed", **details)
+        evidence["automated_status"] = "passed"
+    except Exception as exc:
+        evidence["error"] = f"{type(exc).__name__}: {exc}"
+        print(evidence["error"], file=sys.stderr)
+    finally:
+        evidence["finished_utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        windows.json_write(directory / "summary.json", evidence)
+    return evidence["automated_status"] == "passed"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--unity-cli", help="Optional official CLI; default runs the Editor directly")
+    parser.add_argument("--editor", required=True, type=Path)
+    parser.add_argument("--version", default="0.0.0-qa")
+    args = parser.parse_args()
+    try:
+        windows.require(os.name == "nt", "run on a licensed Windows Unity installation")
+        cli = shutil.which(args.unity_cli) if args.unity_cli else None
+        if args.unity_cli:
+            windows.require(cli, "requested Unity CLI not found")
+        editor = args.editor.resolve(strict=True)
+        windows.require(editor.is_file(), "editor executable missing")
+        return 0 if run(unity.ROOT, cli, editor, args.version) else 1
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"Integrated QA blocked: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,3 +1,4 @@
+using NeonVoid.Presentation;
 using System.Collections.Generic;
 using NeonVoid.Combat.Projectiles;
 using NeonVoid.Combat.Status;
@@ -47,11 +48,21 @@ namespace NeonVoid.Combat.AI
         private EnemyBrainState _state;
         private EnemyArchetype _archetype;
         private readonly List<CombatActor> _knownActors = new List<CombatActor>();
+        private long _knownRevision = -1;
         private PerceivedActor[] _perceptionBuffer = System.Array.Empty<PerceivedActor>();
         private readonly HashSet<int> _supportedThisRound = new HashSet<int>();
 
         /// <summary>Last decision, for inspection and debugging.</summary>
         public EnemyIntent LastIntent { get; private set; }
+
+        /// <summary>Read-only progress of the emitted charge warning, including its final tick.</summary>
+        public float ChargeWarningProgress => LastIntent.ChargePhase == EnemyChargePhase.Telegraph &&
+            _archetype.Brain.ChargeTelegraphTicks > 0
+            ? (_state.ChargePhase == EnemyChargePhase.Telegraph
+                ? Mathf.Clamp01(1f - _state.ChargePhaseTicksRemaining /
+                    (float)_archetype.Brain.ChargeTelegraphTicks)
+                : 1f)
+            : 0f;
 
         /// <summary>What this enemy is, for tests and for the debug overlay.</summary>
         public EnemyArchetype Archetype => _archetype;
@@ -108,7 +119,7 @@ namespace NeonVoid.Combat.AI
 
         private void OnEnable()
         {
-            RefreshKnownActors();
+            _knownRevision = -1;
 
             _runner = _runner != null ? _runner : FindFirstObjectByType<SimulationRunner>();
             if (_runner == null)
@@ -121,26 +132,22 @@ namespace NeonVoid.Combat.AI
 
         private void OnDisable()
         {
+            _knownActors.Clear();
+            _knownRevision = -1;
             if (_runner != null)
                 _runner.Unregister(this);
         }
 
-        /// <summary>
-        /// Rebuilds the hostile list. Called on enable rather than every tick: scanning the
-        /// scene per enemy per tick is quadratic, and the prototype scene's roster does not
-        /// change mid-run. A spawner must call this when it adds an actor.
-        /// </summary>
-        public void RefreshKnownActors()
+        /// <summary>Compatibility hook for spawners: mark stale without a scene scan.
+        /// The next decision uses the shared registry, including later spawns/team changes.</summary>
+        public void RefreshKnownActors() => _knownRevision = -1;
+
+        private void EnsureKnownActors()
         {
-            _knownActors.Clear();
-            foreach (CombatActor actor in FindObjectsByType<CombatActor>(FindObjectsSortMode.None))
-                if (actor != null && _self != null && _self.IsHostileTo(actor))
-                    _knownActors.Add(actor);
-
-            // Sorted by actor id so perception order is stable and the decision is reproducible.
-            _knownActors.Sort((a, b) => a.ActorId.CompareTo(b.ActorId));
-
-            if (_perceptionBuffer.Length != _knownActors.Count)
+            if (_knownRevision == CombatActor.ActiveRosterRevision) return;
+            CombatActor.CopyActiveHostiles(_self.TeamId, _knownActors);
+            _knownRevision = CombatActor.ActiveRosterRevision;
+            if (_perceptionBuffer.Length < _knownActors.Count)
                 _perceptionBuffer = new PerceivedActor[_knownActors.Count];
         }
 
@@ -190,12 +197,13 @@ namespace NeonVoid.Combat.AI
                 return;
 
             _supportedThisRound.Clear();
-            Collider[] nearby = Physics.OverlapSphere(
-                transform.position, _archetype.SupportRadiusUnits, ~0, QueryTriggerInteraction.Ignore);
+            using var nearby = CombatPhysicsQuery.Overlap(transform.position, _archetype.SupportRadiusUnits);
 
-            for (int i = 0; i < nearby.Length; ++i)
+            for (int i = 0; i < nearby.Count; ++i)
             {
-                var ally = nearby[i].GetComponentInParent<CombatActor>();
+                var collider = nearby.ColliderAt(i);
+                if (collider == null) continue;
+                var ally = collider.GetComponentInParent<CombatActor>();
                 if (ally == null || ally == _self || !ally.IsAlive)
                     continue;
                 if (_self.IsHostileTo(ally))
@@ -209,44 +217,35 @@ namespace NeonVoid.Combat.AI
 
         private EnemyPerception BuildPerception()
         {
-            bool needsSight = _archetype.Brain.RequiresLineOfSight;
-            int written = 0;
-
-            for (int i = 0; i < _knownActors.Count; ++i)
+            EnsureKnownActors();
+            int written=0;
+            // Compact dead Unity object references without allocating a sliced array each tick.
+            for(int i=_knownActors.Count-1;i>=0;i--)
+                if(_knownActors[i]==null) _knownActors.RemoveAt(i);
+            foreach(var actor in _knownActors)
             {
-                CombatActor actor = _knownActors[i];
-                if (actor == null)
-                    continue;
-
-                Vector3 p = actor.transform.position;
-
-                // Only cast when the archetype's decision depends on it. A contact attacker is
-                // already limited by having to reach its target, so the ray would be waste.
-                bool visible = !needsSight || HasLineOfSight(actor);
-
-                _perceptionBuffer[written++] = new PerceivedActor(
-                    actor.ActorId, new Vector2(p.x, p.z), actor.IsAlive, visible);
+                Vector3 p=actor.transform.position;
+                _perceptionBuffer[written++]=new PerceivedActor(actor.ActorId,new Vector2(p.x,p.z),actor.IsAlive);
             }
-
-            // Destroyed actors leave gaps; hand the brain only the part that is filled.
-            PerceivedActor[] candidates = _perceptionBuffer;
-            if (written != _perceptionBuffer.Length)
+            StatusContainer status=_self.Status;
+            Vector3 self=transform.position;
+            var perception=new EnemyPerception(new Vector2(self.x,self.z),_perceptionBuffer,
+                stunned:status.Has(StatusEffectId.Stun),rooted:status.Has(StatusEffectId.Root),
+                speedMultiplier:_self.MoveSpeedMultiplier,candidateCount:written);
+            // Target selection does not depend on LOS. Only the selected living target needs a ray.
+            if(_archetype.Brain.RequiresLineOfSight && !perception.Stunned)
             {
-                candidates = new PerceivedActor[written];
-                System.Array.Copy(_perceptionBuffer, candidates, written);
+                int id=EnemyBrain.ResolveTarget(_state,perception,_archetype.Brain);
+                for(int i=0;i<written;i++)
+                {
+                    var candidate=_perceptionBuffer[i];
+                    if(candidate.ActorId!=id) continue;
+                    _perceptionBuffer[i]=new PerceivedActor(id,candidate.PositionXZ,candidate.IsAlive,
+                        HasLineOfSight(_knownActors[i]));
+                    break;
+                }
             }
-
-            StatusContainer status = _self.Status;
-            Vector3 self = transform.position;
-
-            return new EnemyPerception(
-                new Vector2(self.x, self.z),
-                candidates,
-                stunned: status.Has(StatusEffectId.Stun),
-                rooted: status.Has(StatusEffectId.Root),
-                // The same function the player's movement reads, so 구속 cannot come to mean
-                // one thing for an enemy and another for the player.
-                speedMultiplier: _self.MoveSpeedMultiplier);
+            return perception;
         }
 
         /// <summary>
@@ -293,7 +292,8 @@ namespace NeonVoid.Combat.AI
             for (int i = 0; i < _knownActors.Count; ++i)
             {
                 CombatActor target = _knownActors[i];
-                if (target == null || target.ActorId != targetActorId || !target.IsAlive)
+                if (target == null || target.ActorId != targetActorId || !target.IsAlive ||
+                    !target.isActiveAndEnabled || !_self.IsHostileTo(target))
                     continue;
 
                 var request = new DamageRequest
@@ -327,10 +327,7 @@ namespace NeonVoid.Combat.AI
         /// Fires a shot, through the same <see cref="CombatProjectile"/> the player uses - so it
         /// sweeps rather than tunnelling, stops on walls, and cannot hit the same target twice.
         /// <para>
-        /// docs/01 also asks for 탄환 pooling on this archetype. Not done: one shot every 90
-        /// ticks from a handful of enemies allocates far less than the thousands of enemies
-        /// docs/02 section 9 has pooling in mind for, and a pool that is written before anything
-        /// measures it is a guess with a lifetime. It is noted, not forgotten.
+        /// Uses the same runner-owned projectile pool as the player's ordinary shots.
         /// </para>
         /// </summary>
         private void Fire(CombatActor target, in DamageRequest request)
@@ -342,23 +339,9 @@ namespace NeonVoid.Combat.AI
 
             direction.Normalize();
 
-            var orb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            orb.name = $"NV Shot ({_archetype.DocumentId})";
-            orb.transform.position = transform.position + direction * 0.8f;
-            orb.transform.localScale = Vector3.one * 0.3f;
-
-            // The visual must not take part in physics: the projectile does its own sweep, and
-            // a collider here would shove the shooter and block its own line of sight.
-            Object.Destroy(orb.GetComponent<Collider>());
-
-            if (projectileMaterial != null)
-            {
-                var renderer = orb.GetComponent<Renderer>();
-                if (renderer != null)
-                    renderer.sharedMaterial = projectileMaterial;
-            }
-
-            orb.AddComponent<CombatProjectile>().Launch(
+            var shot=ProjectilePool.Rent(_runner,$"NV Shot ({_archetype.DocumentId})",
+                transform.position+direction*0.8f,0.3f,projectileMaterial);
+            shot.Launch(
                 _self, request, direction,
                 _archetype.ProjectileSpeedUnitsPerSecond,
                 _archetype.ProjectileLifetimeTicks,

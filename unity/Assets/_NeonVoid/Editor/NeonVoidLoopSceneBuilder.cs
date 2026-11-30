@@ -221,6 +221,8 @@ namespace NeonVoid.EditorTools
             AssetDatabase.Refresh();
             if (!saved)
             {
+                if (_automated || Application.isBatchMode)
+                    throw new IOException("Neon Void loop scene could not be saved.");
                 Debug.LogError("Neon Void loop scene could not be saved.");
                 return;
             }
@@ -308,6 +310,7 @@ namespace NeonVoid.EditorTools
             document.visualTreeAsset = asset;
 
             HudController controller = host.AddComponent<HudController>();
+            controller.EnableStartupSessionMenu();
             // Wired rather than found, so the notice that says whether this session is being
             // written down cannot be the thing that silently went missing.
             controller.Configure(

@@ -98,6 +98,10 @@ namespace NeonVoid.Progression.Save
             // Counted from the log, including this one, which is what the store is about to
             // append. The count is on the receipt so the extraction screen and the recovery
             // screen can read progress without replaying the log themselves.
+            if (!next.RunBelongsToCurrentGeneration(_runId))
+                return SaveCommandOutcome.Reject("run belongs to a previous or unverified vaccine generation");
+            if (next.HasCommittedExtraction(_runId))
+                return SaveCommandOutcome.Reject("run was already successfully extracted");
             int purifiedBefore = next.CountReceipts(ReceiptPrefixFor(_runId));
             if (purifiedBefore >= Core.DesignConstants.HardwareCount)
             {

@@ -1,3 +1,4 @@
+using NeonVoid.Presentation;
 using NeonVoid.Core;
 using UnityEngine;
 
@@ -50,6 +51,15 @@ namespace NeonVoid.Combat.Projectiles
         private ProjectileHitLedger _ledger;
         private SimulationRunner _runner;
         private bool _launched;
+        private CombatSurfaceVisual _visual;
+        private ProjectilePool _pool;
+        public const int QueryBufferSize = CombatPhysicsQuery.Capacity;
+
+        internal void BindPool(ProjectilePool pool, SimulationRunner runner)
+        {
+            _pool=pool;
+            _runner=runner;
+        }
 
         /// <summary>
         /// Fraction of their damage the effects this shot triggers deal. 1 for a normal shot,
@@ -95,10 +105,15 @@ namespace NeonVoid.Combat.Projectiles
             _direction = direction.sqrMagnitude > 1e-6f ? direction.normalized : Vector3.forward;
             _speedUnitsPerSecond = Mathf.Max(0f, speedUnitsPerSecond);
             _ticksRemaining = Mathf.Max(1, lifetimeTicks);
-            _ledger = new ProjectileHitLedger(Mathf.Max(1, maxTargets));
+            if(_ledger==null) _ledger=new ProjectileHitLedger(Mathf.Max(1,maxTargets));
+            else _ledger.ResetForReuse(Mathf.Max(1,maxTargets));
             _launched = true;
+            CombatSurfaceKind kind=attacker != null && attacker.TeamId != 0 ? CombatSurfaceKind.HostileShot :
+                IsHoming ? CombatSurfaceKind.HomingShot : CombatSurfaceKind.PlayerShot;
+            if(_visual==null) _visual=CombatSurfaceVisual.Bind(gameObject,kind,_radiusUnits);
+            else _visual.Reset(kind,_radiusUnits);
 
-            _runner = FindFirstObjectByType<SimulationRunner>();
+            if(_runner==null) _runner = FindFirstObjectByType<SimulationRunner>();
             if (_runner != null)
                 _runner.Register(this);
             else
@@ -146,7 +161,12 @@ namespace NeonVoid.Combat.Projectiles
             if (!IsHoming)
                 return;
 
-            if (_homingTarget != null && !_homingTarget.IsAlive)
+            // Unity destroyed objects compare equal to null even while the managed
+            // reference is present. Distinguish a lost target from never acquiring one.
+            if (!ReferenceEquals(_homingTarget, null) &&
+                (_homingTarget == null || !_homingTarget.IsAlive ||
+                 !_homingTarget.isActiveAndEnabled || _attacker == null ||
+                 !_attacker.IsHostileTo(_homingTarget)))
             {
                 // Lost, and not replaced: see 타깃 소실 above.
                 _homingTarget = null;
@@ -184,16 +204,18 @@ namespace NeonVoid.Combat.Projectiles
             if (_attacker == null)
                 return null;
 
-            Collider[] near = Physics.OverlapSphere(
-                transform.position, DraftHomingAcquireRangeUnits, ~0, QueryTriggerInteraction.Ignore);
+            using var near = CombatPhysicsQuery.Overlap(transform.position, DraftHomingAcquireRangeUnits);
 
             CombatActor best = null;
             float bestDistance = float.MaxValue;
 
-            for (int i = 0; i < near.Length; ++i)
+            for (int i = 0; i < near.Count; ++i)
             {
-                var candidate = near[i].GetComponentInParent<CombatActor>();
-                if (candidate == null || !candidate.IsAlive || !_attacker.IsHostileTo(candidate))
+                var collider = near.ColliderAt(i);
+                if (collider == null) continue;
+                var candidate = collider.GetComponentInParent<CombatActor>();
+                if (candidate == null || !candidate.IsAlive || !candidate.isActiveAndEnabled ||
+                    !_attacker.IsHostileTo(candidate))
                     continue;
 
                 Vector3 offset = candidate.transform.position - transform.position;
@@ -219,19 +241,20 @@ namespace NeonVoid.Combat.Projectiles
                 return;
 
             Steer();
+            _visual?.SetPhase(IsHoming ? 1f : 0f);
 
             float step = _speedUnitsPerSecond * (float)SimulationClock.TickDeltaSeconds;
             Vector3 origin = transform.position;
 
-            // RaycastHitAll rather than the first hit: a piercing shot must consider every
-            // enemy on the segment, and the ledger decides which of them it may damage.
-            RaycastHit[] hits = Physics.SphereCastAll(
-                origin, _radiusUnits, _direction, step, ~0, QueryTriggerInteraction.Ignore);
-            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            // Preserve full-query fallback, initial overlap and distance order through
+            // the same scoped scratch pool used by beams and other combat queries.
+            using var hits = CombatPhysicsQuery.Sweep(origin, _radiusUnits, _direction, step);
 
-            for (int i = 0; i < hits.Length; ++i)
+            for (int i = 0; i < hits.Count; ++i)
             {
-                var actor = hits[i].collider.GetComponentInParent<CombatActor>();
+                var hit = hits.HitAt(i);
+                if (hit.collider == null) continue;
+                var actor = hit.collider.GetComponentInParent<CombatActor>();
                 if (actor == null)
                 {
                     // Geometry. A non-piercing shot stops; a piercing one would too, since it
@@ -278,7 +301,12 @@ namespace NeonVoid.Combat.Projectiles
             _launched = false;
             if (_runner != null)
                 _runner.Unregister(this);
-            Destroy(gameObject);
+            _attacker=null;
+            _homingTarget=null;
+            _homingTurnDegreesPerTick=0f;
+            _ledger?.ResetForReuse();
+            if (_pool != null) _pool.Return(this);
+            else Destroy(gameObject);
         }
     }
 }

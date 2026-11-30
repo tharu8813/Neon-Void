@@ -1,5 +1,6 @@
 using System;
 using NeonVoid.Missions;
+using NeonVoid.Player;
 using NeonVoid.UI;
 using NUnit.Framework;
 
@@ -22,6 +23,65 @@ namespace NeonVoid.Tests
                 false, string.Empty, 0, 0,
                 false, string.Empty, 0f, 0f,
                 0f, 0f, false);
+
+        [TestCase(MissionFlowPhase.Hub, AreaProgressPhase.None, "01")]
+        [TestCase(MissionFlowPhase.Motherboard, AreaProgressPhase.None, "02")]
+        [TestCase(MissionFlowPhase.InArea, AreaProgressPhase.Objectives, "03")]
+        [TestCase(MissionFlowPhase.InArea, AreaProgressPhase.Boss, "04")]
+        [TestCase(MissionFlowPhase.InArea, AreaProgressPhase.Purification, "05")]
+        [TestCase(MissionFlowPhase.InArea, AreaProgressPhase.Purified, "06")]
+        public void GuideFollowsActualMissionPhase(MissionFlowPhase phase, AreaProgressPhase area, string step)
+        {
+            var hint = OnboardingHint.From(phase, area, 1, true, true, false, "G");
+            Assert.IsTrue(hint.Visible);
+            StringAssert.StartsWith(step, hint.Title);
+            if (phase == MissionFlowPhase.Hub || area == AreaProgressPhase.Purified)
+                StringAssert.Contains("[G]", hint.Detail);
+        }
+
+        [Test]
+        public void GuideNeverAdvertisesExtractionBeforeItIsAvailable()
+        {
+            var hint = OnboardingHint.From(MissionFlowPhase.InArea, AreaProgressPhase.Purified,
+                1, false, true, false, "G");
+            StringAssert.DoesNotContain("[G]", hint.Detail);
+            StringAssert.DoesNotContain("최대 2개", hint.Detail);
+        }
+
+        [Test]
+        public void GuideHidesUnderModalPromptOrAfterMissionEnds()
+        {
+            Assert.IsFalse(OnboardingHint.From(null, AreaProgressPhase.None, 0, false, true, false, "F").Visible);
+            Assert.IsFalse(OnboardingHint.From(MissionFlowPhase.Hub, AreaProgressPhase.None, 0, false, false, false, "F").Visible);
+            Assert.IsFalse(OnboardingHint.From(MissionFlowPhase.Hub, AreaProgressPhase.None, 0, false, true, true, "F").Visible);
+            foreach (var ended in new[] { MissionFlowPhase.Failed, MissionFlowPhase.Extracted })
+                Assert.IsFalse(OnboardingHint.From(ended, AreaProgressPhase.None, 1, false, true, false, "F").Visible);
+        }
+
+        [Test]
+        public void MovementGuideUsesEffectiveCompositeBindings()
+        {
+            var table = new KeyBindingTable(new[]
+            {
+                new KeyBindingSlot("move", "Move", "이동 위", "2DVector", "2DVector", KeyBindingKind.CompositeHeader),
+                new KeyBindingSlot("up", "Move", "이동 위", "<Keyboard>/w", "<Keyboard>/i", KeyBindingKind.Rebindable),
+                new KeyBindingSlot("skill", "Skill1", "스킬", "<Keyboard>/q", "<Keyboard>/q", KeyBindingKind.Rebindable)
+            });
+            string line = OnboardingHint.MoveKeys(table);
+            StringAssert.Contains("이동 위 I", line);
+            StringAssert.DoesNotContain("2DVector", line);
+            StringAssert.DoesNotContain("W", line);
+            StringAssert.DoesNotContain("Q", line);
+        }
+
+        [Test]
+        public void PoolTextChangesOnlyAtTheDisplayedRoundingBoundary()
+        {
+            Assert.IsTrue(HudSnapshot.SamePoolText(99.1f,100f,99.4f,100f));
+            Assert.IsFalse(HudSnapshot.SamePoolText(99.49f,100f,99.51f,100f));
+            Assert.IsFalse(HudSnapshot.SamePoolText(99f,100f,99f,101f));
+            Assert.IsTrue(HudSnapshot.SamePoolText(float.NaN,0f,-1f,0f));
+        }
 
         // --- pools ---------------------------------------------------------------------------
 

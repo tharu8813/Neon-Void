@@ -56,7 +56,7 @@ namespace NeonVoid.Presentation
             // Reads a telegraph the brain already committed to. Nothing here can change what
             // the attack covers or when it lands.
             if (gameAudio != null)
-                gameAudio.Play(AudioCue.BossWarning);
+                gameAudio.Play(telegraph.IsGimmick ? AudioCue.RegionalWarning : AudioCue.BossWarning);
         }
     }
 }

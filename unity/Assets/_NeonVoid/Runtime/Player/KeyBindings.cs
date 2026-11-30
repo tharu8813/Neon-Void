@@ -58,7 +58,8 @@ namespace NeonVoid.Player
 
         public KeyBindingKind Kind { get; }
 
-        public bool IsRebindable => Kind == KeyBindingKind.Rebindable;
+        public bool IsRebindable => Kind == KeyBindingKind.Rebindable &&
+            !string.IsNullOrEmpty(BindingId) && !string.IsNullOrEmpty(ActionName);
 
         /// <summary>True when the player has moved this one off its default.</summary>
         public bool IsOverridden =>
@@ -146,16 +147,24 @@ namespace NeonVoid.Player
     public sealed class KeyBindingTable
     {
         private readonly KeyBindingSlot[] _slots;
+        private readonly IReadOnlyList<KeyBindingSlot> _readOnlySlots;
+        private readonly Dictionary<string, string> _displayKeys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private IReadOnlyList<InputBindingConflict> _conflicts;
 
         public KeyBindingTable(IReadOnlyList<KeyBindingSlot> slots)
         {
             int count = slots?.Count ?? 0;
             _slots = new KeyBindingSlot[count];
             for (int i = 0; i < count; ++i)
+            {
                 _slots[i] = slots[i];
+                if (_slots[i].IsRebindable && !_displayKeys.ContainsKey(_slots[i].ActionName))
+                    _displayKeys.Add(_slots[i].ActionName, _slots[i].DisplayKey);
+            }
+            _readOnlySlots = Array.AsReadOnly(_slots);
         }
 
-        public IReadOnlyList<KeyBindingSlot> Slots => _slots;
+        public IReadOnlyList<KeyBindingSlot> Slots => _readOnlySlots;
 
         /// <summary>The binding with this id, or a default slot when there is none.</summary>
         public KeyBindingSlot Find(string bindingId)
@@ -175,21 +184,14 @@ namespace NeonVoid.Player
         /// </summary>
         public string DisplayKeyFor(string actionName)
         {
-            for (int i = 0; i < _slots.Length; ++i)
-            {
-                if (_slots[i].IsRebindable
-                    && string.Equals(_slots[i].ActionName, actionName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return _slots[i].DisplayKey;
-                }
-            }
-
-            return string.Empty;
+            return actionName != null && _displayKeys.TryGetValue(actionName, out var text)
+                ? text : string.Empty;
         }
 
         /// <summary>Controls claimed by two different actions. Empty when the sheet is sound.</summary>
         public IReadOnlyList<InputBindingConflict> Conflicts()
         {
+            if (_conflicts != null) return _conflicts;
             var pairs = new List<KeyValuePair<string, string>>(_slots.Length);
             for (int i = 0; i < _slots.Length; ++i)
             {
@@ -197,7 +199,8 @@ namespace NeonVoid.Player
                     pairs.Add(new KeyValuePair<string, string>(_slots[i].ActionName, _slots[i].CurrentPath));
             }
 
-            return InputBindingConflicts.Find(pairs);
+            _conflicts = new List<InputBindingConflict>(InputBindingConflicts.Find(pairs)).AsReadOnly();
+            return _conflicts;
         }
 
         /// <summary>Only what the player changed. This is what gets written to disk.</summary>

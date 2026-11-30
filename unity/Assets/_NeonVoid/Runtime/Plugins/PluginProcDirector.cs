@@ -1,3 +1,4 @@
+using NeonVoid.Presentation;
 using System.Collections.Generic;
 using NeonVoid.Combat;
 using NeonVoid.Combat.Proc;
@@ -36,6 +37,8 @@ namespace NeonVoid.Plugins
         [Header("Wiring")]
         [Tooltip("The actor whose hits trigger these plugins.")]
         [SerializeField] private CombatActor owner;
+        public CombatActor Owner => owner;
+        public event System.Action<AudioCue> ProcSound;
 
         [Tooltip("Prototype: grant the draft plugins when the mission starts.")]
         [SerializeField] private bool grantPrototypePluginsOnStart = true;
@@ -52,7 +55,6 @@ namespace NeonVoid.Plugins
         private ProcQueue _queue;
         private ProcTriggerRouter _router;
         private SimulationRunner _runner;
-        private readonly Dictionary<int, CombatActor> _actorsById = new Dictionary<int, CombatActor>();
         private readonly HashSet<int> _damagedByExplosion = new HashSet<int>();
 
         private readonly Dictionary<int, int> _resolvedByEffectId = new Dictionary<int, int>();
@@ -356,16 +358,10 @@ namespace NeonVoid.Plugins
         }
 
         /// <summary>
-        /// Rebuilds the id lookup. Called at startup rather than per tick, like the enemy
-        /// agents' own roster; a spawner must call this when it adds an actor.
+        /// Compatibility hook for existing spawners. CombatActor now maintains the live ID
+        /// index on enable/disable, so explicit scene scans are no longer needed.
         /// </summary>
-        public void RefreshActorIndex()
-        {
-            _actorsById.Clear();
-            foreach (CombatActor actor in FindObjectsByType<CombatActor>(FindObjectsSortMode.None))
-                if (actor != null)
-                    _actorsById[actor.ActorId] = actor;
-        }
+        public void RefreshActorIndex() { }
 
         /// <summary>
         /// Hands the owner everything its carried plugins contribute to the stat snapshot.
@@ -968,13 +964,15 @@ namespace NeonVoid.Plugins
                 return;
 
             Vector3 centre = owner.transform.position;
-            Collider[] near = Physics.OverlapSphere(
-                centre, plugin.RadiusUnits, ~0, QueryTriggerInteraction.Ignore);
+            using var near = CombatPhysicsQuery.Overlap(
+                centre, plugin.RadiusUnits);
 
             int shoved = 0;
-            for (int i = 0; i < near.Length; ++i)
+            for (int i = 0; i < near.Count; ++i)
             {
-                var actor = near[i].GetComponentInParent<CombatActor>();
+                var hitCollider = near.ColliderAt(i);
+                if (hitCollider == null) continue;
+                var actor = hitCollider.GetComponentInParent<CombatActor>();
                 if (actor == null || !actor.IsAlive || !owner.IsHostileTo(actor))
                     continue;
 
@@ -1167,7 +1165,10 @@ namespace NeonVoid.Plugins
             if (_router.PendingCount == 0)
                 return;
 
+            long started = PerformanceCounters.StartTiming();
             ProcDrainReport report = _router.Drain(Resolve);
+            PerformanceCounters.RecordProc(started, report.Resolved, report.TotalBlocked,
+                !report.CompletedWithinBudget);
             LastDrain = report;
 
             BlockedByInternalCooldown += report.BlockedByInternalCooldown;
@@ -1230,12 +1231,14 @@ namespace NeonVoid.Plugins
             if (reach <= 0f)
                 return;
 
-            Collider[] touching = Physics.OverlapSphere(
-                owner.transform.position, reach, ~0, QueryTriggerInteraction.Ignore);
+            using var touching = CombatPhysicsQuery.Overlap(
+                owner.transform.position, reach);
 
-            for (int i = 0; i < touching.Length; ++i)
+            for (int i = 0; i < touching.Count; ++i)
             {
-                var actor = touching[i].GetComponentInParent<CombatActor>();
+                var hitCollider = touching.ColliderAt(i);
+                if (hitCollider == null) continue;
+                var actor = hitCollider.GetComponentInParent<CombatActor>();
                 if (actor == null || !actor.IsAlive || !owner.IsHostileTo(actor))
                     continue;
 
@@ -1249,7 +1252,7 @@ namespace NeonVoid.Plugins
 
         private void Resolve(ProcEvent evt, PluginDefinition plugin)
         {
-            if (!_actorsById.TryGetValue(evt.TargetActorId, out CombatActor target) || target == null)
+            if (!CombatActor.TryFindActive(evt.TargetActorId, out CombatActor target))
                 return;
 
             _resolvedByEffectId.TryGetValue(evt.EffectId, out int resolved);
@@ -1304,19 +1307,26 @@ namespace NeonVoid.Plugins
             if (next == null)
                 return;
 
+            Vector3 start = from.transform.position;
+            Vector3 end = next.transform.position;
             Strike(next, plugin, HitOrigin.Skill);
+            CombatBurstVisual.Link(owner, CombatBurstKind.Chain, start, end);
+            ProcSound?.Invoke(AudioCue.Chain);
         }
 
         /// <summary>G17: everything hostile around the target, the target included.</summary>
         private void Explode(in PluginDefinition plugin, CombatActor at)
         {
             _damagedByExplosion.Clear();
-            Collider[] inside = Physics.OverlapSphere(
-                at.transform.position, plugin.RadiusUnits, ~0, QueryTriggerInteraction.Ignore);
+            Vector3 center = at.transform.position;
+            using var inside = CombatPhysicsQuery.Overlap(
+                center, plugin.RadiusUnits);
 
-            for (int i = 0; i < inside.Length; ++i)
+            for (int i = 0; i < inside.Count; ++i)
             {
-                var actor = inside[i].GetComponentInParent<CombatActor>();
+                var hitCollider = inside.ColliderAt(i);
+                if (hitCollider == null) continue;
+                var actor = hitCollider.GetComponentInParent<CombatActor>();
                 if (actor == null || !actor.IsAlive || owner == null || !owner.IsHostileTo(actor))
                     continue;
                 if (!_damagedByExplosion.Add(actor.ActorId))
@@ -1324,6 +1334,8 @@ namespace NeonVoid.Plugins
 
                 Strike(actor, plugin, HitOrigin.Skill);
             }
+            CombatBurstVisual.Ring(owner, CombatBurstKind.Explosion, center, plugin.RadiusUnits);
+            if (_damagedByExplosion.Count > 0) ProcSound?.Invoke(AudioCue.Explosion);
         }
 
         /// <summary>
@@ -1380,16 +1392,18 @@ namespace NeonVoid.Plugins
 
         private CombatActor NearestHostileOtherThan(CombatActor from, float radiusUnits, int excludeActorId)
         {
-            Collider[] nearby = Physics.OverlapSphere(
-                from.transform.position, radiusUnits, ~0, QueryTriggerInteraction.Ignore);
+            using var nearby = CombatPhysicsQuery.Overlap(
+                from.transform.position, radiusUnits);
 
             CombatActor best = null;
             float bestDistanceSqr = float.MaxValue;
             int bestId = int.MaxValue;
 
-            for (int i = 0; i < nearby.Length; ++i)
+            for (int i = 0; i < nearby.Count; ++i)
             {
-                var actor = nearby[i].GetComponentInParent<CombatActor>();
+                var hitCollider = nearby.ColliderAt(i);
+                if (hitCollider == null) continue;
+                var actor = hitCollider.GetComponentInParent<CombatActor>();
                 if (actor == null || !actor.IsAlive || actor.ActorId == excludeActorId)
                     continue;
                 if (owner == null || !owner.IsHostileTo(actor))

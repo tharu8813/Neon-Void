@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using NeonVoid.Combat;
 using NeonVoid.Progression;
+using NeonVoid.Progression.Save;
 
 namespace NeonVoid.UI
 {
@@ -79,7 +80,9 @@ namespace NeonVoid.UI
         public string PreviewReduction { get; }
 
         /// <summary>Whether a 구매 후 value exists to draw beside the current one.</summary>
-        public bool HasPreview => Preview.Length > 0;
+        public bool HasPreview => !string.IsNullOrEmpty(Preview);
+        public string PurchaseState(bool canInvest) => !Connected ? "미연결" :
+            !canInvest ? "저장 불가" : Affordable ? "투자 가능" : $"{Cost}p 부족";
 
         public override string ToString() =>
             $"{Name} x{Steps} · {Current}" + (HasPreview ? $" -> {Preview}" : string.Empty);
@@ -145,6 +148,26 @@ namespace NeonVoid.UI
 
         /// <summary>이미 투자한 포인트, which 무료 재분배 returns in full.</summary>
         public int PointsSpent { get; }
+        public int ConnectedCount
+        {
+            get
+            {
+                int count=0;
+                foreach(var row in Rows) if(row.Connected) count++;
+                return count;
+            }
+        }
+
+        public string ContentKey()
+        {
+            var key=new System.Text.StringBuilder();
+            foreach(var row in Rows)
+                key.Append((int)row.Stat).Append('|').Append(row.Steps).Append('|')
+                    .Append(row.Current).Append('|').Append(row.Preview).Append('|')
+                    .Append(row.CurrentReduction).Append('|').Append(row.PreviewReduction)
+                    .Append('|').Append(row.Affordable).Append(';');
+            return key.ToString();
+        }
 
         /// <summary>What the last refused purchase said. Empty after one that succeeded.</summary>
         public string Refusal { get; }
@@ -166,13 +189,7 @@ namespace NeonVoid.UI
             if (!open || growth == null)
                 return Closed;
 
-            return Build(
-                growth.Uninvested,
-                growth.Allocation,
-                growth.UnusedStatPoints,
-                growth.PointsSpent,
-                growth.CanInvest,
-                growth.LastRefusal);
+            return growth.ReadSheet();
         }
 
         /// <summary>
@@ -304,4 +321,34 @@ namespace NeonVoid.UI
         public override string ToString() =>
             Shown ? $"성장 · 미사용 {UnusedPoints}p · 투자 {PointsSpent}p · {Rows.Count}행" : "closed";
     }
+    /// <summary>Exact content comparison, including in-place edits and equal-count replacements.
+    /// The director owns one cache for its captured, immutable uninvested baseline.</summary>
+    public sealed class GrowthSheetCache
+    {
+        private readonly List<StatInvestmentState> _entries=new List<StatInvestmentState>();
+        private GrowthSheet _sheet;
+        private bool _ready;
+        public GrowthSheet Read(in CombatStats basis,VaccineSaveState vaccine,bool canInvest,string refusal)
+        {
+            var entries=vaccine?.permanentInvestments;
+            int count=entries?.Count??0;
+            int unused=vaccine?.unusedStatPoints??0;
+            refusal=refusal??string.Empty;
+            bool same=_ready && unused==_sheet.UnusedPoints && canInvest==_sheet.CanInvest &&
+                refusal==_sheet.Refusal && count==_entries.Count;
+            for(int i=0;same && i<count;i++)
+            {
+                var a=entries[i];var b=_entries[i];
+                same=a==null?b==null:b!=null && a.stat==b.stat && a.steps==b.steps && a.pointsSpent==b.pointsSpent;
+            }
+            if(same) return _sheet;
+            _sheet=GrowthSheet.Build(basis,VaccineInvestments.Read(vaccine),unused,
+                VaccineInvestments.PointsSpent(vaccine),canInvest,refusal);
+            _entries.Clear();
+            for(int i=0;i<count;i++) _entries.Add(entries[i]?.Clone());
+            _ready=true;
+            return _sheet;
+        }
+    }
+
 }

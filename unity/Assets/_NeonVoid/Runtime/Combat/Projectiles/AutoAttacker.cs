@@ -1,3 +1,4 @@
+using NeonVoid.Presentation;
 using System.Collections.Generic;
 using NeonVoid.Combat.Stats;
 using NeonVoid.Core;
@@ -52,6 +53,9 @@ namespace NeonVoid.Combat.Projectiles
         private CombatActor _actor;
         private SimulationRunner _runner;
         private int _ticksUntilNextShot;
+
+        /// <summary>One presentation notification per committed volley or burst shot.</summary>
+        public event System.Action<Vector3> ShotFired;
         private StatCaps _caps = StatCaps.Draft();
 
         /// <summary>
@@ -106,7 +110,7 @@ namespace NeonVoid.Combat.Projectiles
         /// </para>
         /// </summary>
         public int IntervalTicks => AttackRateMath.IntervalTicksFor(
-            attacksPerSecond,
+            attacksPerSecond + (_actor != null ? _actor.BaseStats.AttacksPerSecondBonus : 0f),
             StatusAttackSpeedMultiplier + _passiveAttackSpeedFraction,
             _caps.MaxAttacksPerSecond);
 
@@ -120,14 +124,18 @@ namespace NeonVoid.Combat.Projectiles
         /// </para>
         /// </summary>
         public float EffectiveProjectileSpeed =>
-            projectileSpeed * (StatusProjectileSpeedMultiplier + _passiveProjectileSpeedFraction);
+            projectileSpeed * (1f + (_actor != null ? _actor.BaseStats.ProjectileSpeedBonusMultiplier : 0f))
+                * (StatusProjectileSpeedMultiplier + _passiveProjectileSpeedFraction);
 
         /// <summary>
         /// The collision radius this attacker's shots fly with, after G03 확장 탄두.
         /// docs/03's 유효 충돌크기 - what the sweep tests with, not what the body looks like.
         /// </summary>
         public float EffectiveProjectileRadius =>
-            CombatProjectile.BaseRadiusUnits * (1f + Mathf.Max(0f, _passiveProjectileSizeFraction));
+            CombatProjectile.BaseRadiusUnits *
+                (1f + (_actor != null ? _actor.BaseStats.ProjectileSizeBonus /
+                    NeonVoid.Progression.StatInvestments.DraftBaseProjectileSize : 0f))
+                * (1f + Mathf.Max(0f, _passiveProjectileSizeFraction));
 
         private float StatusAttackSpeedMultiplier =>
             _actor != null ? StatusStatContribution.AttackSpeedMultiplier(_actor.Status) : 1f;
@@ -273,11 +281,10 @@ namespace NeonVoid.Combat.Projectiles
 
             FireDueBurstShot();
 
-            if (_ticksUntilNextShot > 0)
-            {
-                _ticksUntilNextShot--;
+            // The firing tick itself is not counted twice: a 30-tick cooldown
+            // becomes ready on the 30th following eligible tick, not the 31st.
+            if (_ticksUntilNextShot > 0 && --_ticksUntilNextShot > 0)
                 return;
-            }
 
             // docs/03 L02 부메랑 프로토콜: 귀환 전 추가 기본공격 불가. Held after the interval
             // has already run down, not before, so the wait does not also cost the player their
@@ -304,6 +311,7 @@ namespace NeonVoid.Combat.Projectiles
 
             FireVolley(direction.normalized);
             _ticksUntilNextShot = IntervalTicks;
+            ShotFired?.Invoke(direction.normalized);
         }
 
         /// <summary>
@@ -423,21 +431,9 @@ namespace NeonVoid.Combat.Projectiles
                 float degrees = extraShotSpreadDegrees * 2f * Mathf.Floor(i / 2f + 0.5f) * side;
                 Vector3 aim = Quaternion.Euler(0f, i == 0 ? 0f : degrees, 0f) * direction;
 
-                var disc = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                disc.name = "NV Boomerang";
-                disc.transform.position = transform.position + aim * 1.0f;
-                disc.transform.localScale = new Vector3(0.5f, 0.12f, 0.5f);
-                Object.Destroy(disc.GetComponent<Collider>());
-
-                if (projectileMaterial != null)
-                {
-                    var renderer = disc.GetComponent<Renderer>();
-                    if (renderer != null)
-                        renderer.sharedMaterial = projectileMaterial;
-                }
-
+                var disc = CombatEffectPool.RentBoomerang(_runner,transform.position+aim*1.0f,projectileMaterial);
                 _boomerangsInFlight++;
-                disc.AddComponent<BoomerangProjectile>().Throw(
+                disc.Throw(
                     _actor,
                     BasicAttackRequest(),
                     aim,
@@ -474,11 +470,8 @@ namespace NeonVoid.Combat.Projectiles
                 return;
             }
 
-            if (_ticksUntilNextBurstShot > 0)
-            {
-                _ticksUntilNextBurstShot--;
+            if (_ticksUntilNextBurstShot > 0 && --_ticksUntilNextBurstShot > 0)
                 return;
-            }
 
             Vector3 direction = transform.forward;
             direction.y = 0f;
@@ -489,6 +482,7 @@ namespace NeonVoid.Combat.Projectiles
             // R07's behaviour to a card that does not have it.
             Fire(direction.normalized, _pendingBurstShots.Dequeue(), homingTurnDegreesPerTick: 0f);
             _ticksUntilNextBurstShot = burstShotGapTicks;
+            ShotFired?.Invoke(direction.normalized);
         }
 
         /// <summary>
@@ -505,26 +499,13 @@ namespace NeonVoid.Combat.Projectiles
 
         private void Fire(Vector3 direction, float onHitEffectScale, float homingTurnDegreesPerTick)
         {
-            var orb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            orb.name = "NV Shot";
-            orb.transform.position = transform.position + direction * 1.0f;
-            orb.transform.localScale = Vector3.one * 0.26f;
-
-            // The visual must not take part in physics: the projectile does its own sweep, and
-            // a collider here would also push the player around.
-            Object.Destroy(orb.GetComponent<Collider>());
-
-            if (projectileMaterial != null)
-            {
-                var renderer = orb.GetComponent<Renderer>();
-                if (renderer != null)
-                    renderer.sharedMaterial = projectileMaterial;
-            }
-
-            orb.AddComponent<CombatProjectile>().Launch(
+            float radius=EffectiveProjectileRadius;
+            var shot=ProjectilePool.Rent(_runner,"NV Shot",transform.position+direction*1.0f,
+                2f*radius,projectileMaterial);
+            shot.Launch(
                 _actor, BasicAttackRequest(), direction,
                 EffectiveProjectileSpeed, projectileLifetimeTicks, EffectiveMaxTargets,
-                onHitEffectScale, EffectiveProjectileRadius, homingTurnDegreesPerTick);
+                onHitEffectScale, radius, homingTurnDegreesPerTick);
         }
     }
 }

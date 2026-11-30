@@ -1,6 +1,10 @@
 using System.Collections.Generic;
 using NeonVoid.Combat;
 using NeonVoid.Core;
+using NeonVoid.Combat.Projectiles;
+using NeonVoid.Combat.Skills;
+using NeonVoid.Missions;
+using NeonVoid.Plugins;
 using NeonVoid.Player;
 using NeonVoid.Progression.Save;
 using UnityEngine;
@@ -44,9 +48,15 @@ namespace NeonVoid.Presentation
         private readonly Dictionary<AudioCue, AudioClip> _clips = new Dictionary<AudioCue, AudioClip>();
         private AudioSource[] _sources;
         private VoiceLimiter _limiter;
-        private SimulationRunner _runner;
         private CombatActor _subscribed;
         private PlayerSimulationDriver _driver;
+        private AutoAttacker _attacker;
+        private PlayerSkillCaster _caster;
+        private PluginProcDirector _procs;
+        private MissionRunDirector _mission;
+        private AudioCue[] _voiceCues;
+        private HardwareAmbience _ambience;
+        public AmbientZone CurrentAmbientZone => _ambience != null ? _ambience.Current : AmbientZone.Silent;
 
         /// <summary>The volumes in force. Read from 전역 설정 and written back to it.</summary>
         public AudioMix Mix { get; private set; } = AudioMix.Default;
@@ -81,6 +91,8 @@ namespace NeonVoid.Presentation
                 player = _driver != null ? _driver.GetComponent<CombatActor>() : null;
 
             _limiter = new VoiceLimiter(Mathf.Max(0, voices));
+            _voiceCues = new AudioCue[Mathf.Max(0, voices)];
+            _mission = FindFirstObjectByType<MissionRunDirector>();
             _sources = new AudioSource[Mathf.Max(0, voices)];
 
             for (int i = 0; i < _sources.Length; ++i)
@@ -102,11 +114,48 @@ namespace NeonVoid.Presentation
 
         private void OnEnable()
         {
-            _runner = _runner != null ? _runner : FindFirstObjectByType<SimulationRunner>();
             Subscribe(player);
 
             if (_driver != null)
                 _driver.DashStarted += OnDashStarted;
+            _attacker = player != null ? player.GetComponent<AutoAttacker>() : null;
+            _caster = player != null ? player.GetComponent<PlayerSkillCaster>() : null;
+            _procs = player != null ? player.GetComponent<PluginProcDirector>() : null;
+            if (_attacker != null) _attacker.ShotFired += OnShot;
+            if (_caster != null) _caster.SkillCast += OnSkill;
+            if (_procs != null) _procs.ProcSound += OnProcSound;
+        }
+
+        private void Start()
+        {
+            if (_mission == null) _mission = FindFirstObjectByType<MissionRunDirector>();
+        }
+
+        private void Update()
+        {
+            if (_mission == null || _mission.Flow == null)
+            {
+                _ambience?.Stop();
+                return;
+            }
+            if (_ambience == null) _ambience = new HardwareAmbience(gameObject);
+            var flow = _mission.Flow;
+            _ambience.Update(HardwareAmbience.ZoneFor(flow.Phase, flow.CurrentArea, flow.AreaPhase),
+                Mix.EffectiveVolume(AudioBus.Music), Time.unscaledDeltaTime);
+        }
+
+        private void OnShot(Vector3 direction) => Play(AudioCue.Shot);
+        private void OnProcSound(AudioCue cue) => Play(cue);
+        private void OnSkill(SkillDefinition definition)
+        {
+            for (int i=0;i<3;i++)
+            {
+                var asset = _caster.SlotAsset(i);
+                if (asset == null || asset.Definition.SkillId != definition.SkillId) continue;
+                Play(PrototypeAudioCues.ForSkill(asset.Shape.Kind));
+                return;
+            }
+            Play(AudioCue.SkillAttack);
         }
 
         private void OnDisable()
@@ -115,6 +164,21 @@ namespace NeonVoid.Presentation
 
             if (_driver != null)
                 _driver.DashStarted -= OnDashStarted;
+            if (_attacker != null) _attacker.ShotFired -= OnShot;
+            if (_caster != null) _caster.SkillCast -= OnSkill;
+            if (_procs != null) _procs.ProcSound -= OnProcSound;
+            if (_sources != null)
+                foreach (var source in _sources) if (source != null) source.Stop();
+            _limiter?.Clear();
+            _ambience?.Stop();
+        }
+
+        private void OnDestroy()
+        {
+            foreach (var clip in _clips.Values)
+                if (clip != null) Destroy(clip);
+            _clips.Clear();
+            _ambience?.Dispose();
         }
 
         private void OnDashStarted(Player.PlayerMotionState state) => Play(AudioCue.Dash);
@@ -125,12 +189,23 @@ namespace NeonVoid.Presentation
                 return;
 
             if (_subscribed != null)
+            {
                 _subscribed.DamageTaken -= OnPlayerHurt;
+                _subscribed.HitLanded -= OnHit;
+            }
 
             _subscribed = actor;
 
             if (_subscribed != null)
+            {
                 _subscribed.DamageTaken += OnPlayerHurt;
+                _subscribed.HitLanded += OnHit;
+            }
+        }
+
+        private void OnHit(HitReport hit)
+        {
+            if (hit.Landed) Play(hit.IsCritical ? AudioCue.CriticalHit : AudioCue.Hit);
         }
 
         private void OnPlayerHurt(CombatActor actor, DamageOutcome outcome)
@@ -144,14 +219,23 @@ namespace NeonVoid.Presentation
         public void ReadMix()
         {
             GlobalSettingsStore settings = settingsOwner != null ? settingsOwner.Settings : null;
-            Mix = settings != null ? settings.Document.Mix() : AudioMix.Default;
+            ApplyMix(settings != null ? settings.Document.Mix() : AudioMix.Default);
         }
 
         /// <summary>
         /// Takes a new mix for this session without writing it. A slider sends one of these
         /// per step, and a file written per step would be a hundred transactions for one drag.
         /// </summary>
-        public void ApplyMix(in AudioMix mix) => Mix = mix;
+        public void ApplyMix(in AudioMix mix)
+        {
+            Mix = mix;
+            if (_sources != null)
+                for (int i=0;i<_sources.Length;i++)
+                    if (_sources[i] != null && _sources[i].clip != null)
+                        _sources[i].volume = Mix.EffectiveVolume(PrototypeAudioCues.BusOf(_voiceCues[i])) *
+                            PrototypeAudioCues.GainOf(_voiceCues[i]);
+            _ambience?.SetVolume(Mix.EffectiveVolume(AudioBus.Music));
+        }
 
         /// <summary>
         /// Writes the mix in force. Called when 설정 closes and when a 음소거 toggles, which
@@ -204,6 +288,8 @@ namespace NeonVoid.Presentation
         public VoiceClaim Play(AudioCue cue)
         {
             ++Requested;
+            if (!isActiveAndEnabled || _limiter == null)
+                return LastClaim = new VoiceClaim(VoiceVerdict.NoVoices, -1);
 
             AudioBus bus = PrototypeAudioCues.BusOf(cue);
             float volume = Mix.EffectiveVolume(bus);
@@ -213,7 +299,9 @@ namespace NeonVoid.Presentation
                 return LastClaim;
             }
 
-            long now = _runner != null ? _runner.TickIndex : 0L;
+            // Presentation time advances even when the simulation is paused or absent.
+            // Quantize to 60Hz for the limiter; never feed this clock into gameplay.
+            long now = (long)(Time.unscaledTimeAsDouble * 60.0);
             VoiceClaim claim = _limiter.Claim(
                 cue.ToString(),
                 now,
@@ -230,7 +318,8 @@ namespace NeonVoid.Presentation
 
             source.Stop();
             source.clip = ClipFor(cue);
-            source.volume = volume;
+            _voiceCues[claim.Voice] = cue;
+            source.volume = volume * PrototypeAudioCues.GainOf(cue);
             source.Play();
             ++Played;
 

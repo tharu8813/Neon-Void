@@ -239,6 +239,24 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void DefaultSlotDoesNotPoisonCachedKeyLabelsOrConflictChecks()
+        {
+            var table = new KeyBindingTable(new[]
+            {
+                default(KeyBindingSlot),
+                new KeyBindingSlot(Skill1Id, "Skill1", "스킬 1", "<Keyboard>/q", "<Keyboard>/q", KeyBindingKind.Rebindable)
+            });
+            Assert.IsFalse(table.Slots[0].IsRebindable);
+            Assert.AreEqual("Q", table.DisplayKeyFor("skill1"));
+            Assert.AreEqual(string.Empty, table.DisplayKeyFor(null));
+            Assert.IsEmpty(table.Conflicts());
+            Assert.AreSame(table.Conflicts(), table.Conflicts());
+            var moved = table.Rebind(Skill1Id, "<Keyboard>/z").Table;
+            Assert.AreEqual("Z", moved.DisplayKeyFor("Skill1"));
+            Assert.AreEqual("Q", table.DisplayKeyFor("Skill1"));
+        }
+
+        [Test]
         public void AnActionWithNoKeyAnswersWithNothingRatherThanAWrongOne()
         {
             Assert.AreEqual(string.Empty, Sheet().DisplayKeyFor("Skill9"));

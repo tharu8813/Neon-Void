@@ -258,7 +258,7 @@ namespace NeonVoid.Combat.AI
             // does not emerge from a stun with a stale attack banked.
             if (perception.Stunned)
             {
-                state.TargetActorId = ResolveTarget(ref state, perception, config);
+                state.TargetActorId = ResolveTarget(state, perception, config);
 
                 // 정지 cancels a charge outright rather than pausing it. A dash frozen
                 // mid-flight would resume along a direction the player watched it commit to
@@ -270,7 +270,7 @@ namespace NeonVoid.Combat.AI
                 return new EnemyIntent(Vector2.zero, 0f, Vector2.zero, false, state.TargetActorId);
             }
 
-            int targetId = ResolveTarget(ref state, perception, config);
+            int targetId = ResolveTarget(state, perception, config);
             state.TargetActorId = targetId;
 
             if (targetId == 0 || !perception.TryGet(targetId, out PerceivedActor target))
@@ -450,8 +450,8 @@ namespace NeonVoid.Combat.AI
         /// order on a replay of the same inputs.
         /// </para>
         /// </summary>
-        private static int ResolveTarget(
-            ref EnemyBrainState state, in EnemyPerception perception, in EnemyBrainConfig config)
+        internal static int ResolveTarget(
+            in EnemyBrainState state, in EnemyPerception perception, in EnemyBrainConfig config)
         {
             if (state.TargetActorId != 0
                 && perception.TryGet(state.TargetActorId, out PerceivedActor current)
@@ -462,7 +462,7 @@ namespace NeonVoid.Combat.AI
             int bestId = 0;
             float bestDistance = float.MaxValue;
 
-            for (int i = 0; i < perception.Candidates.Length; ++i)
+            for (int i = 0; i < perception.CandidateCount; ++i)
             {
                 PerceivedActor candidate = perception.Candidates[i];
                 if (!candidate.IsAlive)

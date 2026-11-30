@@ -30,81 +30,71 @@ namespace NeonVoid.Combat.Proc
     /// reach this point. This is the <c>chainPath</c> that docs/02 section 6 requires on every
     /// proc event.
     /// <para>
-    /// Immutable, and <see cref="Append"/> returns a new path. That is what makes independent
-    /// branches independent: two effects triggered by the same hit each get their own copy, so
-    /// one branch can never make the other look like a cycle. A mutable shared path would make
-    /// a sibling's history count as this branch's own ancestry, and legal parallel chains would
-    /// start blocking each other depending on which one happened to run first.
+    /// Immutable ancestry nodes share only their immutable parent. Appending allocates one
+    /// node, not a copied array. Independent branches cannot mutate one another's history.
+    /// The diagnostic string is cached on demand; it is not built during ordinary rule checks.
     /// </para>
     /// </summary>
     public sealed class ProcChainPath
     {
-        private static readonly ProcChainLink[] NoLinks = Array.Empty<ProcChainLink>();
+        public static readonly ProcChainPath Root = new ProcChainPath(null, default);
 
-        /// <summary>A direct hit with no triggered ancestry.</summary>
-        public static readonly ProcChainPath Root = new ProcChainPath(NoLinks);
+        private readonly ProcChainPath _parent;
+        private readonly ProcChainLink _link;
+        private string _diagnostic;
 
-        private readonly ProcChainLink[] _links;
-
-        private ProcChainPath(ProcChainLink[] links) => _links = links;
-
-        /// <summary>How many effects deep this chain already is. Root is 0.</summary>
-        public int Depth => _links.Length;
-
-        /// <summary>The effect that produced this step, or null at the root.</summary>
-        public ProcChainLink? CausalParent => _links.Length == 0 ? (ProcChainLink?)null : _links[_links.Length - 1];
-
-        /// <summary>Returns a new path with one more step; this instance is unchanged.</summary>
-        public ProcChainPath Append(int effectId, int targetActorId)
+        private ProcChainPath(ProcChainPath parent, ProcChainLink link)
         {
-            var next = new ProcChainLink[_links.Length + 1];
-            Array.Copy(_links, next, _links.Length);
-            next[_links.Length] = new ProcChainLink(effectId, targetActorId);
-            return new ProcChainPath(next);
+            _parent = parent;
+            _link = link;
+            Depth = parent == null ? 0 : parent.Depth + 1;
         }
 
-        /// <summary>True when this effect already fired anywhere in this chain.</summary>
+        public int Depth { get; }
+        public ProcChainLink? CausalParent => Depth == 0 ? (ProcChainLink?)null : _link;
+
+        public ProcChainPath Append(int effectId, int targetActorId) =>
+            new ProcChainPath(this, new ProcChainLink(effectId, targetActorId));
+
         public bool ContainsEffect(int effectId)
         {
-            for (int i = 0; i < _links.Length; ++i)
-                if (_links[i].EffectId == effectId)
-                    return true;
+            for (var node = this; node._parent != null; node = node._parent)
+                if (node._link.EffectId == effectId) return true;
             return false;
         }
 
-        /// <summary>True when this effect already fired at this target in this chain.</summary>
         public bool ContainsEffectOnTarget(int effectId, int targetActorId)
         {
-            for (int i = 0; i < _links.Length; ++i)
-                if (_links[i].EffectId == effectId && _links[i].TargetActorId == targetActorId)
+            for (var node = this; node._parent != null; node = node._parent)
+                if (node._link.EffectId == effectId && node._link.TargetActorId == targetActorId)
                     return true;
             return false;
         }
 
-        /// <summary>How many times this effect already fired in this chain.</summary>
         public int CountEffect(int effectId)
         {
             int count = 0;
-            for (int i = 0; i < _links.Length; ++i)
-                if (_links[i].EffectId == effectId)
-                    count++;
+            for (var node = this; node._parent != null; node = node._parent)
+                if (node._link.EffectId == effectId) count++;
             return count;
         }
 
-        /// <summary>Readable ancestry for diagnostics, e.g. "1@7 -> 2@7 -> 3@9".</summary>
         public override string ToString()
         {
-            if (_links.Length == 0)
-                return "(root)";
-
+            if (Depth == 0) return "(root)";
+            if (_diagnostic != null) return _diagnostic;
+            // Diagnostics only. Iterative traversal avoids recursion for externally built paths.
+            var links = new ProcChainLink[Depth];
+            var node = this;
+            for (int i = Depth - 1; i >= 0; i--, node = node._parent)
+                links[i] = node._link;
             var text = new StringBuilder();
-            for (int i = 0; i < _links.Length; ++i)
+            for (int i = 0; i < links.Length; i++)
             {
-                if (i > 0)
-                    text.Append(" -> ");
-                text.Append(_links[i].ToString());
+                if (i > 0) text.Append(" -> ");
+                text.Append(links[i].ToString());
             }
-            return text.ToString();
+            return _diagnostic = text.ToString();
         }
     }
 }

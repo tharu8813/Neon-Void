@@ -1,3 +1,4 @@
+using NeonVoid.Progression.Save;
 using System.Collections.Generic;
 using NeonVoid.Combat;
 using NeonVoid.Progression;
@@ -52,6 +53,26 @@ namespace NeonVoid.Tests
         // --- the table ------------------------------------------------------------------------
 
         [Test]
+        public void CachedGrowthRowsInvalidateOnInPlaceChangesAndReadiness()
+        {
+            var cache=new GrowthSheetCache();
+            var basis=CombatStats.StartingVaccine();
+            var vaccine=new VaccineSaveState {unusedStatPoints=4};
+            vaccine.permanentInvestments.Add(new StatInvestmentState {
+                stat=StatInvestments.SaveKeyOf(InvestableStat.AttackDamage),steps=1,pointsSpent=1});
+            var first=cache.Read(basis,vaccine,true,"");
+            Assert.AreSame(first.Rows,cache.Read(basis,vaccine,true,"").Rows);
+            vaccine.permanentInvestments[0].stat=StatInvestments.SaveKeyOf(InvestableStat.AbilityPower);
+            var second=cache.Read(basis,vaccine,true,"");
+            Assert.AreNotSame(first.Rows,second.Rows);
+            Assert.AreEqual(first.PointsSpent,second.PointsSpent);
+            Assert.AreNotSame(second.Rows,cache.Read(basis,vaccine,false,"").Rows);
+            var locked=cache.Read(basis,vaccine,false,"");
+            Assert.AreSame(locked.Rows,cache.Read(basis,vaccine,false,"").Rows);
+            Assert.AreNotSame(locked.Rows,cache.Read(basis,vaccine,false,"write failed").Rows);
+        }
+
+        [Test]
         public void TheClosedSheetDrawsNothing()
         {
             Assert.IsFalse(GrowthSheet.Closed.Shown);
@@ -69,17 +90,39 @@ namespace NeonVoid.Tests
         }
 
         [Test]
-        public void ARowNothingAppliesOffersNoPurchaseAndSaysWhy()
+        public void NewlyConnectedSpeedOffersAnAdditivePreview()
         {
-            GrowthSheetRow speed = RowFor(Open(), InvestableStat.MoveSpeed);
-
-            Assert.IsFalse(speed.Connected);
-            Assert.IsFalse(speed.Affordable, "a point would be spent on nothing at all");
-            Assert.IsFalse(speed.HasPreview, "a stat nothing reads was given a 구매 후 값");
-            Assert.IsNotEmpty(speed.Unavailable);
+            GrowthSheetRow speed=RowFor(Open(),InvestableStat.MoveSpeed);
+            Assert.IsTrue(speed.Connected);
+            Assert.IsTrue(speed.Affordable);
+            Assert.IsTrue(speed.HasPreview);
+            Assert.AreNotEqual(speed.Current,speed.Preview);
+            Assert.IsEmpty(speed.Unavailable);
         }
 
         // --- 구매 전후 값 ------------------------------------------------------------------
+
+        [Test]
+        public void LockedSavingIsNotReportedAsInsufficientPoints()
+        {
+            var sheet=Open(canInvest:false);
+            var ad=RowFor(sheet,InvestableStat.AttackDamage);
+            Assert.AreEqual("저장 불가",ad.PurchaseState(sheet.CanInvest));
+            Assert.IsFalse(ad.HasPreview);
+            Assert.AreEqual("저장 불가",RowFor(sheet,InvestableStat.MoveSpeed).PurchaseState(sheet.CanInvest));
+        }
+
+        [Test]
+        public void ContentKeyTracksAllocationEvenWhenPointTotalsMatch()
+        {
+            var a=Open(allocation:new[]{new VaccineStatInvestment(InvestableStat.AttackDamage,1,1)});
+            var b=Open(allocation:new[]{new VaccineStatInvestment(InvestableStat.AbilityPower,1,1)});
+            Assert.AreEqual(a.UnusedPoints,b.UnusedPoints);
+            Assert.AreEqual(a.PointsSpent,b.PointsSpent);
+            Assert.AreNotEqual(a.ContentKey(),b.ContentKey());
+            Assert.Greater(a.ConnectedCount,0);
+            Assert.AreEqual(a.Rows.Count,a.ConnectedCount);
+        }
 
         [Test]
         public void AConnectedRowShowsWhatItIsAndWhatOneMorePointWouldMakeIt()

@@ -48,6 +48,7 @@ namespace NeonVoid.Combat.AI
 
         /// <summary>Visible candidates. Order must be stable for the decision to be deterministic.</summary>
         public readonly PerceivedActor[] Candidates;
+        public readonly int CandidateCount;
 
         /// <summary>정지 - every action denied.</summary>
         public readonly bool Stunned;
@@ -63,10 +64,12 @@ namespace NeonVoid.Combat.AI
             PerceivedActor[] candidates,
             bool stunned = false,
             bool rooted = false,
-            float speedMultiplier = 1f)
+            float speedMultiplier = 1f,
+            int candidateCount = -1)
         {
             SelfPositionXZ = selfPositionXZ;
             Candidates = candidates ?? Array.Empty<PerceivedActor>();
+            CandidateCount=candidateCount<0?Candidates.Length:Mathf.Clamp(candidateCount,0,Candidates.Length);
             Stunned = stunned;
             Rooted = rooted;
             SpeedMultiplier = float.IsNaN(speedMultiplier) ? 1f : Mathf.Clamp(speedMultiplier, 0f, 1f);
@@ -75,7 +78,7 @@ namespace NeonVoid.Combat.AI
         /// <summary>Finds a candidate by id, so a brain can keep tracking the target it chose.</summary>
         public bool TryGet(int actorId, out PerceivedActor actor)
         {
-            for (int i = 0; i < Candidates.Length; ++i)
+            for (int i = 0; i < CandidateCount; ++i)
             {
                 if (Candidates[i].ActorId != actorId)
                     continue;

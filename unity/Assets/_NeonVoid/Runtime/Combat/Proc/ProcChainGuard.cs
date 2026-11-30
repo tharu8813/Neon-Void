@@ -64,12 +64,12 @@ namespace NeonVoid.Combat.Proc
         public ProcDecision Evaluate(int effectId, int targetActorId, ProcChainPath path, long tick)
         {
             ProcEffectRule rule = RuleFor(effectId);
-            string pathText = path.ToString();
+            // Preserve a diagnostic snapshot by retaining the immutable path, not formatting it.
 
             // 1. An ordinary effect reappearing anywhere in its own chain. This is the A->B->A
             //    shape the document names, and it is reported as a cycle regardless of target.
             if (!rule.CanRetriggerItself && path.ContainsEffect(effectId))
-                return new ProcDecision(ProcVerdict.BlockedByCycle, effectId, targetActorId, pathText);
+                return ProcDecision.FromPath(ProcVerdict.BlockedByCycle, effectId, targetActorId, path);
 
             // 2. A self-chaining effect bouncing back onto a target it already struck in this
             //    chain. Chain lightning hops onward to new enemies; returning to one it just
@@ -79,24 +79,24 @@ namespace NeonVoid.Combat.Proc
             //    one lineage two effects genuinely resolve on the same enemy, and refusing the
             //    second would turn 적중 효과 발생 때마다 into once per target per branch.
             if (!rule.AllowRepeatOnSameTarget && path.ContainsEffectOnTarget(effectId, targetActorId))
-                return new ProcDecision(ProcVerdict.BlockedByRepeatOnSameTarget, effectId, targetActorId, pathText);
+                return ProcDecision.FromPath(ProcVerdict.BlockedByRepeatOnSameTarget, effectId, targetActorId, path);
 
             // 3. A self-chaining effect that reached its bound.
             if (rule.CanRetriggerItself && path.CountEffect(effectId) >= rule.MaxOccurrencesPerChain)
-                return new ProcDecision(ProcVerdict.BlockedByOccurrenceLimit, effectId, targetActorId, pathText);
+                return ProcDecision.FromPath(ProcVerdict.BlockedByOccurrenceLimit, effectId, targetActorId, path);
 
             // 4. Internal cooldown, per effect and target. This is the only guard that can stop
             //    an effect re-firing across SEPARATE chains, which no path check can see.
             if (rule.InternalCooldownTicks > 0
                 && _lastFiredTick.TryGetValue(CooldownKey(effectId, targetActorId), out long lastTick)
                 && tick - lastTick < rule.InternalCooldownTicks)
-                return new ProcDecision(ProcVerdict.BlockedByInternalCooldown, effectId, targetActorId, pathText);
+                return ProcDecision.FromPath(ProcVerdict.BlockedByInternalCooldown, effectId, targetActorId, path);
 
             // 5. Resource limit last, so it never takes the blame for a rule refusal above.
             if (path.Depth >= MaxChainDepth)
-                return new ProcDecision(ProcVerdict.BlockedByDepthBudget, effectId, targetActorId, pathText);
+                return ProcDecision.FromPath(ProcVerdict.BlockedByDepthBudget, effectId, targetActorId, path);
 
-            return new ProcDecision(ProcVerdict.Allowed, effectId, targetActorId, pathText);
+            return ProcDecision.FromPath(ProcVerdict.Allowed, effectId, targetActorId, path);
         }
 
         /// <summary>Records that the effect fired, starting its internal cooldown.</summary>

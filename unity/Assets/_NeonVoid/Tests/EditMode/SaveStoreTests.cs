@@ -494,6 +494,84 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void ValidForeignSlotHaltsWithoutTouchingSnapshotOrBackup()
+        {
+            Opened().Commit(new AddXp("xp:1", 250L));
+            var foreign = SaveDocument.NewSlot("slot-2", "foreign");
+            string text = SaveSerialization.Stamp(foreign);
+            string backup = _files.Peek(_layout.BackupPath);
+            _files.Plant(_layout.SnapshotPath, text);
+            var reopened = new SaveStore(_files, _layout);
+            Assert.AreEqual(SaveOpenVerdict.Halted, reopened.Open().Verdict);
+            Assert.AreEqual(text, _files.Peek(_layout.SnapshotPath));
+            Assert.AreEqual(backup, _files.Peek(_layout.BackupPath));
+            Assert.AreEqual(0, reopened.QuarantinedSnapshots);
+        }
+
+        [Test]
+        public void StaleWriterCannotOverwriteANewerVerifiedRevision()
+        {
+            var first = Opened();
+            var second = new SaveStore(_files, _layout);
+            Assert.IsTrue(second.Open().Usable);
+            Assert.IsTrue(first.Commit(new AddXp("xp:1", 250L)).Acknowledged);
+            string committed = _files.Peek(_layout.SnapshotPath);
+            Assert.AreEqual(SaveCommitVerdict.Refused, second.Commit(new AddXp("xp:2", 1L)).Verdict);
+            Assert.AreEqual(SaveStoreState.Halted, second.State);
+            Assert.AreEqual(committed, _files.Peek(_layout.SnapshotPath));
+        }
+
+        [Test]
+        public void DifferentCommandCannotClaimAnExistingReceipt()
+        {
+            var store = Opened();
+            Assert.IsTrue(store.Commit(new AddXp("xp:1", 250L)).Acknowledged);
+            int revision = store.Snapshot.snapshotRevision;
+            Assert.AreEqual(SaveCommitVerdict.Rejected, store.Commit(new AlwaysRefuses("xp:1")).Verdict);
+            Assert.AreEqual(revision, store.Snapshot.snapshotRevision);
+            Assert.AreEqual(250L, store.Snapshot.vaccine.permanentXp);
+        }
+
+        [Test]
+        public void ValidButWrongReplaceIsNeverAcknowledgedOrAutomaticallyOverwritten()
+        {
+            var store = Opened();
+            string previous = _files.Peek(_layout.SnapshotPath);
+            _files.ReplaceWithText = previous;
+            Assert.AreEqual(SaveCommitVerdict.Refused, store.Commit(new AddXp("xp:1", 250L)).Verdict);
+            Assert.AreEqual(SaveStoreState.Halted, store.State);
+            Assert.AreEqual(previous, _files.Peek(_layout.SnapshotPath));
+        }
+
+        [Test]
+        public void ExceptionAfterReplaceRequiresReopenAndReceiptReplay()
+        {
+            var store = Opened();
+            _files.ThrowAfterReplace = true;
+            Assert.AreEqual(SaveCommitVerdict.Refused, store.Commit(new AddXp("xp:1", 250L)).Verdict);
+            Assert.AreEqual(SaveStoreState.Halted, store.State);
+            _files.ThrowAfterReplace = false;
+            var reopened = new SaveStore(_files, _layout);
+            Assert.IsTrue(reopened.Open().Usable);
+            Assert.AreEqual(SaveCommitVerdict.AlreadyApplied, reopened.Commit(new AddXp("xp:1", 250L)).Verdict);
+            Assert.AreEqual(250L, reopened.Snapshot.vaccine.permanentXp);
+        }
+
+        [Test]
+        public void TornBackupRestorationHaltsAndRetainsOriginalBackup()
+        {
+            Opened().Commit(new AddXp("xp:1", 250L));
+            string backup = _files.Peek(_layout.BackupPath);
+            _files.Delete(_layout.SnapshotPath);
+            _files.TearWrites = true;
+            var reopened = new SaveStore(_files, _layout);
+            Assert.AreEqual(SaveOpenVerdict.Halted, reopened.Open().Verdict);
+            Assert.IsNull(reopened.Snapshot);
+            Assert.AreEqual(backup, _files.Peek(_layout.BackupPath));
+            Assert.AreEqual(SaveCommitVerdict.Refused, reopened.CreateSlot("new", "new:1").Verdict);
+        }
+
+        [Test]
         public void ASnapshotThatDoesNotVerifyIsRecoveredFromTheBackup()
         {
             // docs/04 section 5: write failed / torn → 마지막 검증된 정상 스냅샷을 복구.

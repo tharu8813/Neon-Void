@@ -57,6 +57,9 @@ namespace NeonVoid.Player
 
         /// <summary>Authoritative movement state as of the last completed tick.</summary>
         public PlayerMotionState State => _state;
+        public int DashCooldownTotalTicks => motionConfig.DashCooldownTicks;
+        public float EffectiveWalkBaseSpeed => motionConfig.MoveSpeedUnitsPerSecond +
+            (_actor != null ? _actor.BaseStats.MoveSpeedBonus : 0f);
 
         /// <summary>
         /// <see cref="IDashState"/>, so effects written against dashing can ask without this
@@ -77,6 +80,12 @@ namespace NeonVoid.Player
         /// </para>
         /// </summary>
         public event System.Action<PlayerMotionState> DashStarted;
+
+        /// <summary>Resolved motion for visual observers, never a requested displacement.</summary>
+        public event System.Action<Vector3, Vector3, bool> MotionResolved;
+
+        /// <summary>Discontinuity notification; a teleport is not a movement trail.</summary>
+        public event System.Action Teleported;
 
         /// <summary>
         /// Banks a 대시 for the next tick, in the direction the player is moving, as if the key
@@ -175,12 +184,15 @@ namespace NeonVoid.Player
             }
 
             bool wasDashing = _state.IsDashing;
+            var effectiveConfig = motionConfig;
+            effectiveConfig.MoveSpeedUnitsPerSecond = EffectiveWalkBaseSpeed;
             _state = PlayerMotionSimulation.Step(
-                _state, command, motionConfig, out Vector2 desired, speedMultiplier);
+                _state, command, effectiveConfig, out Vector2 desired, speedMultiplier);
 
             // The rising edge. A dash that is still running is not a new one.
             bool dashBegan = _state.IsDashing && !wasDashing;
 
+            Vector3 beforeMove = transform.position;
             _character.Move(new Vector3(desired.x, 0f, desired.y));
 
             // Reconcile: take the position the collider actually reached, so a wall stops the
@@ -191,6 +203,7 @@ namespace NeonVoid.Player
             // Last, so the state a listener reads is the reconciled one.
             if (dashBegan)
                 DashStarted?.Invoke(_state);
+            MotionResolved?.Invoke(beforeMove, resolved, wasDashing || dashBegan);
         }
 
         /// <summary>
@@ -224,6 +237,7 @@ namespace NeonVoid.Player
                 _character.enabled = wasEnabled;
 
             _state.PositionXZ = positionXZ;
+            Teleported?.Invoke();
         }
 
         /// <summary>

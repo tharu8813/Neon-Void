@@ -56,7 +56,7 @@ namespace NeonVoid.Combat.Projectiles
             MaxDistinctTargets = maxDistinctTargets;
         }
 
-        public int MaxDistinctTargets { get; }
+        public int MaxDistinctTargets { get; private set; }
 
         /// <summary>Distinct actors damaged so far.</summary>
         public int DamagedCount => _damagedActorIds.Count;
@@ -104,6 +104,13 @@ namespace NeonVoid.Combat.Projectiles
         /// is what the ledger tracks, so a pooled projectile must start a genuinely empty one.
         /// </summary>
         public void ResetForReuse() => _damagedActorIds.Clear();
+
+        public void ResetForReuse(int maxDistinctTargets)
+        {
+            if(maxDistinctTargets<1) throw new ArgumentOutOfRangeException(nameof(maxDistinctTargets));
+            MaxDistinctTargets=maxDistinctTargets;
+            _damagedActorIds.Clear();
+        }
 
         /// <summary>
         /// Actors damaged so far. Ordering is not guaranteed and must not be used to drive

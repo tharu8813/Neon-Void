@@ -1,3 +1,4 @@
+using NeonVoid.Presentation;
 using System.Collections.Generic;
 using NeonVoid.Core;
 using UnityEngine;
@@ -30,6 +31,12 @@ namespace NeonVoid.Combat.Skills
         private int _elapsedTicks;
         private bool _active;
         private SimulationRunner _runner;
+        private CombatSurfaceVisual _visual;
+        private NeonVoid.Combat.Projectiles.CombatEffectPool _pool;
+        internal void BindPool(NeonVoid.Combat.Projectiles.CombatEffectPool pool,SimulationRunner runner)
+        {
+            _pool=pool; _runner=runner;
+        }
 
         // Reused so a damage event allocates nothing, and so one actor with several colliders
         // inside the field is still damaged once.
@@ -53,16 +60,25 @@ namespace NeonVoid.Combat.Skills
             _schedule = schedule;
             _elapsedTicks = 0;
             _active = true;
+            _damagedThisEvent.Clear();
+            if(_visual==null) _visual=CombatSurfaceVisual.Bind(gameObject,CombatSurfaceKind.Field,_radiusUnits);
+            else _visual.Reset(CombatSurfaceKind.Field,_radiusUnits);
 
-            _runner = FindFirstObjectByType<SimulationRunner>();
+            if(_runner==null) _runner=FindFirstObjectByType<SimulationRunner>();
             if (_runner != null)
                 _runner.Register(this);
             else
+            {
                 Debug.LogError($"{name}: no SimulationRunner; this field will never burn.", this);
+                Despawn();
+            }
         }
 
         private void OnDisable()
         {
+            _active=false;
+            _owner=null;
+            _damagedThisEvent.Clear();
             if (_runner != null)
                 _runner.Unregister(this);
         }
@@ -82,18 +98,25 @@ namespace NeonVoid.Combat.Skills
             if (_schedule.DamagesOnTick(_elapsedTicks))
                 Burn();
 
+            // Presentation reads the very same elapsed tick as Burn, not a separate clock.
+            float pulse = _schedule.TickIntervalTicks > 0
+                ? 1f - Mathf.Clamp01((_elapsedTicks % _schedule.TickIntervalTicks) / 6f)
+                : 0f;
+            _visual?.SetPhase(pulse);
             _elapsedTicks++;
         }
 
         private void Burn()
         {
             _damagedThisEvent.Clear();
-            Collider[] inside = Physics.OverlapSphere(
-                transform.position, _radiusUnits, ~0, QueryTriggerInteraction.Ignore);
+            using var inside = CombatPhysicsQuery.Overlap(
+                transform.position, _radiusUnits);
 
-            for (int i = 0; i < inside.Length; ++i)
+            for (int i = 0; i < inside.Count; ++i)
             {
-                var actor = inside[i].GetComponentInParent<CombatActor>();
+                var hitCollider = inside.ColliderAt(i);
+                if (hitCollider == null) continue;
+                var actor = hitCollider.GetComponentInParent<CombatActor>();
                 if (actor == null || !actor.IsAlive)
                     continue;
                 if (_owner == null || !_owner.IsHostileTo(actor))
@@ -126,7 +149,10 @@ namespace NeonVoid.Combat.Skills
             _active = false;
             if (_runner != null)
                 _runner.Unregister(this);
-            Destroy(gameObject);
+            _owner=null;
+            _damagedThisEvent.Clear();
+            if(_pool!=null) _pool.Return(this);
+            else Destroy(gameObject);
         }
     }
 }

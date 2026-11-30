@@ -80,6 +80,7 @@ namespace NeonVoid.Plugins
         private long _runId;
         private int _screenId;
         private int _rerollsSpentOnThisScreen;
+        private readonly int[] _slotRollIndices = new int[DesignConstants.RewardCardSlots];
         private RewardConditions _conditions;
         private uint _seed;
 
@@ -150,6 +151,7 @@ namespace NeonVoid.Plugins
             _conditions = conditions;
             _seed = sessionSeed;
             _rerollsSpentOnThisScreen = 0;
+            Array.Clear(_slotRollIndices, 0, _slotRollIndices.Length);
 
             RefreshOwned();
             _screen = _roller.Deal(runId, _screenId, conditions, sessionSeed, _owned);
@@ -184,8 +186,11 @@ namespace NeonVoid.Plugins
                     "플러그인을 받을 소지 목록이 없습니다 (PluginProcDirector 미연결)");
             }
 
-            PluginGrantVerdict granted = loadout.TryGrant(card.Definition, out string why);
-            if (granted != PluginGrantVerdict.Granted)
+            // Independent grant stream: reading the preview never rolls stats or consumes RNG.
+            var grantRng = RewardRoller.StreamFor(_seed ^ 0xB73D4C91u, _runId, _screenId,
+                slot, _slotRollIndices[slot]);
+            PluginGrantVerdict granted = loadout.TryGrant(card.Definition, grantRng, out string why);
+            if (granted != PluginGrantVerdict.Granted && granted != PluginGrantVerdict.LevelledUp)
                 return Refuse(RewardVerdict.LoadoutRefused, why);
 
             // Only now. A card the loadout refused must not take the screen with it, or the
@@ -216,6 +221,7 @@ namespace NeonVoid.Plugins
             _roller.Reroll(
                 _screen, slot, _runId, _screenId, _rerollsSpentOnThisScreen, _conditions, _seed, _owned);
 
+            _slotRollIndices[slot] = _rerollsSpentOnThisScreen;
             LastRefusal = string.Empty;
             return RewardResult.Accepted(_screen.Cards[slot]);
         }
@@ -248,6 +254,9 @@ namespace NeonVoid.Plugins
                 // the pool, because taking it again is how it goes up.
                 if (loadout.IsAtMaxLevel(carried[i].ProposalId))
                     _owned.Add(carried[i].ProposalId);
+            foreach (PluginDefinition suppressed in loadout.Suppressed)
+                if (loadout.IsAtMaxLevel(suppressed.ProposalId))
+                    _owned.Add(suppressed.ProposalId);
         }
 
         private RewardResult Refuse(RewardVerdict verdict, string detail)

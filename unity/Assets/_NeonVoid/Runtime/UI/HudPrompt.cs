@@ -1,7 +1,69 @@
 using System;
+using System.Collections.Generic;
+using NeonVoid.Missions;
+using NeonVoid.Player;
 
 namespace NeonVoid.UI
 {
+    /// <summary>Read-only onboarding: no gameplay progression, rewards or persistent flags.</summary>
+    public readonly struct OnboardingHint
+    {
+        public readonly string Title, Detail;
+        public bool Visible => !string.IsNullOrEmpty(Title);
+
+        private OnboardingHint(string title, string detail)
+        {
+            Title = title;
+            Detail = detail;
+        }
+
+        public static OnboardingHint From(MissionFlowPhase? phase, AreaProgressPhase area,
+            int purified, bool canExtract, bool enabled, bool covered, string interact)
+        {
+            if (!enabled || covered || !phase.HasValue) return default;
+            switch (phase.Value)
+            {
+                case MissionFlowPhase.Hub:
+                    return new OnboardingHint("01 / 디펜더 허브",
+                        $"의뢰 터미널에 접근해 [{interact}]로 시작하세요. 성장·스킬 장착·플러그인 DB는 허브에서 이용합니다.");
+                case MissionFlowPhase.Motherboard:
+                    return new OnboardingHint("02 / 하드웨어 선택", purified > 0
+                        ? "미정화 구역의 포털 위에 서서 진입하세요. 이미 정화한 구역은 다시 입장할 수 없습니다."
+                        : "메인보드에서 난이도를 확인하고 원하는 구역 포털 위에 서세요. 처음에는 쉬운 구역을 추천합니다.");
+                case MissionFlowPhase.InArea:
+                    switch (area)
+                    {
+                        case AreaProgressPhase.Objectives:
+                            return new OnboardingHint("03 / 소목표 완료",
+                                "마우스로 조준하면 기본 공격은 자동 발사됩니다. 구역 목표를 모두 완료하면 보스가 열립니다.");
+                        case AreaProgressPhase.Boss:
+                            return new OnboardingHint("04 / 보스 격파",
+                                "바닥의 공격 예고를 보고 범위 밖으로 이동하세요. 스킬은 마나와 재사용 대기시간을 확인하세요.");
+                        case AreaProgressPhase.Purification:
+                            return new OnboardingHint("05 / 정화",
+                                "보스 격파 후 정화 콘솔 위에 서서 게이지를 채우세요. 저장이 승인되어야 정화가 확정됩니다.");
+                        case AreaProgressPhase.Purified:
+                            return canExtract ? new OnboardingHint("06 / 철수와 학습",
+                                $"철수 패드 위에서 게이지를 채운 후 [{interact}] 또는 정산 화면으로 철수를 확정하세요. 신규 일반·레어 학습은 최대 2개입니다.")
+                                : new OnboardingHint("06 / 정화 완료", "철수 가능 상태와 저장 안내를 확인하세요.");
+                    }
+                    break;
+            }
+            return default; // death/result/unknown states are owned by their existing screens
+        }
+
+        public static string MoveKeys(KeyBindingTable table)
+        {
+            if (table == null) return "WASD / 방향키";
+            var entries = new List<string>();
+            foreach (var slot in table.Slots)
+                if (slot.IsRebindable && slot.ActionName == "Move" &&
+                    !string.IsNullOrEmpty(slot.DisplayKey))
+                    entries.Add(slot.Label + " " + slot.DisplayKey);
+            return entries.Count == 0 ? "설정의 이동 키 확인" : string.Join(" · ", entries);
+        }
+    }
+
     /// <summary>What the player can do where they are standing, in one line.</summary>
     public readonly struct HudPrompt
     {

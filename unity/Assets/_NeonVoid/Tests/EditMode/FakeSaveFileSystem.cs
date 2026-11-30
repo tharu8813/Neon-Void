@@ -30,6 +30,8 @@ namespace NeonVoid.Tests
 
         /// <summary>Replace throws instead of replacing, as if the process died mid-rename.</summary>
         public bool ReplaceFails { get; set; }
+        public string ReplaceWithText { get; set; }
+        public bool ThrowAfterReplace { get; set; }
 
         /// <summary>
         /// Every write is truncated to its first half before being stored, which is what a torn
@@ -85,8 +87,9 @@ namespace NeonVoid.Tests
             if (_files.TryGetValue(destination, out string previous) && !string.IsNullOrEmpty(backup))
                 _files[backup] = previous;
 
-            _files[destination] = incoming;
+            _files[destination] = ReplaceWithText ?? incoming;
             _files.Remove(temp);
+            if (ThrowAfterReplace) throw new SaveIoException("replace outcome uncertain");
         }
 
         public void Move(string from, string to)
@@ -117,6 +120,14 @@ namespace NeonVoid.Tests
         public void Plant(string path, string contents) => _files[path] = contents;
 
         public string Peek(string path) => _files.TryGetValue(path, out string c) ? c : null;
+
+        // Explicit fixture setup only. Older tests seeded the live document without
+        // persisting it; SaveStore now rejects that disk/memory mismatch.
+        public void PersistFixture(SaveStore store)
+        {
+            store.Snapshot.Validate();
+            Plant(store.Layout.SnapshotPath, SaveSerialization.Stamp(store.Snapshot));
+        }
 
         /// <summary>
         /// Replaces one substring in a stored file. Used to change a value without breaking the

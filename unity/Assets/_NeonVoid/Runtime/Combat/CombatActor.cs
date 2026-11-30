@@ -29,12 +29,53 @@ namespace NeonVoid.Combat
         // make a projectile pass through a fresh enemy. Reset on load because Unity can skip
         // the domain reload between play sessions.
         private static ActorIdAllocator _allocator = new ActorIdAllocator();
+        private static readonly Dictionary<int, CombatActor> ActiveActors = new Dictionary<int, CombatActor>();
+        private static readonly Dictionary<int, CombatActor[]> HostilesByTeam = new Dictionary<int, CombatActor[]>();
+        public static long ActiveRosterRevision { get; private set; }
+
+        private static void InvalidateRoster()
+        {
+            ActiveRosterRevision++;
+            HostilesByTeam.Clear();
+        }
+
+        /// <summary>Only enabled actors; dead actors remain registered until disabled.
+        /// This is an ID lookup, not a spatial query or an alive/hostile decision.</summary>
+        public static bool TryFindActive(int actorId, out CombatActor actor)
+        {
+            if (ActiveActors.TryGetValue(actorId, out actor) && actor != null && actor.isActiveAndEnabled)
+                return true;
+            actor = null;
+            return false;
+        }
+
+        /// <summary>Build one sorted hostile snapshot per team and roster revision.
+        /// Callers own their destination; no mutable shared collection escapes.</summary>
+        public static void CopyActiveHostiles(int team, List<CombatActor> destination)
+        {
+            if (!HostilesByTeam.TryGetValue(team, out CombatActor[] snapshot))
+            {
+                var candidates = new List<CombatActor>();
+                foreach (var actor in ActiveActors.Values)
+                    if (actor != null && actor.isActiveAndEnabled && actor.TeamId != team)
+                        candidates.Add(actor);
+                candidates.Sort((a,b) => a.ActorId.CompareTo(b.ActorId));
+                snapshot = candidates.ToArray();
+                HostilesByTeam.Add(team, snapshot);
+            }
+            destination.Clear();
+            destination.AddRange(snapshot);
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetAllocator()
         {
             _allocator = new ActorIdAllocator();
+            ActiveActors.Clear();
+            HostilesByTeam.Clear();
+            ActiveRosterRevision = 0;
             _runCombatSeed = DefaultRunCombatSeed;
+            AnyDamageTaken = null;
         }
 
         /// <summary>Used until a mission supplies the run's own combat seed.</summary>
@@ -182,6 +223,9 @@ namespace NeonVoid.Combat
         /// <summary>Raised for every landed hit, for HUD and VFX. Read-only information.</summary>
         public event Action<CombatActor, DamageOutcome> DamageTaken;
 
+        /// <summary>Presentation observation of all actors, including dynamically spawned ones.</summary>
+        public static event Action<CombatActor, DamageOutcome> AnyDamageTaken;
+
         /// <summary>
         /// Raised on the <b>attacker</b> when one of its hits lands, which is what plugin
         /// triggers are written against: docs/03 phrases them as 탄환 적중 시 and 타격 시,
@@ -233,7 +277,7 @@ namespace NeonVoid.Combat
             _caps = StatCaps.Draft();
             _health = HealthPool.Full(_baseStats.MaxHealth);
             _status = new StatusContainer(StatusCatalog.Draft());
-            _mana = ManaPool.Starting();
+            _mana = ManaPool.ForStats(_baseStats);
             _skills = new SkillLoadout();
             _lifestealPolicy = LifestealPolicy.Draft();
             _statsDirty = true;
@@ -241,6 +285,8 @@ namespace NeonVoid.Combat
 
         private void OnEnable()
         {
+            ActiveActors[ActorId] = this;
+            InvalidateRoster();
             _runner = _runner != null ? _runner : FindFirstObjectByType<SimulationRunner>();
             if (_runner == null)
             {
@@ -252,6 +298,11 @@ namespace NeonVoid.Combat
 
         private void OnDisable()
         {
+            if (ActiveActors.TryGetValue(ActorId, out var registered) && ReferenceEquals(registered, this))
+            {
+                ActiveActors.Remove(ActorId);
+                InvalidateRoster();
+            }
             if (_runner != null)
                 _runner.Unregister(this);
         }
@@ -323,6 +374,7 @@ namespace NeonVoid.Combat
                 Shields, _runner != null ? _runner.TickIndex : 0L);
 
             DamageTaken?.Invoke(this, outcome);
+            AnyDamageTaken?.Invoke(this, outcome);
 
             if (outcome.Killed)
                 Died?.Invoke(this);
@@ -493,7 +545,12 @@ namespace NeonVoid.Combat
         /// </summary>
         public void Configure(int newTeamId, in CombatStats newBaseStats)
         {
-            teamId = newTeamId;
+            if (teamId != newTeamId)
+            {
+                teamId = newTeamId;
+                if (ActiveActors.TryGetValue(ActorId, out var registered) && ReferenceEquals(registered, this))
+                    InvalidateRoster();
+            }
             _baseStats = newBaseStats;
 
             try
@@ -507,6 +564,10 @@ namespace NeonVoid.Combat
             }
 
             _health = HealthPool.Full(_baseStats.MaxHealth);
+            // Keep an existing deficit on reconfiguration; full pools stay full.
+            float deficit = Mathf.Max(0f, _mana.Max - _mana.Current);
+            _mana = ManaPool.ForStats(_baseStats);
+            _mana.Current = Mathf.Max(0f, _mana.Max - deficit);
             _statsDirty = true;
         }
 
@@ -534,7 +595,7 @@ namespace NeonVoid.Combat
             }
 
             _health = HealthPool.Full(_baseStats.MaxHealth);
-            _mana = ManaPool.Starting();
+            _mana = ManaPool.ForStats(_baseStats);
             _status.Clear();
             _statsDirty = true;
 

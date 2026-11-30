@@ -47,12 +47,12 @@ namespace NeonVoid.Combat.AI
     /// 피할 수 있는 텔레그래프, and an attack that re-aimed at the player on the tick it resolved
     /// would be unavoidable no matter how long its warning was - the warning would be showing one
     /// place and hitting another. So the origin and the facing are captured at the start of the
-    /// telegraph and held, which also makes the stored <see cref="CurrentTelegraph"/> the exact
+    /// telegraph and held, which also makes the stored <see cref="TryGetTelegraph"/> the exact
     /// volume that will resolve.
     /// </para>
     /// <para>
     /// <b>No VFX, and the judgement does not want any.</b> docs/01 requires that removing a boss's
-    /// effects and sounds leave the combat judgement identical. Here there is nothing to remove:
+    /// effects and sounds leave the combat judgement identical. Presentation is independent:
     /// the shape is <see cref="BossPattern"/>'s numbers and the resolution reads them.
     /// </para>
     /// <para>
@@ -75,6 +75,7 @@ namespace NeonVoid.Combat.AI
         [SerializeField, Min(1f)] private float aimRangeUnits = 30f;
 
         private readonly List<CombatActor> _hostiles = new List<CombatActor>();
+        private long _hostileRevision = -1;
 
         private SimulationRunner _runner;
         private BossPatternCycle _cycle;
@@ -128,6 +129,7 @@ namespace NeonVoid.Combat.AI
         {
             boss = bossActor;
             target = aimAt;
+            RefreshHostiles();
         }
 
         private void Awake()
@@ -157,28 +159,24 @@ namespace NeonVoid.Combat.AI
 
         private void OnDisable()
         {
+            _hostiles.Clear();
+            _hostileRevision = -1;
             if (_runner != null)
                 _runner.Unregister(this);
         }
 
-        /// <summary>
-        /// Rebuilds the list of actors this boss may hit. On enable rather than per tick, like
-        /// <see cref="EnemyAgent.RefreshKnownActors"/>: scanning the scene per boss per tick is
-        /// quadratic, and the roster of a boss room does not change mid-fight.
-        /// </summary>
-        public void RefreshHostiles()
-        {
-            _hostiles.Clear();
-            if (boss == null)
-                return;
+        /// <summary>Compatibility hook: refresh the shared roster on the next use.</summary>
+        public void RefreshHostiles() => _hostileRevision = -1;
 
-            CombatActor[] everyActor = FindObjectsByType<CombatActor>(FindObjectsSortMode.None);
-            for (int i = 0; i < everyActor.Length; ++i)
-            {
-                if (boss.IsHostileTo(everyActor[i]))
-                    _hostiles.Add(everyActor[i]);
-            }
+        private void EnsureHostiles()
+        {
+            if (boss == null || _hostileRevision == CombatActor.ActiveRosterRevision) return;
+            CombatActor.CopyActiveHostiles(boss.TeamId, _hostiles);
+            _hostileRevision = CombatActor.ActiveRosterRevision;
         }
+
+        private bool ValidHostile(CombatActor actor) =>
+            actor != null && actor.isActiveAndEnabled && actor.IsAlive && boss.IsHostileTo(actor);
 
         int ISimulationTickReceiver.TickOrder => SimulationRunner.Order.Actors;
 
@@ -242,7 +240,13 @@ namespace NeonVoid.Combat.AI
                 _hasGimmickTelegraph = true;
                 TelegraphBegan?.Invoke(_gimmickTelegraph);
             }
-            else if (!_cycle.IsGimmickTelegraphing)
+            else if (_cycle.IsGimmickTelegraphing)
+            {
+                _gimmickTelegraph = new BossTelegraph(
+                    _gimmickTelegraph.Pattern, _gimmickTelegraph.OriginXZ, _gimmickTelegraph.FacingXZ,
+                    _cycle.GimmickTelegraphProgress, true);
+            }
+            else
             {
                 _hasGimmickTelegraph = false;
             }
@@ -267,7 +271,7 @@ namespace NeonVoid.Combat.AI
             if (pattern.Shape == BossPatternShape.Ring)
                 return new BossTelegraph(pattern, origin, Vector2.zero, 0f, isGimmick);
 
-            CombatActor aimAt = target != null && target.IsAlive ? target : NearestHostile(origin);
+            CombatActor aimAt = ValidHostile(target) ? target : NearestHostile(origin);
             Vector2 facing;
             if (aimAt != null)
             {
@@ -286,18 +290,19 @@ namespace NeonVoid.Combat.AI
 
         private CombatActor NearestHostile(Vector2 originXZ)
         {
+            EnsureHostiles();
             CombatActor nearest = null;
             float nearestSqr = aimRangeUnits * aimRangeUnits;
 
             for (int i = 0; i < _hostiles.Count; ++i)
             {
                 CombatActor candidate = _hostiles[i];
-                if (candidate == null || !candidate.IsAlive)
+                if (!ValidHostile(candidate))
                     continue;
 
                 Vector3 at = candidate.transform.position;
                 float distanceSqr = new Vector2(at.x - originXZ.x, at.z - originXZ.y).sqrMagnitude;
-                if (distanceSqr > nearestSqr)
+                if (distanceSqr > nearestSqr || (distanceSqr == nearestSqr && nearest != null))
                     continue;
 
                 nearestSqr = distanceSqr;
@@ -316,11 +321,12 @@ namespace NeonVoid.Combat.AI
         /// </summary>
         private void Resolve(in BossTelegraph telegraph)
         {
+            EnsureHostiles();
             int hits = 0;
             for (int i = 0; i < _hostiles.Count; ++i)
             {
                 CombatActor victim = _hostiles[i];
-                if (victim == null || !victim.IsAlive)
+                if (!ValidHostile(victim))
                     continue;
 
                 Vector3 at = victim.transform.position;

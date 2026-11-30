@@ -30,6 +30,18 @@ namespace NeonVoid.Tests
         private static PerceivedActor Alive(int id, float x, float z) =>
             new PerceivedActor(id, new Vector2(x, z), true);
 
+        [Test]
+        public void PerceptionUsesOnlyValidPrefixOfReusedBuffer()
+        {
+            var state=EnemyBrainState.Fresh();
+            var buffer=new[]{Alive(Player,5f,0f),Alive(OtherPlayer,1f,0f)};
+            var perception=new EnemyPerception(Vector2.zero,buffer,candidateCount:1);
+            Assert.IsFalse(perception.TryGet(OtherPlayer,out _));
+            Assert.AreEqual(Player,EnemyBrain.Decide(ref state,perception,Config()).TargetActorId);
+            var empty=new EnemyPerception(Vector2.zero,buffer,candidateCount:0);
+            Assert.IsFalse(EnemyBrain.Decide(ref state,empty,Config()).HasTarget);
+        }
+
         // --- targeting ---------------------------------------------------------------------
 
         [Test]

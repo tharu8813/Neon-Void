@@ -1,0 +1,235 @@
+using NeonVoid.Combat;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace NeonVoid.Presentation
+{
+    public enum CombatBurstKind { Chain, Explosion, Cone, Blink, Heal, Shield, Cleanse, LockOn }
+
+    /// <summary>
+    /// Bounded, world-space cast/proc cues owned by the caster. These are decorative
+    /// activation outlines, not a second hit test or a persistent status indicator.
+    /// </summary>
+    [DisallowMultipleComponent]
+    [RequireComponent(typeof(CombatActor))]
+    public sealed class CombatBurstVisual : MonoBehaviour
+    {
+        public const int Capacity = 24;
+        public const int ArcSegments = 48;
+        public const float Lifetime = 0.24f;
+
+        private sealed class Slot
+        {
+            public LineRenderer Line;
+            public float Started;
+            public Color Color;
+        }
+
+        private readonly Slot[] _slots = new Slot[Capacity];
+        private CombatActor _owner;
+        private Material _material;
+        private int _next;
+        public int AllocatedCount { get; private set; }
+        public int EmittedCount { get; private set; }
+        public CombatBurstKind LastKind { get; private set; }
+
+        private void Awake() => _owner = GetComponent<CombatActor>();
+        private void OnEnable() => _owner.Died += OnDeath;
+        private void OnDisable()
+        {
+            if (_owner != null) _owner.Died -= OnDeath;
+            Clear();
+        }
+
+        private void OnDeath(CombatActor actor) => Clear();
+
+        public void Clear()
+        {
+            foreach (Slot slot in _slots)
+                if (slot != null && slot.Line != null) slot.Line.enabled = false;
+        }
+
+        private static CombatBurstVisual For(CombatActor owner)
+        {
+            if (owner == null || !owner.IsAlive || !owner.gameObject.activeInHierarchy)
+                return null;
+            var pool = owner.GetComponent<CombatBurstVisual>();
+            if (pool == null) pool = owner.gameObject.AddComponent<CombatBurstVisual>();
+            return pool.isActiveAndEnabled ? pool : null;
+        }
+
+        public static void Link(CombatActor owner, CombatBurstKind kind, Vector3 from, Vector3 to)
+        {
+            var pool = For(owner);
+            if (pool == null || (to-from).sqrMagnitude <= 1e-6f) return;
+            int segments = kind == CombatBurstKind.Chain ? 8 : 1;
+            Slot slot = pool.Acquire(kind, segments+1, false);
+            if (slot == null) return;
+            Vector3 direction = to-from;
+            Vector3 side = Vector3.Cross(Vector3.up, direction).normalized;
+            float width = Mathf.Min(0.22f, direction.magnitude * 0.12f);
+            for (int i=0; i<=segments; i++)
+            {
+                float t=i/(float)segments;
+                float zigzag=i==0 || i==segments ? 0f : (i%2==0 ? -width : width);
+                slot.Line.SetPosition(i,Vector3.Lerp(from,to,t)+side*zigzag);
+            }
+        }
+
+        public static void Ring(CombatActor owner, CombatBurstKind kind, Vector3 center, float radius)
+        {
+            if (!ValidRadius(radius)) return;
+            var pool=For(owner);
+            if (pool==null) return;
+            pool.DrawRing(kind,center,radius);
+        }
+
+        public static void Blink(CombatActor owner, Vector3 from, Vector3 to)
+        {
+            if ((from-to).sqrMagnitude<=1e-6f) return;
+            var pool=For(owner);
+            if (pool==null) return;
+            pool.DrawRing(CombatBurstKind.Blink,from,0.65f);
+            pool.DrawRing(CombatBurstKind.Blink,to,0.90f);
+        }
+
+        public static void Cone(CombatActor owner, Vector3 center, Vector2 facing, float radius, float halfAngle)
+        {
+            if (!ValidRadius(radius) || float.IsNaN(halfAngle) || halfAngle<=0f) return;
+            var pool=For(owner);
+            if (pool==null) return;
+            if (halfAngle>=180f || facing.sqrMagnitude<=1e-8f)
+            {
+                pool.DrawRing(CombatBurstKind.Cone,center,radius);
+                return;
+            }
+
+            Slot slot=pool.Acquire(CombatBurstKind.Cone,ArcSegments+2,true);
+            if (slot==null) return;
+            float angle=Mathf.Atan2(facing.y,facing.x);
+            float half=halfAngle*Mathf.Deg2Rad;
+            center.y-=0.35f;
+            slot.Line.SetPosition(0,center);
+            for(int i=0;i<=ArcSegments;i++)
+            {
+                float a=angle-half+2f*half*i/ArcSegments;
+                slot.Line.SetPosition(i+1,center+new Vector3(Mathf.Cos(a)*radius,0f,Mathf.Sin(a)*radius));
+            }
+        }
+
+        private static bool ValidRadius(float radius) =>
+            radius>0f && !float.IsNaN(radius) && !float.IsInfinity(radius);
+
+        private void DrawRing(CombatBurstKind kind,Vector3 center,float radius)
+        {
+            Slot slot=Acquire(kind,ArcSegments,true);
+            if(slot==null) return;
+            center.y-=0.35f;
+            for(int i=0;i<ArcSegments;i++)
+            {
+                float a=2f*Mathf.PI*i/ArcSegments;
+                // Shield and cleanse use angular outlines, unlike the circular heal cue.
+                if(kind==CombatBurstKind.Shield || kind==CombatBurstKind.Cleanse)
+                {
+                    int sides=kind==CombatBurstKind.Shield ? 6 : 4;
+                    float sector=2f*Mathf.PI/sides;
+                    float local=(a+sector*0.5f)%sector-sector*0.5f;
+                    float r=radius*Mathf.Cos(sector*0.5f)/Mathf.Cos(local);
+                    slot.Line.SetPosition(i,center+new Vector3(Mathf.Cos(a)*r,0f,Mathf.Sin(a)*r));
+                }
+                else
+                    slot.Line.SetPosition(i,center+new Vector3(Mathf.Cos(a)*radius,0f,Mathf.Sin(a)*radius));
+            }
+        }
+
+        private Slot Acquire(CombatBurstKind kind,int count,bool loop)
+        {
+            if(_material==null)
+            {
+                Shader shader=Resources.Load<Shader>("NeonVoidCombatCue");
+                if(shader==null)
+                {
+                    Debug.LogError("Missing combat burst cue shader.",this);
+                    enabled=false;
+                    return null;
+                }
+                _material=new Material(shader){name="Combat burst cues (runtime)"};
+            }
+
+            // Reuse an inactive slot first; under saturation overwrite a bounded round-robin slot.
+            int limit=Mathf.Min(Capacity,PresentationOptions.BurstLimit);
+            int index=_next%limit;
+            for(int i=0;i<limit;i++)
+            {
+                int candidate=(index+i)%limit;
+                if(_slots[candidate]==null || !_slots[candidate].Line.enabled)
+                {
+                    index=candidate;
+                    break;
+                }
+            }
+            _next=(index+1)%limit;
+            Slot slot=_slots[index];
+            if(slot==null)
+            {
+                var go=new GameObject("Combat burst cue");
+                go.transform.SetParent(transform,false);
+                var line=go.AddComponent<LineRenderer>();
+                line.useWorldSpace=true;
+                line.sharedMaterial=_material;
+                line.shadowCastingMode=ShadowCastingMode.Off;
+                line.receiveShadows=false;
+                slot=new Slot{Line=line};
+                _slots[index]=slot;
+                AllocatedCount++;
+            }
+            slot.Started=Time.time;
+            slot.Color=ColorOf(kind);
+            slot.Line.positionCount=count;
+            slot.Line.loop=loop;
+            slot.Line.startColor=slot.Line.endColor=slot.Color;
+            slot.Line.widthMultiplier=kind==CombatBurstKind.Chain ? 0.12f : 0.085f;
+            slot.Line.enabled=true;
+            LastKind=kind;
+            EmittedCount++;
+            return slot;
+        }
+
+        private static Color ColorOf(CombatBurstKind kind)
+        {
+            switch(kind)
+            {
+                case CombatBurstKind.Chain: return new Color(0.68f,0.80f,1f,1f);
+                case CombatBurstKind.Explosion: return new Color(1f,0.56f,0.25f,1f);
+                case CombatBurstKind.Heal: return new Color(0.48f,1f,0.68f,1f);
+                case CombatBurstKind.Shield: return new Color(0.47f,0.77f,1f,1f);
+                case CombatBurstKind.Cleanse: return new Color(0.91f,0.94f,1f,1f);
+                case CombatBurstKind.Blink: return new Color(0.70f,0.54f,1f,1f);
+                default: return new Color(0.44f,0.95f,1f,1f);
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if(!_owner.IsAlive) { Clear(); return; }
+            for(int i=0;i<_slots.Length;i++)
+            {
+                Slot slot=_slots[i];
+                if(slot==null || !slot.Line.enabled) continue;
+                if(i>=PresentationOptions.BurstLimit) {slot.Line.enabled=false; continue;}
+                float age=(Time.time-slot.Started)/Lifetime;
+                if(age>=1f) { slot.Line.enabled=false; continue; }
+                Color c=slot.Color;
+                if (!PresentationOptions.ReducedMotion) c.a*=1f-Mathf.Clamp01(age);
+                slot.Line.startColor=slot.Line.endColor=c;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            foreach(Slot slot in _slots)
+                if(slot!=null && slot.Line!=null) Destroy(slot.Line.gameObject);
+            if(_material!=null) Destroy(_material);
+        }
+    }
+}
