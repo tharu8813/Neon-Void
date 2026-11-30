@@ -200,7 +200,7 @@ namespace NeonVoid.Combat.AI
             // Fed in rather than read by the cycle, which has no Unity types to read it with.
             if (_cycle.ReportHealthFraction(boss.Health.Max > 0f ? boss.Health.Current / boss.Health.Max : 1f))
             {
-                Debug.Log($"{name}: {_cycle.Phase}. 오버클럭 중 속도 증가, 대신 냉각 창.", this);
+                Debug.Log($"{name}: {_cycle.PhaseProfile.Name}. 공격 주기 변화, 이후 반격 기회.", this);
                 PhaseChanged?.Invoke(_cycle.Phase);
             }
 

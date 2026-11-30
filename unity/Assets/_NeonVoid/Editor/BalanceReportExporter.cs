@@ -88,6 +88,7 @@ namespace NeonVoid.EditorTools
             float cap=StatCaps.Draft().MaxAttacksPerSecond;
             var hits=new StringBuilder("build,investment_points,target,hp,armor,magic_resistance,expected_hit,interval_ticks,dps_full_uptime,ttk_seconds\n");
             var bosses=new StringBuilder("hardware,boss,pattern,warning_ticks,recovery_ticks,damage_type,damage_vs_base\n");
+            var phases=new StringBuilder("hardware,phase,health_threshold,warning_percent,recovery_percent,gimmick_interval_percent,patterns_per_cooling,cooling_ticks\n");
             var areas=new StringBuilder("build,hardware,seed,effective_seed,normal,elite,objectives,dwell_seconds,combat_seconds_full_uptime,fast_scenario_seconds,slow_scenario_seconds,fast_vs_target,slow_vs_target,purified_before,actual_full_clear_xp,generator_version\n");
             var encounters=new StringBuilder("hardware,role,purified_before,elite,hp,attack_damage,attack_mode,projectiles,warning_ticks,recovery_ticks,attack_interval_ticks,damage_per_projectile_vs_base,all_projectiles_damage_vs_base,base_basic_dps,base_ttk_seconds,kill_xp\n");
             var growth=new StringBuilder("areas,nominal_mission_xp,nominal_mission_level,vaccine_xp_success,starting_vaccine_level,earned_points\n");
@@ -108,6 +109,9 @@ namespace NeonVoid.EditorTools
             foreach(var hardware in HardwareIds.All)
             {
                 var cycle=AreaWorldBuilder.CycleFor(hardware);
+                var phase=cycle.PhaseProfile;
+                Row(phases,hardware,phase.Name,N(phase.HealthThreshold),phase.WarningPercent,
+                    phase.RecoveryPercent,phase.GimmickIntervalPercent,phase.PatternsPerCooling,phase.CoolingTicks);
                 var boss=AreaWorldBuilder.GeneratedBossStats(hardware,0);
                 for(int i=0;i<cycle.PatternCount;i++) WritePattern(bosses,hardware,cycle.PatternAt(i),boss);
                 WritePattern(bosses,hardware,cycle.Gimmick,boss);
@@ -214,6 +218,7 @@ namespace NeonVoid.EditorTools
             }
             File.WriteAllText(Path.Combine(output,"dps.csv"),hits.ToString());
             File.WriteAllText(Path.Combine(output,"boss-patterns.csv"),bosses.ToString());
+            File.WriteAllText(Path.Combine(output,"boss-phases.csv"),phases.ToString());
             File.WriteAllText(Path.Combine(output,"area-scenarios.csv"),areas.ToString());
             File.WriteAllText(Path.Combine(output,"generated-encounters.csv"),encounters.ToString());
             File.WriteAllText(Path.Combine(output,"growth.csv"),growth.ToString());

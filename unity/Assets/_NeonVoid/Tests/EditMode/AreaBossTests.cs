@@ -54,6 +54,45 @@ namespace NeonVoid.Tests
             }
         }
 
+        [TestCase(HardwareId.Cpu, 0.50f, 3, 150)]
+        [TestCase(HardwareId.Gpu, 0.55f, 4, 180)]
+        [TestCase(HardwareId.Ram, 0.60f, 2, 120)]
+        [TestCase(HardwareId.Ssd, 0.45f, 4, 210)]
+        [TestCase(HardwareId.Hdd, 0.40f, 2, 240)]
+        public void EachBossUsesItsOwnPhaseThresholdAndCounterattackWindow(
+            HardwareId hardware, float threshold, int patterns, int coolingTicks)
+        {
+            var cycle = AreaWorldBuilder.CycleFor(hardware);
+            for (int i = 0; i < BossPatternCycle.DraftEntranceTicks; ++i) cycle.Tick();
+            Assert.AreEqual(BossPhase.Fighting, cycle.Phase);
+            Assert.AreEqual(threshold, cycle.PhaseProfile.HealthThreshold);
+            Assert.IsFalse(cycle.ReportHealthFraction(threshold + 0.01f));
+            int activeWarning = cycle.TicksLeftInActivity;
+            Assert.IsTrue(cycle.ReportHealthFraction(threshold));
+            Assert.AreEqual(activeWarning, cycle.TicksLeftInActivity,
+                "a displayed warning must never be shortened mid-telegraph");
+            Assert.IsFalse(cycle.ReportHealthFraction(1f));
+            Assert.IsFalse(cycle.ReportHealthFraction(0.1f));
+            for (int i = 0; i < cycle.PatternCount; ++i)
+            {
+                int expected = Math.Max(BossPattern.MinTelegraphTicks,
+                    (cycle.PatternAt(i).TelegraphTicks * cycle.PhaseProfile.WarningPercent + 50) / 100);
+                Assert.AreEqual(expected, cycle.EffectiveTelegraphTicks(i));
+            }
+
+            int resolved = 0;
+            for (int i = 0; i < 3000 && !cycle.IsCooling; ++i)
+                if (cycle.Tick().ResolvedPatternIndex >= 0) resolved++;
+            Assert.IsTrue(cycle.IsCooling);
+            Assert.AreEqual(patterns, resolved);
+            Assert.AreEqual(coolingTicks, cycle.TicksLeftInActivity);
+            for (int i = 0; i < coolingTicks; ++i)
+                Assert.AreEqual(-1, cycle.Tick().ResolvedPatternIndex);
+            Assert.IsTrue(cycle.IsTelegraphing);
+            cycle.Finish();
+            Assert.IsFalse(cycle.ReportHealthFraction(0f));
+        }
+
         [Test]
         public void NoTwoAreasShareAPattern()
         {

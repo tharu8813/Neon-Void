@@ -54,7 +54,8 @@ namespace NeonVoid.Combat.AI
         /// </summary>
         public static BossPatternCycle RenderObserver() =>
             new BossPatternCycle(
-                RenderObserverPatterns(), LaserSweep(), DraftRenderObserverSweepIntervalTicks);
+                RenderObserverPatterns(), LaserSweep(), DraftRenderObserverSweepIntervalTicks,
+                new BossPhaseProfile("고속 렌더링", 0.55f, 80, 55, 65, 4, 180));
 
         public static BossPattern[] RenderObserverPatterns() => new[]
         {
@@ -155,7 +156,8 @@ namespace NeonVoid.Combat.AI
         /// verbs are 진위 구분·적응 and its danger is 환영/재배열/재생성.
         /// </summary>
         public static BossPatternCycle MemoryLich() =>
-            new BossPatternCycle(MemoryLichPatterns(), MemoryRegrowth(), DraftMemoryLichRegenIntervalTicks);
+            new BossPatternCycle(MemoryLichPatterns(), MemoryRegrowth(), DraftMemoryLichRegenIntervalTicks,
+                new BossPhaseProfile("메모리 재배열", 0.60f, 90, 80, 55, 2, 120));
 
         public static BossPattern[] MemoryLichPatterns() => new[]
         {
@@ -252,7 +254,8 @@ namespace NeonVoid.Combat.AI
         /// </summary>
         public static BossPatternCycle StreamInterceptor() =>
             new BossPatternCycle(
-                StreamInterceptorPatterns(), ShortLoopField(), DraftStreamInterceptorLoopIntervalTicks);
+                StreamInterceptorPatterns(), ShortLoopField(), DraftStreamInterceptorLoopIntervalTicks,
+                new BossPhaseProfile("고속 전송", 0.45f, 75, 45, 70, 4, 210));
 
         public static BossPattern[] StreamInterceptorPatterns() => new[]
         {
@@ -349,7 +352,8 @@ namespace NeonVoid.Combat.AI
         /// </summary>
         public static BossPatternCycle SectorColossus() =>
             new BossPatternCycle(
-                SectorColossusPatterns(), DebrisFall(), DraftSectorColossusDebrisIntervalTicks);
+                SectorColossusPatterns(), DebrisFall(), DraftSectorColossusDebrisIntervalTicks,
+                new BossPhaseProfile("헤드 과부하", 0.40f, 100, 75, 50, 2, 240));
 
         public static BossPattern[] SectorColossusPatterns() => new[]
         {
