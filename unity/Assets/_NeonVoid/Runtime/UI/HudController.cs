@@ -172,6 +172,7 @@ namespace NeonVoid.UI
         private Button _extractConfirm;
         private Button _extractCancel;
         private string _extractSignature = string.Empty;
+        private HardwareAreaRuntime _drawnExtractArea;
 
         /// <summary>
         /// Set when the player answers 계속 탐색, cleared when they step off the pad. Without it
@@ -982,6 +983,7 @@ namespace NeonVoid.UI
 
             Sound(AudioCue.UiClick);
             SettingsOpen = false;
+            _settingsRows?.Clear();
             _settingsClosedFrame = Time.frameCount;
             if (_runner != null) _runner.SetPaused(this, false);
             Capture = KeyCapture.Idle;
@@ -1264,6 +1266,8 @@ namespace NeonVoid.UI
         {
             Sound(AudioCue.UiClick);
             SkillScreenOpen = false;
+            _skillSlotRow?.Clear();
+            _skillPool?.Clear();
             _skillSignature = string.Empty;
             SuspendCombatInput(false);
         }
@@ -1371,18 +1375,20 @@ namespace NeonVoid.UI
                 var panel = new VisualElement();
                 panel.AddToClassList("skill-slot");
                 Toggle(panel, SkillSlotChosen, i == _chosenSlot);
-                var select = new Button(() => ChooseSkillSlot(slot))
+                var select = new Button()
                 {
                     text = $"[{SkillKey(i)}] " + (i == _chosenSlot ? "선택 중" : "선택"),
                     name = $"skillSelect{i}",
                 };
+                BindDynamicClick(select, () => CanUseGameplayModal && SkillScreenOpen, () => ChooseSkillSlot(slot));
                 select.AddToClassList("skill-slot__select");
                 panel.Add(select);
                 panel.Add(Line("skill-slot__name", asset != null ? asset.DisplayName : "비어 있음"));
                 panel.Add(Line("skill-row__detail", asset != null ? SkillPresentation.RoleName(asset.Shape.Kind) : "미장착"));
                 if (asset != null && i == _chosenSlot)
                 {
-                    var clear = new Button(() => EquipSkill(SkillSlots.Empty)) { text = "장착 해제" };
+                    var clear = new Button() { text = "장착 해제" };
+                    BindDynamicClick(clear, () => CanUseGameplayModal && SkillScreenOpen && _chosenSlot == slot, () => EquipSkill(SkillSlots.Empty));
                     clear.AddToClassList("skill-slot__clear");
                     clear.SetEnabled(CanEditSkills);
                     panel.Add(clear);
@@ -1415,17 +1421,18 @@ namespace NeonVoid.UI
             foreach (SkillAsset asset in visible)
             {
                 int inSlot = SkillSlots.IndexOf(equipped, asset.DocumentKey);
-                var item = new Button(() =>
-                {
-                    _previewSkillKey = asset.DocumentKey;
-                    Show(_skillMessage, false);
-                    DrawSkillScreen();
-                })
+                var item = new Button()
                 {
                     name = "skillChoice_" + asset.DocumentKey,
                     text = asset.DisplayName + (inSlot >= 0 ? $"  [{SkillKey(inSlot)}]" : "") +
                         "\n" + SkillPresentation.Summary(asset, stats),
                 };
+                BindDynamicClick(item, () => CanUseGameplayModal && SkillScreenOpen, () =>
+                {
+                    _previewSkillKey = asset.DocumentKey;
+                    Show(_skillMessage, false);
+                    DrawSkillScreen();
+                });
                 item.AddToClassList("terminal-picker");
                 item.AddToClassList("skill-browser-item");
                 item.EnableInClassList("terminal-picker--selected", selected == asset);
@@ -1571,6 +1578,8 @@ namespace NeonVoid.UI
         public void CloseDatabaseScreen()
         {
             _databaseOpen = false;
+            _databaseSlots?.Clear();
+            _databaseFilters?.Clear();
             SuspendCombatInput(false);
             _drawnDatabaseRows = null;
             Show(_databaseScreen, false);
@@ -1644,17 +1653,18 @@ namespace NeonVoid.UI
             for (int i = first; i < last; i++)
             {
                 PluginDatabaseRow row = rows[i];
-                var button = new Button(() =>
-                {
-                    _databaseSelectedId = row.InstanceId;
-                    _drawnDatabaseRows = null;
-                    DrawDatabase();
-                })
+                var button = new Button()
                 {
                     text = row.Name + " · " + row.LevelLabel + "\n" +
                         row.GradeLabel + " · " + PluginDatabaseSheet.LabelOf(row.Holding),
                     name = "databaseChoice" + i,
                 };
+                BindDynamicClick(button, () => CanUseGameplayModal && DatabaseOpen, () =>
+                {
+                    _databaseSelectedId = row.InstanceId;
+                    _drawnDatabaseRows = null;
+                    DrawDatabase();
+                });
                 button.AddToClassList("terminal-picker");
                 button.AddToClassList("database-picker");
                 button.EnableInClassList("terminal-picker--selected", row.InstanceId == _databaseSelectedId);
@@ -1722,11 +1732,12 @@ namespace NeonVoid.UI
 
         private void AddDatabaseFilter(VisualElement parent, PluginHolding? holding, string label)
         {
-            var button = new Button(() =>
+            var button = new Button() { text = label };
+            BindDynamicClick(button, () => CanUseGameplayModal && DatabaseOpen, () =>
             {
                 _databaseFilter = holding;
                 ResetDatabaseBrowse();
-            }) { text = label };
+            });
             button.AddToClassList("database-filter");
             button.EnableInClassList("database-filter--selected", _databaseFilter == holding);
             parent.Add(button);
@@ -1761,7 +1772,9 @@ namespace NeonVoid.UI
                 // Stepped off the pad: the refusal to extract is spent, and the screen may open
                 // again the next time they stand on it.
                 _extractDismissed = false;
+                _drawnExtractArea = null;
                 _extractSignature = string.Empty;
+                _extractSlots?.Clear();
                 Show(_extractScreen, false);
                 return;
             }
@@ -1781,10 +1794,13 @@ namespace NeonVoid.UI
             SetText(_extractNote, note);
 
             string signature =
-                $"{learning.Candidates.Count}|{learning.ChosenCount}|{note}|{standing.name}";
-            if (signature == _extractSignature)
+                $"{learning.Candidates.Count}|{learning.ChosenCount}|{note}";
+            foreach (var candidate in learning.Candidates)
+                signature += $"|{candidate.DocumentKey}:{candidate.ProposalId}:{candidate.Rarity}:{learning.IsChosen(candidate.DocumentKey)}";
+            if (ReferenceEquals(_drawnExtractArea, standing) && signature == _extractSignature)
                 return;
 
+            _drawnExtractArea = standing;
             _extractSignature = signature;
             SetText(
                 _extractSubtitle,
@@ -1853,10 +1869,11 @@ namespace NeonVoid.UI
                 titles.Add(Line("learn-slot__name", text.Name));
                 row.Add(titles);
 
-                var pick = new Button(() => ToggleLearn(standing, key))
+                var pick = new Button()
                 {
                     text = chosen ? "해제" : "학습",
                 };
+                BindDynamicClick(pick, () => CanUseGameplayModal && ExtractOpen && ReferenceEquals(standing, CurrentArea()), () => ToggleLearn(standing, key));
                 pick.AddToClassList("learn-slot__pick");
                 pick.AddToClassList("reward-slot__take");
 
@@ -1878,6 +1895,7 @@ namespace NeonVoid.UI
 
             standing.Learning.Toggle(documentKey);
             _extractSignature = string.Empty;
+            DrawExtract();
         }
 
         private void ConfirmExtraction()
@@ -1896,6 +1914,7 @@ namespace NeonVoid.UI
             if (!ExtractOpen) return;
             _extractDismissed = true;
             _extractSignature = string.Empty;
+            _extractSlots?.Clear();
             Show(_extractScreen, false);
             SuspendCombatInput(false);
         }
@@ -1907,6 +1926,7 @@ namespace NeonVoid.UI
 
             if (_rewardScreen == null || !open)
             {
+                _rewardSlots?.Clear();
                 _rewardSignature = string.Empty;
                 return;
             }
@@ -1958,7 +1978,8 @@ namespace NeonVoid.UI
                     panel.Add(Line("reward-slot__grade", "—"));
                     panel.Add(Line("reward-slot__name", "남은 후보 없음"));
                     panel.Add(Line("reward-slot__effect", "이 등급과 그 아래에 줄 수 있는 플러그인이 없습니다."));
-                    var rerollEmpty = new Button(() => { if (ReferenceEquals(rewards?.Session, session) && session.IsCurrentOffer(revision)) RerollReward(slot); }) { name = $"rewardReroll{slot}", text = "이 카드 리롤" };
+                    var rerollEmpty = new Button() { name = $"rewardReroll{slot}", text = "이 카드 리롤" };
+                    BindDynamicClick(rerollEmpty, () => CanUseGameplayModal && RewardOpen, () => { if (ReferenceEquals(rewards?.Session, session) && session.IsCurrentOffer(revision)) RerollReward(slot); });
                     rerollEmpty.AddToClassList("reward-slot__reroll");
                     rerollEmpty.SetEnabled(session.RerollsLeft > 0);
                     panel.Add(rerollEmpty);
@@ -1995,12 +2016,14 @@ namespace NeonVoid.UI
                 var buttons = new VisualElement();
                 buttons.AddToClassList("reward-slot__buttons");
 
-                var take = new Button(() => { if (ReferenceEquals(rewards?.Session, session) && session.IsCurrentOffer(revision)) TakeReward(slot); }) { name = $"rewardTake{slot}", text = preview.Owned ? "강화" : "획득" };
+                var take = new Button() { name = $"rewardTake{slot}", text = preview.Owned ? "강화" : "획득" };
+                BindDynamicClick(take, () => CanUseGameplayModal && RewardOpen, () => { if (ReferenceEquals(rewards?.Session, session) && session.IsCurrentOffer(revision)) TakeReward(slot); });
                 take.AddToClassList("reward-slot__take");
                 take.SetEnabled(session.Loadout != null && !preview.AtCap);
                 buttons.Add(take);
 
-                var reroll = new Button(() => { if (ReferenceEquals(rewards?.Session, session) && session.IsCurrentOffer(revision)) RerollReward(slot); }) { name = $"rewardReroll{slot}", text = "이 카드 리롤" };
+                var reroll = new Button() { name = $"rewardReroll{slot}", text = "이 카드 리롤" };
+                BindDynamicClick(reroll, () => CanUseGameplayModal && RewardOpen, () => { if (ReferenceEquals(rewards?.Session, session) && session.IsCurrentOffer(revision)) RerollReward(slot); });
                 reroll.AddToClassList("reward-slot__reroll");
                 reroll.SetEnabled(session.RerollsLeft > 0);
                 buttons.Add(reroll);
@@ -2205,10 +2228,11 @@ namespace NeonVoid.UI
 
                 bool listening = Capture.IsListening && Capture.BindingId == slot.BindingId;
                 string id = slot.BindingId;
-                var cap = new Button(() => BeginCapture(id))
+                var cap = new Button()
                 {
                     text = listening ? "키를 누르세요" : slot.DisplayKey,
                 };
+                BindDynamicClick(cap, () => SettingsOpen && !_graphicsTab, () => BeginCapture(id));
                 cap.AddToClassList("key-row__cap");
                 Toggle(cap, KeyCapChanged, slot.IsOverridden);
                 Toggle(cap, KeyCapListening, listening);
@@ -2274,6 +2298,7 @@ namespace NeonVoid.UI
         public void CloseGrowthScreen()
         {
             _growthOpen = false;
+            _growthRows?.Clear();
             _growthResetPending = false;
             Show(_growthPanel, false);
             SuspendCombatInput(false);
@@ -2404,7 +2429,8 @@ namespace NeonVoid.UI
                 {
                     InvestableStat stat = row.Stat;
                     int steps = row.RequestedSteps;
-                    var buy = new Button(() => Buy(stat, steps)) { text = $"+{steps} · {row.Cost}p" };
+                    var buy = new Button() { text = $"+{steps} · {row.Cost}p" };
+                    BindDynamicClick(buy, () => CanUseGameplayModal && _growthOpen, () => Buy(stat, steps));
                     left.Add(Line("growth-row__remaining", $"투자 후 잔여 {sheet.UnusedPoints - row.Cost}p"));
                     buy.AddToClassList("growth-row__buy");
                     line.Add(buy);
@@ -2612,6 +2638,29 @@ namespace NeonVoid.UI
                 label.text = text;
         }
 
+        // A queued callback from a removed card must not act on a newly opened
+        // screen. Check the actual current UXML subtree as well as modal state.
+        private bool CanUseDynamicControl(Button button)
+        {
+            if (!isActiveAndEnabled || button == null || !button.enabledInHierarchy ||
+                _boundHud == null || _document == null ||
+                !ReferenceEquals(_document.rootVisualElement?.Q("hud"), _boundHud))
+                return false;
+            for (VisualElement element = button; element != null; element = element.parent)
+                if (ReferenceEquals(element, _boundHud)) return true;
+            return false;
+        }
+
+        private void BindDynamicClick(Button button, System.Func<bool> allowed, System.Action action)
+        {
+            button.clicked += () =>
+            {
+                if (CanUseDynamicControl(button) && allowed()) action();
+            };
+        }
+
+        private bool CanUseGameplayModal => !SettingsOpen && !DeathOwnsInput;
+
         private void BindClick(Button button, System.Action action)
         {
             if (button == null) return;
@@ -2633,6 +2682,7 @@ namespace NeonVoid.UI
             _areaMap?.RemoveFromHierarchy();
             _areaMap = null;
             _boundHud = null;
+            _drawnExtractArea = null;
             _hasDrawnSnapshot = false;
             _skillSignature = _rewardSignature = _extractSignature =
                 _settingsSignature = _deathSignature = string.Empty;

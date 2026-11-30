@@ -83,6 +83,43 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator RemovedDynamicControlsCannotActOnRebuiltHud()
+        {
+            yield return ArenaWithTheHud();
+            var method = typeof(HudController).GetMethod("CanUseDynamicControl",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            Assert.IsNotNull(method);
+            bool Allowed(Button button) => (bool)method.Invoke(_hud, new object[] { button });
+            _hud.OpenSkillScreen();
+            _hud.Redraw();
+            var old = Element<Button>("skillSelect0");
+            Assert.IsTrue(Allowed(old));
+            _hud.ChooseSkillSlot(1);
+            var current = Element<Button>("skillSelect0");
+            Assert.AreNotSame(old, current);
+            Assert.IsFalse(Allowed(old));
+            Assert.IsTrue(Allowed(current));
+            current.SetEnabled(false);
+            Assert.IsFalse(Allowed(current));
+            current.SetEnabled(true);
+            _hud.CloseSkillScreen();
+            Assert.IsFalse(Allowed(current));
+            _hud.OpenSkillScreen();
+            _hud.Redraw();
+            current = Element<Button>("skillSelect0");
+            Assert.IsTrue(Allowed(current));
+            var asset = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(UxmlPath);
+            Root.Clear();
+            asset.CloneTree(Root);
+            Assert.IsFalse(Allowed(current), "old tree rejected even before the next Bind");
+            _hud.Redraw();
+            current = Element<Button>("skillSelect0");
+            Assert.IsTrue(Allowed(current));
+            _hud.enabled = false;
+            Assert.IsFalse(Allowed(current));
+        }
+
+        [UnityTest]
         public IEnumerator RecreatedHudSubtreeRebindsWithoutDuplicatingMinimapOrDrawingIntoOldTree()
         {
             yield return ArenaWithTheHud();
