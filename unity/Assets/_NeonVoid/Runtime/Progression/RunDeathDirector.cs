@@ -118,6 +118,16 @@ namespace NeonVoid.Progression
         {
             if (playerActor != null)
                 playerActor.Died -= OnActorDied;
+            // A temporarily disabled director still owns its pending save acknowledgement.
+        }
+
+        private void OnDestroy()
+        {
+            // A service can outlive this scene/component. Do not retain the destroyed
+            // director or deliver later acknowledgements to a stale Unity object.
+            if (_commitService != null)
+                _commitService.CommitCompleted -= OnCommitCompleted;
+            _commitService = null;
         }
 
         /// <summary>

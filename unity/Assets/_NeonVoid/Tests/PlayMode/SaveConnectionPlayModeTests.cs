@@ -121,6 +121,63 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(1, reopened.Snapshot.runsStarted, "The run id was not taken from the save.");
         }
 
+        // Delay delivery only: the actual acknowledgement is produced by the real store
+        // over the fixture's temporary directory, never fabricated by a mock save.
+        private sealed class DeferredDeathAcknowledgement : IDeathCommitService
+        {
+            private readonly SaveDeathCommitService _service;
+            private DeathCommitAck _pending;
+            public DeferredDeathAcknowledgement(SaveStore store)
+            {
+                _service = new SaveDeathCommitService(store);
+                _service.CommitCompleted += ack => _pending = ack;
+            }
+
+            public event Action<DeathCommitAck> CommitCompleted;
+            public int Subscribers => CommitCompleted?.GetInvocationList().Length ?? 0;
+            public SaveCommitResult LastCommit => _service.LastCommit;
+            public void RequestDeathCommit(in DeathReport report) => _service.RequestDeathCommit(report);
+            public void Deliver() => CommitCompleted?.Invoke(_pending);
+        }
+
+        [UnityTest]
+        public IEnumerator DeathDirectorKeepsPendingAckWhenDisabledButUnsubscribesOnDestroy()
+        {
+            _arena = PrototypeArena.Build();
+            SaveStore store = NewStore();
+            AddDirector(true, store);
+            var director = _arena.DeathDirector;
+            var previous = new DeferredDeathAcknowledgement(store);
+            var current = new DeferredDeathAcknowledgement(store);
+            director.RegisterCommitService(previous);
+            Assert.AreEqual(1, previous.Subscribers);
+            director.RegisterCommitService(current);
+            Assert.AreEqual(0, previous.Subscribers);
+            Assert.AreEqual(1, current.Subscribers);
+            director.RegisterCommitService(current);
+            Assert.AreEqual(1, current.Subscribers, "registration duplicated the listener");
+
+            PrototypeArena.Kill(_arena.Player);
+            Assert.AreEqual(RunDeathPhase.AwaitingCommit, director.Ledger.Phase);
+            Assert.IsTrue(current.LastCommit.Acknowledged);
+            Assert.AreEqual(2, store.Snapshot.vaccine.copiesRemaining);
+            Assert.IsFalse(_arena.Player.IsAlive);
+
+            director.enabled = false;
+            Assert.AreEqual(1, current.Subscribers);
+            current.Deliver();
+            Assert.AreEqual(RunDeathPhase.Committed, director.Ledger.Phase);
+            Assert.IsTrue(_arena.Player.IsAlive);
+
+            UnityEngine.Object.Destroy(director);
+            yield return null;
+            Assert.IsTrue(director == null);
+            Assert.AreEqual(0, current.Subscribers, "destroyed director retained by save service");
+            current.Deliver();
+            Assert.AreEqual(2, store.Snapshot.vaccine.copiesRemaining);
+            Assert.AreEqual(1, store.Snapshot.vaccine.deathCount);
+        }
+
         [UnityTest]
         public IEnumerator TheSameDeathAfterARelaunchSpendsNoSecondClone()
         {
