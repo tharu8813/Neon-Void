@@ -78,7 +78,7 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.Contains(first, list);
             Assert.Contains(second, list);
             list.Clear();
-            Assert.That(shared, Does.Contain(first));
+            CollectionAssert.Contains(shared, first);
             CombatActor.CopyActiveHostiles(PrototypeArena.PlayerTeam, list);
             Assert.Less(list.IndexOf(first), list.IndexOf(second));
             Assert.IsTrue(CombatActor.TryFindActive(first.ActorId, out var found));
@@ -87,7 +87,7 @@ namespace NeonVoid.Tests.PlayModeTests
             first.gameObject.SetActive(false);
             Assert.Greater(CombatActor.ActiveRosterRevision, revision);
             Assert.AreNotSame(shared, CombatActor.ActiveHostileSnapshot(PrototypeArena.PlayerTeam));
-            Assert.That(CombatActor.ActiveHostileSnapshot(PrototypeArena.PlayerTeam), Does.Not.Contain(first));
+            CollectionAssert.DoesNotContain(CombatActor.ActiveHostileSnapshot(PrototypeArena.PlayerTeam), first);
             Assert.IsFalse(CombatActor.TryFindActive(first.ActorId, out _));
             CombatActor.CopyActiveHostiles(PrototypeArena.PlayerTeam, list);
             Assert.IsFalse(list.Contains(first));

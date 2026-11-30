@@ -69,22 +69,22 @@ namespace NeonVoid.Tests.PlayModeTests
             Place(origin+Vector3.right*2.5f,true);
             Physics.SyncTransforms();
             var expected=Physics.SphereCastAll(origin,0.25f,Vector3.right,30f,~0,QueryTriggerInteraction.Ignore);
-            var expectedIds=new List<int>();
-            foreach(var hit in expected) expectedIds.Add(hit.collider.GetInstanceID());
+            var expectedColliders=new List<Collider>();
+            foreach(var hit in expected) expectedColliders.Add(hit.collider);
             using(var sweep=CombatPhysicsQuery.Sweep(origin,0.25f,Vector3.right,30f))
             {
                 Assert.IsTrue(sweep.UsedFullQuery);
                 Assert.AreEqual(expected.Length,sweep.Count);
-                var actual=new List<int>();
+                var actual=new List<Collider>();
                 float previous=-1f;
                 for(int i=0;i<sweep.Count;i++)
                 {
                     var hit=sweep.HitAt(i);
                     Assert.GreaterOrEqual(hit.distance,previous);
                     previous=hit.distance;
-                    actual.Add(hit.collider.GetInstanceID());
+                    actual.Add(hit.collider);
                 }
-                CollectionAssert.AreEquivalent(expectedIds,actual);
+                CollectionAssert.AreEquivalent(expectedColliders,actual);
             }
             using(var dense=CombatPhysicsQuery.Sweep(origin-Vector3.right*2f,0.25f,Vector3.right,35f))
             {
