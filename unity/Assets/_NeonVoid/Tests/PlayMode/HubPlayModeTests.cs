@@ -800,6 +800,114 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator RepeatedAreaFailureAndRetryRetiresEffectsAndReusesPools()
+        {
+            yield return Hub();
+            _arena.Attacker.enabled = false;
+            var runner = _arena.Runner;
+            int baselineActors = runner.CountReceivers<CombatActor>();
+            int baselineAgents = runner.CountReceivers<NeonVoid.Combat.AI.EnemyAgent>();
+            int baselinePlaces = NeonVoid.Player.CameraPlaceBounds.Count;
+            const int cycles = 4, shotsPerCycle = 24, effectsPerCycle = 4;
+            int releases = 0;
+            int initialCreatedShots = 0, initialCreatedLasers = 0;
+            long previousRun = 0;
+            var damage = new DamageRequest { Flat = 1f, Type = DamageType.True };
+
+            for (int cycle = 0; cycle < cycles; cycle++)
+            {
+                Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+                long run = Flow.Run.Identity.RunId;
+                Assert.AreNotEqual(previousRun, run);
+                previousRun = run;
+                yield return EnterArea(HardwareId.Cpu);
+                var area = _motherboard.CurrentArea;
+                var root = area.Root;
+                Assert.Greater(runner.CountReceivers<CombatActor>(), baselineActors);
+                Assert.Greater(NeonVoid.Player.CameraPlaceBounds.Count, baselinePlaces);
+                var procs = _arena.Procs;
+                procs.Loadout.Clear();
+                procs.PushPassivesToOwner();
+                procs.Grant(NeonVoid.Plugins.PluginCatalog.CorrosionMark(), out _);
+
+                // Use a real occupant from the generated area for an unresolved on-hit effect.
+                CombatActor target = null;
+                foreach (var gate in area.RoomGates)
+                    for (int i = 0; i < gate.HeldCount; i++)
+                    {
+                        var candidate = gate.OccupantAt(i).Actor;
+                        if (candidate != null && candidate.IsAlive) { target = candidate; break; }
+                    }
+                Assert.IsNotNull(target);
+                int targetId = target.ActorId;
+                Assert.IsTrue(CombatActor.TryFindActive(targetId, out _));
+
+                // Keep these long-lived effects away from the playable floor, to measure
+                // retirement and reuse rather than incidental hits or early expiry.
+                Vector3 origin = _arena.Player.transform.position + Vector3.up * 20f;
+                for (int i = 0; i < shotsPerCycle; i++)
+                {
+                    var shot = ProjectilePool.Rent(runner, "soak shot", origin, 0.3f, null);
+                    shot.Launch(_arena.Player, damage, Vector3.right, 1f, 120, 1);
+                }
+                for (int i = 0; i < effectsPerCycle; i++)
+                {
+                    var disc = CombatEffectPool.RentBoomerang(runner, origin, null);
+                    disc.Throw(_arena.Player, damage, Vector3.right, 1f, 120, 0.1f, 1f, () => releases++);
+                    var field = CombatEffectPool.RentField(runner, "soak field", origin, 1f, null);
+                    field.Begin(_arena.Player, damage, SkillStatusEffect.None, 1f, FieldSchedule.Of(120, 60));
+                    LaserBeam.Fire(_arena.Player, damage, origin, Vector3.right, 2f, 0.1f, 1, 1f, null, runner);
+                }
+
+                Assert.AreEqual(shotsPerCycle, runner.CountReceivers<CombatProjectile>());
+                Assert.AreEqual(effectsPerCycle, runner.CountReceivers<BoomerangProjectile>());
+                Assert.AreEqual(effectsPerCycle, runner.CountReceivers<PersistentDamageField>());
+                Assert.AreEqual(effectsPerCycle, runner.CountReceivers<LaserBeam>());
+                var shotPool = runner.GetComponent<ProjectilePool>();
+                var effects = runner.GetComponent<CombatEffectPool>();
+                var laserPool = runner.GetComponent<LaserVisualPool>();
+                if (cycle == 0)
+                {
+                    initialCreatedShots = shotPool.CreatedCount;
+                    initialCreatedLasers = laserPool.CreatedCount;
+                }
+                Assert.AreEqual(initialCreatedShots, shotPool.CreatedCount, "shot pool grew after warmup");
+                Assert.AreEqual(initialCreatedLasers, laserPool.CreatedCount, "laser pool grew after warmup");
+
+                var outcome = target.ReceiveDamage(damage, _arena.Player.Stats);
+                _arena.Player.NotifyHitLanded(target, damage, outcome, HitOrigin.Projectile);
+                Assert.Greater(procs.PendingEffectCount, 0);
+                int resolved = procs.ResolvedCountOf(12);
+
+                Assert.IsTrue(Flow.TryFail());
+                Assert.AreEqual(0, procs.PendingEffectCount);
+                yield return _arena.Tick(2);
+                Assert.AreEqual(MissionFlowPhase.Hub, Flow.Phase);
+                Assert.IsNull(_motherboard.CurrentArea);
+                Assert.IsTrue(root == null);
+                Assert.IsFalse(CombatActor.TryFindActive(targetId, out _));
+                Assert.AreEqual(baselineActors, runner.CountReceivers<CombatActor>());
+                Assert.AreEqual(baselineAgents, runner.CountReceivers<NeonVoid.Combat.AI.EnemyAgent>());
+                Assert.AreEqual(baselinePlaces, NeonVoid.Player.CameraPlaceBounds.Count);
+                Assert.AreEqual(0, runner.CountReceivers<CombatProjectile>());
+                Assert.AreEqual(0, runner.CountReceivers<BoomerangProjectile>());
+                Assert.AreEqual(0, runner.CountReceivers<PersistentDamageField>());
+                Assert.AreEqual(0, runner.CountReceivers<LaserBeam>());
+                Assert.AreEqual((cycle + 1) * effectsPerCycle, releases);
+                Assert.AreEqual(shotsPerCycle, shotPool.RetainedCount);
+                Assert.AreEqual(effectsPerCycle, effects.RetainedBoomerangs);
+                Assert.AreEqual(effectsPerCycle, effects.RetainedFields);
+                Assert.AreEqual(effectsPerCycle, laserPool.RetainedCount);
+                Assert.AreEqual(resolved, procs.ResolvedCountOf(12), "retired effects resolved in the hub");
+                Assert.AreEqual(0, procs.PendingEffectCount);
+                Assert.AreEqual(shotsPerCycle, runner.GetComponentsInChildren<CombatProjectile>(true).Length);
+                Assert.AreEqual(effectsPerCycle, runner.GetComponentsInChildren<BoomerangProjectile>(true).Length);
+                Assert.AreEqual(effectsPerCycle, runner.GetComponentsInChildren<PersistentDamageField>(true).Length);
+                Assert.AreEqual(effectsPerCycle, runner.GetComponentsInChildren<LaserBeam>(true).Length);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator NewMissionClearsTransientCombatStateButKeepsEquippedSkills()
         {
             yield return Hub();
@@ -820,6 +928,10 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsTrue(actor.Status.Has(StatusEffectId.Empower));
             Assert.AreEqual(3, _arena.Attacker.PendingBurstShots);
 
+            _arena.Procs.Grant(NeonVoid.Plugins.PluginCatalog.PeriodicBarrier(), out _);
+            yield return _arena.Tick(2);
+            Assert.Greater(_arena.Procs.TimerTicks("G05"), 0);
+
             // Leave the area through a failed mission, but without killing/reviving the
             // actor: the reset must not rely on the death path to clear these values.
             Assert.IsTrue(Flow.TryFail());
@@ -828,9 +940,10 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(0, _arena.Attacker.PendingBurstShots);
             Assert.IsTrue(actor.Status.Has(StatusEffectId.Empower));
             Assert.Greater(actor.Skills.CooldownRemaining(0), 0);
-            _arena.Procs.Grant(NeonVoid.Plugins.PluginCatalog.PeriodicBarrier(), out _);
+            Assert.AreEqual(0, _arena.Procs.TimerTicks("G05"));
             yield return _arena.Tick(2);
-            Assert.Greater(_arena.Procs.TimerTicks("G05"), 0);
+            Assert.AreEqual(0, _arena.Procs.TimerTicks("G05"),
+                "mission-only timers must not restart while in the hub");
             _arena.Driver.RequestDash(Vector2.right);
             _arena.Attacker.QueueBurst(2, 0.7f);
             float health = actor.Health.Current, mana = actor.Mana.Current;
