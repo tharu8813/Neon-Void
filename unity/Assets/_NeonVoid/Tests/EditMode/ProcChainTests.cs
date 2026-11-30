@@ -34,6 +34,41 @@ namespace NeonVoid.Tests
             return guard;
         }
 
+        [Test]
+        public void SkippedEventsStillConsumeBudgetAndRetainFifoOrder()
+        {
+            var queue = new ProcQueue(Guard(), maxEventsPerDrain: 2);
+            queue.TryEnqueue(Explosion, 1, EnemyA, ProcChainPath.Root, 0);
+            queue.TryEnqueue(Explosion, 1, EnemyB, ProcChainPath.Root, 0);
+            queue.TryEnqueue(Explosion, 1, EnemyC, ProcChainPath.Root, 0);
+            var visited = new List<int>();
+            var report = queue.DrainChecked((evt, q) =>
+            {
+                visited.Add(evt.TargetActorId);
+                return evt.TargetActorId == EnemyB;
+            });
+            CollectionAssert.AreEqual(new[] { EnemyA, EnemyB }, visited);
+            Assert.AreEqual(1, report.Resolved);
+            Assert.AreEqual(1, report.Skipped);
+            Assert.AreEqual(2, report.Processed);
+            Assert.IsTrue(report.BudgetExhausted);
+            Assert.AreEqual(EnemyC, report.Abandoned[0].TargetActorId);
+            Assert.IsFalse(queue.HasPendingReport);
+        }
+
+        [Test]
+        public void RefusalWithoutQueuedWorkStillNeedsAReport()
+        {
+            var queue = new ProcQueue(Guard());
+            queue.TryEnqueue(Explosion, 1, EnemyA, ProcChainPath.Root.Append(Explosion, EnemyA), 0);
+            Assert.AreEqual(0, queue.PendingCount);
+            Assert.IsTrue(queue.HasPendingReport);
+            var report = queue.DrainChecked((evt, q) => throw new System.InvalidOperationException());
+            Assert.AreEqual(1, report.BlockedByCycle);
+            Assert.AreEqual(0, report.Processed);
+            Assert.IsFalse(queue.HasPendingReport);
+        }
+
         // --- the legal chain --------------------------------------------------------------
 
         [Test]

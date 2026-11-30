@@ -1175,11 +1175,11 @@ namespace NeonVoid.Plugins
 
             SweepDashPath(tickIndex);
 
-            if (_router.PendingCount == 0)
+            if (!_router.HasPendingReport)
                 return;
 
             long started = PerformanceCounters.StartTiming();
-            ProcDrainReport report = _router.Drain(Resolve);
+            ProcDrainReport report = _router.DrainChecked(Resolve);
             PerformanceCounters.RecordProc(started, report.Resolved, report.TotalBlocked,
                 !report.CompletedWithinBudget);
             LastDrain = report;
@@ -1263,10 +1263,16 @@ namespace NeonVoid.Plugins
             }
         }
 
-        private void Resolve(ProcEvent evt, PluginDefinition plugin)
+        private bool Resolve(ProcEvent evt, PluginDefinition plugin)
         {
-            if (!CombatActor.TryFindActive(evt.TargetActorId, out CombatActor target))
-                return;
+            if (!CombatActor.TryFindActive(evt.TargetActorId, out CombatActor target) || owner == null)
+                return false;
+
+            // A dead but still registered actor remains a valid explosion/chain anchor
+            // (including the killing hit). Direct damage and marks cannot affect it.
+            if (!target.IsAlive &&
+                (plugin.Effect == PluginEffectKind.MarkTarget || plugin.Effect == PluginEffectKind.DamageTarget))
+                return false;
 
             _resolvedByEffectId.TryGetValue(evt.EffectId, out int resolved);
             _resolvedByEffectId[evt.EffectId] = resolved + 1;
@@ -1307,6 +1313,7 @@ namespace NeonVoid.Plugins
                     HealTheOwner(plugin);
                     break;
             }
+            return true;
         }
 
         /// <summary>

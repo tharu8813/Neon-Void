@@ -47,6 +47,41 @@ namespace NeonVoid.Tests
             return router;
         }
 
+        [Test]
+        public void FailedResolutionDoesNotTriggerDismantleOrCountAsResolved()
+        {
+            var router = RouterWith(PluginCatalog.DetonationGlyph(), PluginCatalog.DismantleProtocol());
+            router.OnHitLanded(Hit(EnemyA), 0L);
+            router.OnHitLanded(Hit(EnemyB), 0L);
+            var seen = new List<int>();
+            var report = router.DrainChecked((evt, plugin) =>
+            {
+                if (evt.TargetActorId == EnemyA) return false;
+                seen.Add(plugin.EffectId);
+                return true;
+            });
+            CollectionAssert.AreEqual(new[] { PluginCatalog.DetonationGlyph().EffectId,
+                PluginCatalog.DismantleProtocol().EffectId }, seen);
+            Assert.AreEqual(2, report.Resolved);
+            Assert.AreEqual(1, report.Skipped);
+            Assert.AreEqual(0, router.PendingCount);
+            Assert.AreEqual(0, router.ActivePath.Depth);
+            Assert.AreEqual(1f, router.ActiveOnHitEffectScale);
+        }
+
+        [Test]
+        public void SuppressedPluginIsSkippedWithoutCallingResolver()
+        {
+            var plugin = PluginCatalog.DetonationGlyph();
+            var router = RouterWith(plugin, PluginCatalog.DismantleProtocol());
+            router.OnHitLanded(Hit(EnemyA), 0L);
+            Assert.IsTrue(router.Loadout.Suppress(plugin.ProposalId));
+            var report = router.DrainChecked((evt, card) => throw new System.InvalidOperationException());
+            Assert.AreEqual(0, report.Resolved);
+            Assert.AreEqual(1, report.Skipped);
+            Assert.AreEqual(0, router.PendingCount);
+        }
+
         // --- what may be carried -----------------------------------------------------------
 
         [Test]

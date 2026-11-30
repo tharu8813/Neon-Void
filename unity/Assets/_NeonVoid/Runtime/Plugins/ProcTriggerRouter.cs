@@ -63,6 +63,7 @@ namespace NeonVoid.Plugins
         public PluginLoadout Loadout => _loadout;
 
         public int PendingCount => _queue.PendingCount;
+        public bool HasPendingReport => _queue.HasPendingReport;
 
         /// <summary>
         /// Takes a plugin into the loadout and registers its chain rules with the guard. The
@@ -320,10 +321,20 @@ namespace NeonVoid.Plugins
             if (resolve == null)
                 throw new ArgumentNullException(nameof(resolve));
 
-            return _queue.Drain((evt, _) =>
+            return DrainChecked((evt, plugin) => { resolve(evt, plugin); return true; });
+        }
+
+        /// <summary>Only successful effects may generate effect-resolution triggers.
+        /// A suppressed plugin or an invalid target consumes queue work but not a proc.</summary>
+        public ProcDrainReport DrainChecked(Func<ProcEvent, PluginDefinition, bool> resolve)
+        {
+            if (resolve == null)
+                throw new ArgumentNullException(nameof(resolve));
+
+            return _queue.DrainChecked((evt, _) =>
             {
                 if (!TryFindByEffectId(evt.EffectId, out PluginDefinition plugin))
-                    return;
+                    return false;
 
                 ProcChainPath previous = _activePath;
                 float previousScale = _activeScale;
@@ -331,7 +342,7 @@ namespace NeonVoid.Plugins
                 _activeScale = evt.OnHitEffectScale;
                 try
                 {
-                    resolve(evt, plugin);
+                    if (!resolve(evt, plugin)) return false;
 
                     // 적중 효과 발생: offered here, after the effect has actually resolved, and
                     // never for a reactor's own resolution. Doing it inside the drain rather
@@ -343,6 +354,7 @@ namespace NeonVoid.Plugins
                         OnHitEffectResolved(
                             evt.SourceActorId, evt.TargetActorId, evt.Tick, evt.RunId, evt.AttackId);
                     }
+                    return true;
                 }
                 finally
                 {
