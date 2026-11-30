@@ -259,19 +259,32 @@ namespace NeonVoid.Combat.AI
         }
 
         /// <summary>
-        /// Captures where a shape stands and which way it points. A ring is given no facing: it
-        /// has none, and pretending otherwise would let a bug in the aiming change a ring's
-        /// coverage without anything looking wrong.
+        /// Captures where a shape stands and which way it points. Rings have no facing.
+        /// Targeted ground rings capture a position once; other rings stay boss-centred.
         /// </summary>
         private BossTelegraph AimPattern(in BossPattern pattern, bool isGimmick)
         {
             Vector3 position = transform.position;
             var origin = new Vector2(position.x, position.z);
 
-            if (pattern.Shape == BossPatternShape.Ring)
-                return new BossTelegraph(pattern, origin, Vector2.zero, 0f, isGimmick);
-
             CombatActor aimAt = ValidHostile(target) ? target : NearestHostile(origin);
+            if (pattern.Shape == BossPatternShape.Ring)
+            {
+                // Only snapshot a valid target within acquisition range. A distant player
+                // must not receive targeted ground attacks elsewhere in the area.
+                if (pattern.TargetGround && aimAt != null)
+                {
+                    Vector3 at = aimAt.transform.position;
+                    Vector2 captured = new Vector2(at.x, at.z);
+                    if ((captured - origin).sqrMagnitude <= aimRangeUnits * aimRangeUnits)
+                        origin = captured;
+                }
+
+                // The stored telegraph is both the visual anchor and resolution volume.
+                return new BossTelegraph(pattern, origin, Vector2.zero, 0f, isGimmick);
+            }
+
+
             Vector2 facing;
             if (aimAt != null)
             {

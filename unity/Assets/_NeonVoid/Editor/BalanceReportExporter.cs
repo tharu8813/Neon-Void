@@ -87,7 +87,7 @@ namespace NeonVoid.EditorTools
             var builds=Builds();
             float cap=StatCaps.Draft().MaxAttacksPerSecond;
             var hits=new StringBuilder("build,investment_points,target,hp,armor,magic_resistance,expected_hit,interval_ticks,dps_full_uptime,ttk_seconds\n");
-            var bosses=new StringBuilder("hardware,boss,pattern,warning_ticks,recovery_ticks,damage_type,damage_vs_base\n");
+            var bosses=new StringBuilder("hardware,boss,pattern,warning_ticks,recovery_ticks,damage_type,damage_vs_base,target_ground,range_units\n");
             var phases=new StringBuilder("hardware,phase,health_threshold,warning_percent,recovery_percent,gimmick_interval_percent,patterns_per_cooling,cooling_ticks\n");
             var areas=new StringBuilder("build,hardware,seed,effective_seed,normal,elite,objectives,dwell_seconds,combat_seconds_full_uptime,fast_scenario_seconds,slow_scenario_seconds,fast_vs_target,slow_vs_target,purified_before,actual_full_clear_xp,generator_version\n");
             var encounters=new StringBuilder("hardware,role,purified_before,elite,hp,attack_damage,attack_mode,projectiles,warning_ticks,recovery_ticks,attack_interval_ticks,damage_per_projectile_vs_base,all_projectiles_damage_vs_base,base_basic_dps,base_ttk_seconds,kill_xp\n");
@@ -255,7 +255,7 @@ namespace NeonVoid.EditorTools
         {
             Row(output,hardware,AreaWorldBuilder.BossNameFor(hardware),pattern.Name,pattern.TelegraphTicks,
                 pattern.RecoveryTicks,pattern.Damage.Type,
-                N(BalanceAnalysis.ExpectedHit(pattern.Damage,boss,CombatStats.StartingVaccine())));
+                N(BalanceAnalysis.ExpectedHit(pattern.Damage,boss,CombatStats.StartingVaccine())),pattern.TargetGround,N(pattern.RangeUnits));
         }
     }
 }

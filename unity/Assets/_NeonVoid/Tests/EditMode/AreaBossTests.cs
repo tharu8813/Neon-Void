@@ -242,6 +242,32 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void LocalGroundAttacksHaveAnExplicitBoundedTargetAnchor()
+        {
+            foreach (BossPattern pattern in new[] {
+                AreaBossCatalog.PrecisionZone(), AreaBossCatalog.NodeWave(), AreaBossCatalog.DebrisFall() })
+            {
+                Assert.IsTrue(pattern.TargetGround);
+                Assert.AreEqual(BossPatternShape.Ring, pattern.Shape);
+                Assert.AreEqual(0f, pattern.InnerRadiusUnits);
+                Assert.LessOrEqual(pattern.RangeUnits, 3.5f);
+                pattern.Validate();
+                Vector2 captured = new Vector2(10f, 20f);
+                Assert.IsTrue(pattern.Covers(captured, Vector2.zero, captured));
+                Assert.IsFalse(pattern.Covers(captured, Vector2.zero,
+                    captured + Vector2.right * (pattern.RangeUnits + 0.1f)));
+            }
+            Assert.IsFalse(BossCatalog.CorePulse().TargetGround);
+            Assert.IsFalse(AreaBossCatalog.CacheCollapse().TargetGround);
+            var invalid = AreaBossCatalog.RailCharge();
+            invalid.TargetGround = true;
+            Assert.Throws<InvalidOperationException>(() => invalid.Validate());
+            invalid = AreaBossCatalog.CacheCollapse();
+            invalid.TargetGround = true;
+            Assert.Throws<InvalidOperationException>(() => invalid.Validate());
+        }
+
+        [Test]
         public void EveryGimmickLeavesSomewhereToStand()
         {
             // A 지역 기믹 fires while the boss is telegraphing, cooling or recovering, so one
@@ -256,9 +282,11 @@ namespace NeonVoid.Tests
 
                 bool hasSafeMiddle = gimmick.Shape == BossPatternShape.Ring && gimmick.InnerRadiusUnits > 0f;
                 bool isNarrow = gimmick.Shape == BossPatternShape.Line;
+                bool isLocalImpact = gimmick.TargetGround && gimmick.Shape == BossPatternShape.Ring &&
+                    gimmick.InnerRadiusUnits == 0f && gimmick.RangeUnits <= 3.5f;
 
                 Assert.IsTrue(
-                    hasSafeMiddle || isNarrow,
+                    hasSafeMiddle || isNarrow || isLocalImpact,
                     $"{who}'s 지역 기믹 '{gimmick.Name}' covers everything within {gimmick.RangeUnits}u");
             }
         }

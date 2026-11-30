@@ -864,6 +864,41 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator GpuPrecisionZoneCapturesGroundAndHitsOnlyThoseWhoStay()
+        {
+            yield return Arena(AreaBossCatalog.RenderObserver(), "렌더 옵저버");
+            _arena.WithoutPlugins();
+            for (int i = 0; i < 3; ++i)
+            {
+                yield return TickToTelegraph();
+                if (_brain.TryGetTelegraph(out BossTelegraph next) && next.Pattern.TargetGround)
+                    break;
+                yield return TickToResolve();
+            }
+            Assert.IsTrue(_brain.TryGetTelegraph(out BossTelegraph warning));
+            Assert.IsTrue(warning.Pattern.TargetGround);
+            Assert.AreEqual("정밀 장판", warning.Pattern.Name);
+            Assert.AreEqual(PlayerXZ, warning.OriginXZ);
+            Assert.AreEqual(Vector2.zero, warning.FacingXZ);
+            Vector3 captured = _arena.Player.transform.position;
+            var dummyObject = _arena.Track(new GameObject("stayed in precision zone"));
+            dummyObject.transform.position = captured;
+            var dummy = dummyObject.AddComponent<CombatActor>();
+            dummy.Configure(PrototypeArena.PlayerTeam, CombatStats.StartingVaccine());
+
+            TeleportPlayer(captured + Vector3.right * (warning.Pattern.RangeUnits + 2f));
+            yield return _arena.Tick(1);
+            Assert.IsTrue(_brain.TryGetTelegraph(out BossTelegraph afterMove));
+            Assert.AreEqual(warning.OriginXZ, afterMove.OriginXZ);
+            Assert.IsFalse(afterMove.Covers(PlayerXZ));
+            float playerBefore = _arena.Player.Health.Current;
+            float dummyBefore = dummy.Health.Current;
+            yield return TickToResolve();
+            Assert.AreEqual(playerBefore, _arena.Player.Health.Current);
+            Assert.Less(dummy.Health.Current, dummyBefore);
+        }
+
+        [UnityTest]
         public IEnumerator ARingIsAimedAtTheBossAndNotAtThePlayer()
         {
             // A ring has no facing, and the brain gives it none. If it were aimed, a bug in the
