@@ -1,5 +1,7 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
+using NeonVoid.Combat.AI;
 using System.IO;
 using System.Reflection;
 using NeonVoid.Combat;
@@ -722,6 +724,104 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsFalse(
                 _hub.TryUseTerminal(HubTerminalKind.Growth),
                 "the hub's terminal answered from the motherboard");
+        }
+
+        [UnityTest]
+        public IEnumerator GeneratedEnemiesShareAttackPressureAndReleaseItAcrossLifecycle()
+        {
+            yield return Hub();
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            yield return EnterArea(HardwareId.Cpu);
+            var area = _motherboard.CurrentArea;
+            var agents = new List<EnemyAgent>();
+            var ordinals = new HashSet<int>();
+            EnemyAttackPressure pressure = null;
+            foreach (var gate in area.RoomGates)
+            {
+                gate.Open();
+                for (int i = 0; i < gate.HeldCount; ++i)
+                {
+                    var occupant = gate.OccupantAt(i);
+                    Assert.IsNotNull(occupant.Agent);
+                    var agent = occupant.Agent;
+                    Assert.IsNotNull(agent.AttackPressure);
+                    if (pressure == null) pressure = agent.AttackPressure;
+                    Assert.AreSame(pressure, agent.AttackPressure, "rooms must share the area budget");
+                    int ordinal = agent.TacticalOrdinal;
+                    Assert.That(ordinal, Is.InRange(0, area.Layout.Enemies.Count - 1));
+                    Assert.IsTrue(ordinals.Add(ordinal), "spawn ordinal must be unique");
+                    agents.Add(agent);
+                    agent.enabled = false;
+                }
+            }
+            Assert.AreEqual(area.EnemyCount, ordinals.Count);
+            Assert.GreaterOrEqual(agents.Count, 3);
+            Assert.AreEqual(2, pressure.Capacity);
+            Assert.AreEqual(0, pressure.ActiveCount);
+            Assert.AreEqual(0, pressure.WaitingCount);
+
+            // Exercise the actual spawned components with a controlled encounter, rather
+            // than hoping the generator happens to place three eligible enemies in range.
+            // Use a clear room around the entrance; no test-only enemy or coordinator.
+            Vector3 centre = area.Origin + area.Layout.WorldPositionOf(area.Layout.Start);
+            StandOn(centre);
+            _arena.MakePlayerUnkillable();
+            var navigation = new AreaNavigation(area.Layout, area.Origin);
+            var offsets = new[] { Vector3.right * 2.5f, Vector3.left * 2.5f, Vector3.forward * 2.5f };
+            for (int i = 0; i < 3; ++i)
+            {
+                var agent = agents[i];
+                var body = agent.GetComponent<CharacterController>();
+                Vector3 position = centre + offsets[i] + Vector3.up * 0.72f;
+                Assert.IsTrue(navigation.CanOccupy(position, body.radius));
+                body.enabled = false;
+                agent.transform.position = position;
+                body.enabled = true;
+                var archetype = EnemyArchetypeCatalog.Ranged();
+                archetype.MoveSpeedUnitsPerSecond = 0f;
+                archetype.WindupTicks = 90;
+                archetype.Brain.AttackIntervalTicks = 180;
+                agent.ApplyArchetype(archetype);
+                agent.enabled = true;
+            }
+            Physics.SyncTransforms();
+            for (int i = 0; i < 3; ++i)
+                Assert.IsTrue(CombatPhysicsQuery.HasClearPath(
+                    agents[i].transform.position, _arena.Player.transform.position));
+
+            // Wait for two commitments, each well inside its extended telegraph.
+            for (int tick = 0; tick < 40 && pressure.ActiveCount < 2; ++tick)
+            {
+                yield return _arena.Tick(1);
+                Assert.LessOrEqual(pressure.ActiveCount, pressure.Capacity);
+            }
+            Assert.AreEqual(2, pressure.ActiveCount);
+            Assert.AreEqual(1, pressure.WaitingCount);
+            EnemyAgent doomed = null, waiting = null;
+            int warnings = 0;
+            for (int i = 0; i < 3; ++i)
+            {
+                if (agents[i].AttackWarning) { ++warnings; doomed = agents[i]; }
+                else waiting = agents[i];
+            }
+            Assert.AreEqual(2, warnings);
+            Assert.IsNotNull(doomed);
+            Assert.IsNotNull(waiting);
+            PrototypeArena.Kill(doomed.GetComponent<CombatActor>());
+            Assert.IsFalse(doomed.AttackWarning, "death must cancel the warning synchronously");
+            Assert.AreEqual(1, pressure.ActiveCount, "death must release its slot without waiting for a tick");
+            for (int tick = 0; tick < 40 && !waiting.AttackWarning; ++tick)
+                yield return _arena.Tick(1);
+            Assert.IsTrue(waiting.AttackWarning, "waiting enemy never received the freed slot");
+            Assert.AreEqual(2, pressure.ActiveCount);
+
+            waiting.enabled = false;
+            Assert.AreEqual(1, pressure.ActiveCount);
+            Assert.IsTrue(Flow.TryFail());
+            yield return _arena.Tick(3);
+            Assert.IsNull(_motherboard.CurrentArea);
+            Assert.AreEqual(0, pressure.ActiveCount, "retired area leaked committed attacks");
+            Assert.AreEqual(0, pressure.WaitingCount, "retired area leaked queued attacks");
         }
 
         // --- and back again ----------------------------------------------------------------

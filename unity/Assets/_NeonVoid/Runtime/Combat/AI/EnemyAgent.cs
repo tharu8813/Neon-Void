@@ -56,6 +56,9 @@ namespace NeonVoid.Combat.AI
 
         /// <summary>Stable generated spawn index, or -1 for legacy standalone enemies.</summary>
         public int TacticalOrdinal => _tacticalOrdinal;
+
+        /// <summary>The shared encounter coordinator; null for standalone enemies.</summary>
+        public EnemyAttackPressure AttackPressure => _attackPressure;
         private int _windupRemaining;
         private int _windupTarget;
         private Vector2 _windupFacing;
@@ -175,6 +178,7 @@ namespace NeonVoid.Combat.AI
         {
             _knownRevision = -1;
             _idleWhileDead = false;
+            if (_self != null) _self.Died += OnActorDied;
 
             _runner = _runner != null ? _runner : FindFirstObjectByType<SimulationRunner>();
             if (_runner == null)
@@ -195,8 +199,16 @@ namespace NeonVoid.Combat.AI
             LastIntent = EnemyIntent.Idle;
         }
 
+        private void OnActorDied(CombatActor actor)
+        {
+            // Release immediately, even if the actor dies and is revived before its next
+            // scheduled tick. An old warning must not survive that boundary.
+            ResetAttackState();
+        }
+
         private void OnDisable()
         {
+            if (_self != null) _self.Died -= OnActorDied;
             ResetAttackState();
             _knownActors = System.Array.Empty<CombatActor>();
             _knownRevision = -1;
