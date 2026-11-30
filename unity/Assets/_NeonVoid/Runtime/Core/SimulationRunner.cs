@@ -115,12 +115,26 @@ namespace NeonVoid.Core
                 return;
 
             long started = PerformanceCounters.StartTiming();
-            for (int t = 0; t < ticks; ++t)
+            int begun = 0;
+            long firstTick = _clock.TickIndex - ticks + 1;
+            try
             {
-                TickIndex = _clock.TickIndex - ticks + t + 1;
-                _receivers.Step(TickIndex);
+                for (; begun < ticks;)
+                {
+                    // Finish every receiver in the current tick. A pause requested
+                    // by one of them takes effect at the next tick boundary.
+                    if (IsPaused) break;
+                    TickIndex = firstTick + begun++;
+                    _receivers.Step(TickIndex);
+                }
             }
-            PerformanceCounters.RecordSimulation(started);
+            finally
+            {
+                // Even a receiver exception must not silently advance the index
+                // over ticks that never began. An interrupted tick is not replayed.
+                _clock.CancelUnstartedTicks(ticks - begun);
+                PerformanceCounters.RecordSimulation(started);
+            }
         }
     }
 }

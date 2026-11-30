@@ -1,4 +1,6 @@
 using System.Collections;
+using System.Collections.Generic;
+using NeonVoid.Core;
 using NeonVoid.Player;
 using NUnit.Framework;
 using UnityEngine;
@@ -36,6 +38,64 @@ namespace NeonVoid.Tests.PlayModeTests
             long after = _arena.Runner.TickIndex;
             Assert.LessOrEqual(after - before, 2, "resuming caught up the paused frames");
             Assert.Greater(after, before, "resuming did not start ticking again");
+        }
+
+        private sealed class PauseProbe : ISimulationTickReceiver
+        {
+            public int TickOrder { get; set; }
+            public System.Action<long> Callback;
+            public void OnSimulationTick(long tickIndex) => Callback?.Invoke(tickIndex);
+        }
+
+        [UnityTest]
+        public IEnumerator PauseDuringCatchUpFinishesCurrentTickAndCancelsUnstartedTail()
+        {
+            _arena = PrototypeArena.Build();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            yield return _arena.Tick(2);
+            var runner = _arena.Runner;
+            var early = new List<long>();
+            var late = new List<long>();
+            var first = new PauseProbe
+            {
+                TickOrder = -1,
+                Callback = tick =>
+                {
+                    early.Add(tick);
+                    if (early.Count == 1) runner.SetPaused(_owner, true);
+                }
+            };
+            var last = new PauseProbe { TickOrder = int.MaxValue, Callback = tick => late.Add(tick) };
+            float previous = Time.captureDeltaTime;
+            long before = runner.TickIndex;
+            runner.Register(first);
+            runner.Register(last);
+            try
+            {
+                Time.captureDeltaTime = (float)(SimulationClock.TickDeltaSeconds * 4.25);
+                yield return null;
+                yield return null;
+                Assert.IsTrue(runner.IsPaused);
+                CollectionAssert.AreEqual(new[] { before + 1 }, early);
+                CollectionAssert.AreEqual(early, late, "the current tick must finish");
+                Assert.AreEqual(before + 1, runner.TickIndex);
+
+                Time.captureDeltaTime = (float)SimulationClock.TickDeltaSeconds;
+                yield return null; // settle the frame delta while still paused
+                runner.SetPaused(_owner, false);
+                yield return null;
+                CollectionAssert.AreEqual(new[] { before + 1, before + 2 }, early);
+                CollectionAssert.AreEqual(early, late);
+                Assert.AreEqual(before + 2, runner.TickIndex, "cancelled ticks must not be owed or skipped");
+            }
+            finally
+            {
+                Time.captureDeltaTime = previous;
+                runner.SetPaused(_owner, false);
+                runner.Unregister(first);
+                runner.Unregister(last);
+            }
         }
 
         [UnityTest]
