@@ -62,3 +62,7 @@ User-reported runtime defects take precedence over feature expansion. Existing c
 - Skill browser search by display name, key or role, attack/movement/survival filters, compact actual mana/effective cooldown summaries and result count. Preserve range and damage detail.
 - Show exact before/after slot changes using SkillSlots.Equip without applying the result; keep equip/swap action outside the scroll view; disable actions when unavailable, already equipped or filtered out. Slot selection resets preview, and reopening resets search/filter. No new equip rules or save changes.
 - Added pure filter/summary regression. Real UI interaction, layout and Unity tests remain pending.
+
+## G5 second terminal pass (plugin database)
+- Split owned-instance browser and detail pane; combine ownership, grade (including unknown), key/name/effect search and deterministic sorting. Render up to 30 rows per page without imposing any ownership limit. Show saved level, current catalogue ceiling and level multiplier, separate same-definition counts by holding, current and proposed destination/risk, and instance ID. Base effect text is explicitly labelled; no claim of exact runtime stacking or rerolled stats.
+- Move only the selected instance via existing acknowledged save command; guard action by terminal reach and current availability. No changes to ownership or level rules. Added combined filter/sort/identity regression. Native UI and commit verification remain pending.

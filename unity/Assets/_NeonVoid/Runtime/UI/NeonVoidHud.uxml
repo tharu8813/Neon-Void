@@ -179,10 +179,24 @@
         <ui:VisualElement class="terminal-toolbar">
           <ui:VisualElement name="databaseFilters" class="database-filters" />
           <ui:TextField name="databaseSearch" class="terminal-search" label="검색" />
+          <ui:DropdownField name="databaseRarity" label="등급" class="skill-filter" />
+          <ui:DropdownField name="databaseSort" label="정렬" class="skill-filter" />
+          <ui:Label name="databaseResults" class="database-destination" picking-mode="Ignore" />
         </ui:VisualElement>
-        <ui:ScrollView name="databaseScroll" class="terminal-database-rows">
-          <ui:VisualElement name="databaseSlots" class="learn__slots" />
-        </ui:ScrollView>
+        <ui:VisualElement class="terminal-skill-body">
+          <ui:VisualElement class="database-browser">
+            <ui:ScrollView name="databaseScroll" class="terminal-database-rows">
+              <ui:VisualElement name="databaseSlots" class="learn__slots" />
+            </ui:ScrollView>
+            <ui:VisualElement class="database-pages">
+              <ui:Button name="databasePrev" text="이전" />
+              <ui:Label name="databasePageLabel" text="1 / 1" picking-mode="Ignore" />
+              <ui:Button name="databaseNext" text="다음" />
+            </ui:VisualElement>
+          </ui:VisualElement>
+          <ui:ScrollView name="databaseDetail" class="terminal-preview" />
+        </ui:VisualElement>
+        <ui:Button name="databaseMove" class="reward-slot__take skill-confirm-button" text="선택 없음" />
         <ui:Label name="databaseNote" class="reward__refusal hidden" text="" picking-mode="Ignore" />
         <ui:VisualElement name="databaseFooter" class="reward__footer">
           <ui:Label name="databaseCounts" class="reward__rerolls" text="" picking-mode="Ignore" />

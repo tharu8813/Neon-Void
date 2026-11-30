@@ -106,6 +106,16 @@ namespace NeonVoid.UI
         private TextField _databaseSearch;
         private string _databaseQuery = string.Empty;
         private string _databaseMoveNotice = string.Empty;
+        private DropdownField _databaseRarity, _databaseSort;
+        private VisualElement _databaseDetail;
+        private Label _databaseResults, _databasePageLabel;
+        private Button _databasePrev, _databaseNext, _databaseMove;
+        private string _databaseSelectedId;
+        private PluginDatabaseRow? _databaseSelected;
+        private int _databaseGrade, _databaseOrder, _databasePage;
+        private const int DatabasePageSize = 30;
+        private bool CanEditDatabase => database != null && _databaseOpen &&
+            (hub == null || (InHub && hub.IsInReach(HubTerminalKind.Database)));
         private VisualElement _actorVitalsLayer;
 
         private Button _deathContinue, _deathRetry, _deathTitleButton;
@@ -1460,6 +1470,11 @@ namespace NeonVoid.UI
             _databaseMoveNotice = string.Empty;
             _databaseSearch?.SetValueWithoutNotify(string.Empty);
             _databaseFilter = null;
+            _databaseGrade = _databaseOrder = _databasePage = 0;
+            _databaseSelectedId = null;
+            _databaseSelected = null;
+            _databaseRarity?.SetValueWithoutNotify("전체");
+            _databaseSort?.SetValueWithoutNotify("보관 위치");
             _drawnDatabaseRows = null;
         }
 
@@ -1485,18 +1500,20 @@ namespace NeonVoid.UI
             PluginDatabaseSheet sheet = database.Sheet;
             SetText(_databaseCounts, $"보관 {sheet.ArchiveCount} · 출전 {sheet.LoadoutCount} · 개수 제한 없음");
 
-            string note = database.LastRefusal.Length > 0 ? database.LastRefusal : sheet.Unavailable;
+            bool canMove = sheet.CanMove && CanEditDatabase;
+            string note = !CanEditDatabase ? "읽기 전용 · 허브 데이터베이스 터미널 범위에서 이동할 수 있습니다." :
+                database.LastRefusal.Length > 0 ? database.LastRefusal : sheet.Unavailable;
             SetText(_databaseScreen.Q<Label>("databaseFeedback"), note.Length == 0 ? _databaseMoveNotice : "");
             Show(_databaseNote, note.Length > 0);
             SetText(_databaseNote, note);
 
             if(ReferenceEquals(_drawnDatabaseRows,sheet.Rows) && _drawnDatabaseFilter==_databaseFilter &&
-                _drawnDatabaseNote==note && _drawnDatabaseCanMove==sheet.CanMove)
+                _drawnDatabaseNote==note && _drawnDatabaseCanMove==canMove)
                 return;
             _drawnDatabaseRows=sheet.Rows;
             _drawnDatabaseFilter=_databaseFilter;
             _drawnDatabaseNote=note;
-            _drawnDatabaseCanMove=sheet.CanMove;
+            _drawnDatabaseCanMove=canMove;
             SetText(
                 _databaseSubtitle,
                 sheet.IsEmpty
@@ -1519,71 +1536,98 @@ namespace NeonVoid.UI
                 AddDatabaseFilter(_databaseFilters, PluginHolding.Loadout, $"출전 {sheet.LoadoutCount}");
             }
 
-            IReadOnlyList<PluginDatabaseRow> rows = sheet.Rows;
-            if (sheet.VisibleCount(_databaseFilter) == 0)
-            {
-                _databaseSlots.Add(Line("database-risk", "표시할 플러그인이 없습니다."));
-                return;
-            }
-            PluginHolding? previous = null;
-            int displayed = 0;
+            var rows = sheet.Filtered(_databaseFilter, _databaseQuery, _databaseGrade, _databaseOrder);
+            int pages = Mathf.Max(1, (rows.Count + DatabasePageSize - 1) / DatabasePageSize);
+            _databasePage = Mathf.Clamp(_databasePage, 0, pages - 1);
+            int first = _databasePage * DatabasePageSize;
+            int last = Mathf.Min(rows.Count, first + DatabasePageSize);
+            SetText(_databaseResults, $"검색 결과 {rows.Count} / {sheet.Rows.Count}");
+            SetText(_databasePageLabel, $"{_databasePage + 1} / {pages}");
+            _databasePrev?.SetEnabled(_databasePage > 0);
+            _databaseNext?.SetEnabled(_databasePage + 1 < pages);
 
-            for (int i = 0; i < rows.Count; ++i)
+            _databaseSelected = null;
+            for (int i = first; i < last; i++)
+                if (rows[i].InstanceId == _databaseSelectedId) _databaseSelected = rows[i];
+            if (!_databaseSelected.HasValue && first < last) _databaseSelected = rows[first];
+            _databaseSelectedId = _databaseSelected?.InstanceId;
+            for (int i = first; i < last; i++)
             {
                 PluginDatabaseRow row = rows[i];
-                if (_databaseQuery.Length > 0 &&
-                    row.Name.IndexOf(_databaseQuery, System.StringComparison.OrdinalIgnoreCase) < 0 &&
-                    row.Effect.IndexOf(_databaseQuery, System.StringComparison.OrdinalIgnoreCase) < 0)
-                    continue;
-                if (_databaseFilter.HasValue && row.Holding != _databaseFilter.Value)
-                    continue;
-                if (previous != row.Holding)
+                var button = new Button(() =>
                 {
-                    _databaseSlots.Add(Line("database-section", PluginDatabaseSheet.LabelOf(row.Holding)));
-                    previous = row.Holding;
-                }
-
-                var panel = new VisualElement();
-                panel.AddToClassList("learn-slot");
-                if (row.Holding == PluginHolding.Loadout)
-                    panel.AddToClassList("learn-slot--chosen");
-                if (row.Rarity == PluginRarity.Rare)
-                    panel.AddToClassList("learn-slot--rare");
-
-                var head = new VisualElement();
-                head.AddToClassList("learn-slot__row");
-
-                var titles = new VisualElement();
-                titles.Add(Line(
-                    "learn-slot__grade",
-                    row.IsKnownHere
-                        ? $"{PluginCardTexts.LabelOf(row.Rarity)} · {PluginDatabaseSheet.LabelOf(row.Holding)}"
-                        : PluginDatabaseSheet.LabelOf(row.Holding)));
-                titles.Add(Line("learn-slot__name", row.Name + " · " + row.LevelLabel));
-                head.Add(titles);
-
-                var move = new Button(() => MovePlugin(row))
+                    _databaseSelectedId = row.InstanceId;
+                    _drawnDatabaseRows = null;
+                    DrawDatabase();
+                })
                 {
-                    text = row.Holding == PluginHolding.Archive ? "출전에 넣기" : "보관함으로",
+                    text = row.Name + " · " + row.LevelLabel + "\n" +
+                        row.GradeLabel + " · " + PluginDatabaseSheet.LabelOf(row.Holding),
+                    name = "databaseChoice" + i,
                 };
-                move.AddToClassList("learn-slot__pick");
-                move.AddToClassList("reward-slot__take");
-                move.SetEnabled(sheet.CanMove);
-                head.Add(move);
+                button.AddToClassList("terminal-picker");
+                button.AddToClassList("database-picker");
+                button.EnableInClassList("terminal-picker--selected", row.InstanceId == _databaseSelectedId);
+                button.EnableInClassList("database-picker--rare", row.IsKnownHere && row.Rarity == PluginRarity.Rare);
+                button.EnableInClassList("database-picker--legendary", row.IsKnownHere && row.Rarity == PluginRarity.Legendary);
+                _databaseSlots.Add(button);
+            }
+            if (rows.Count == 0)
+                _databaseSlots.Add(Line("database-risk", "조건에 맞는 플러그인이 없습니다."));
+            DrawDatabaseDetail(sheet);
+        }
 
-                panel.Add(head);
-                panel.Add(Line("learn-slot__effect", row.Effect));
+        private void DrawDatabaseDetail(in PluginDatabaseSheet sheet)
+        {
+            _databaseDetail?.Clear();
+            _databaseMove?.SetEnabled(false);
+            if (!_databaseSelected.HasValue)
+            {
+                _databaseDetail?.Add(Line("database-risk", "플러그인을 선택하세요."));
+                if (_databaseMove != null) _databaseMove.text = "선택 없음";
+                return;
+            }
+
+            var row = _databaseSelected.Value;
+            if (_databaseDetail != null)
+            {
+                _databaseDetail.Add(Line("terminal-preview__title", row.Name));
+                _databaseDetail.Add(Line("learn-slot__grade", row.GradeLabel + " · " + row.LevelLabel));
+                _databaseDetail.Add(Line("database-section", "효과 (기본 설명)"));
+                _databaseDetail.Add(Line("learn-slot__effect", row.Effect));
+                if (row.IsKnownHere)
+                {
+                    _databaseDetail.Add(Line("database-section", "성장 및 보유"));
+                    _databaseDetail.Add(Line("database-destination", row.LevelProgressLabel));
+                    var owned = sheet.CountDefinition(row.ProposalId);
+                    _databaseDetail.Add(Line("database-destination",
+                        $"동일 종류 보유 {owned.archive + owned.loadout}개 · 보관 {owned.archive} / 출전 {owned.loadout}"));
+                    _databaseDetail.Add(Line("database-destination", "개별 저장 인스턴스 수이며 런 내 중첩 레벨과 다릅니다."));
+                }
+                _databaseDetail.Add(Line("database-section", "보관 위치 및 이동 결과"));
+                _databaseDetail.Add(Line("learn-slot__grade",
+                    PluginDatabaseSheet.LabelOf(row.Holding) + " → " + PluginDatabaseSheet.LabelOf(row.MovesTo)));
                 var risk = Line("database-risk", row.RiskLabel);
                 risk.EnableInClassList("database-risk--exposed", row.Holding == PluginHolding.Loadout);
-                panel.Add(risk);
-                panel.Add(Line("database-destination", row.PreviewRisk));
+                _databaseDetail.Add(risk);
+                _databaseDetail.Add(Line("database-destination", row.PreviewRisk));
+                _databaseDetail.Add(Line("database-destination", "인스턴스: " + row.InstanceId));
                 if (!row.IsKnownHere)
-                    panel.Add(Line("database-destination", "인스턴스: " + row.InstanceId));
-                _databaseSlots.Add(panel);
-                displayed++;
+                    _databaseDetail.Add(Line("database-risk", "현재 빌드에서는 전투 효과를 확인할 수 없습니다."));
             }
-            if (displayed == 0)
-                _databaseSlots.Add(Line("database-risk", "검색과 일치하는 플러그인이 없습니다."));
+            if (_databaseMove != null)
+            {
+                _databaseMove.text = row.Holding == PluginHolding.Archive ? "선택 항목 출전" : "선택 항목 보관";
+                _databaseMove.SetEnabled(sheet.CanMove && CanEditDatabase);
+            }
+        }
+
+        private void ResetDatabaseBrowse()
+        {
+            _databasePage = 0;
+            _databaseSelectedId = null;
+            _drawnDatabaseRows = null;
+            DrawDatabase();
         }
 
         private void AddDatabaseFilter(VisualElement parent, PluginHolding? holding, string label)
@@ -1591,8 +1635,7 @@ namespace NeonVoid.UI
             var button = new Button(() =>
             {
                 _databaseFilter = holding;
-                _drawnDatabaseRows = null;
-                DrawDatabase();
+                ResetDatabaseBrowse();
             }) { text = label };
             button.AddToClassList("database-filter");
             button.EnableInClassList("database-filter--selected", _databaseFilter == holding);
@@ -1601,8 +1644,13 @@ namespace NeonVoid.UI
 
         private void MovePlugin(PluginDatabaseRow row)
         {
-            if (database == null)
+            if (!CanEditDatabase || !database.CanMove)
+            {
+                Sound(AudioCue.UiRefuse);
+                _drawnDatabaseRows = null;
+                DrawDatabase();
                 return;
+            }
 
             bool moved = database.TryMove(row);
             _databaseMoveNotice = moved ? $"{row.Name} · " +
@@ -1612,6 +1660,7 @@ namespace NeonVoid.UI
             // Redrawn either way: a refusal is as much a change to what the screen says as a
             // move is, and the signature would otherwise hold the old list.
             _drawnDatabaseRows = null;
+            DrawDatabase();
         }
 
         private void DrawExtract()
@@ -2515,11 +2564,44 @@ namespace NeonVoid.UI
             _databaseSlots = root.Q<VisualElement>("databaseSlots");
             _databaseFilters = root.Q("databaseFilters");
             _databaseSearch = root.Q<TextField>("databaseSearch");
+            _databaseRarity = root.Q<DropdownField>("databaseRarity");
+            _databaseSort = root.Q<DropdownField>("databaseSort");
+            _databaseDetail = root.Q("databaseDetail");
+            _databaseResults = root.Q<Label>("databaseResults");
+            _databasePageLabel = root.Q<Label>("databasePageLabel");
+            _databasePrev = root.Q<Button>("databasePrev");
+            _databaseNext = root.Q<Button>("databaseNext");
+            _databaseMove = root.Q<Button>("databaseMove");
+            if (_databaseRarity != null)
+            {
+                _databaseRarity.choices = new List<string> { "전체", "일반", "레어", "전설", "신화", "알 수 없음" };
+                _databaseRarity.SetValueWithoutNotify("전체");
+                _databaseRarity.RegisterValueChangedCallback(_ =>
+                {
+                    _databaseGrade = _databaseRarity.index;
+                    ResetDatabaseBrowse();
+                });
+            }
+            if (_databaseSort != null)
+            {
+                _databaseSort.choices = new List<string> { "보관 위치", "등급 높은 순", "레벨 높은 순", "이름 순" };
+                _databaseSort.SetValueWithoutNotify("보관 위치");
+                _databaseSort.RegisterValueChangedCallback(_ =>
+                {
+                    _databaseOrder = _databaseSort.index;
+                    ResetDatabaseBrowse();
+                });
+            }
+            if (_databasePrev != null) _databasePrev.clicked += () => { _databasePage--; _drawnDatabaseRows = null; DrawDatabase(); };
+            if (_databaseNext != null) _databaseNext.clicked += () => { _databasePage++; _drawnDatabaseRows = null; DrawDatabase(); };
+            if (_databaseMove != null) _databaseMove.clicked += () =>
+            {
+                if (_databaseSelected.HasValue) MovePlugin(_databaseSelected.Value);
+            };
             _databaseSearch?.RegisterValueChangedCallback(change =>
             {
                 _databaseQuery = (change.newValue ?? string.Empty).Trim();
-                _drawnDatabaseRows = null;
-                DrawDatabase();
+                ResetDatabaseBrowse();
             });
             _databaseNote = root.Q<Label>("databaseNote");
             _databaseCounts = root.Q<Label>("databaseCounts");

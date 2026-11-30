@@ -1764,3 +1764,13 @@
 .skill-change { flex-grow: 1; flex-shrink: 1; white-space: normal; font-size: 13px; color: rgb(205, 233, 245); }
 .skill-confirm-button { min-width: 140px; min-height: 34px; flex-shrink: 0; margin-left: 8px; }
 .skill-confirm-button:disabled { opacity: 0.45; }
+
+/* G5 owned plugin browser */
+.database-browser { width: 40%; min-width: 145px; min-height: 0; margin-right: 10px; flex-shrink: 0; }
+.database-picker { min-height: 44px; margin-bottom: 3px; border-left-width: 3px; white-space: normal; }
+.database-picker--rare { border-left-color: rgb(126, 179, 255); }
+.database-picker--legendary { border-left-color: rgb(247, 195, 96); }
+.database-pages { flex-direction: row; align-items: center; justify-content: space-between; flex-shrink: 0; margin-top: 4px; }
+.database-pages Label { color: rgb(209, 226, 240); font-size: 12px; }
+#databaseMove { align-self: flex-end; margin-top: 8px; }
+.database-card .terminal-preview .database-destination { font-size: 12px; margin-bottom: 5px; }
