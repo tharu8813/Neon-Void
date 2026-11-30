@@ -90,6 +90,9 @@ namespace NeonVoid.Missions
         public Transform Terminal(HubTerminalKind kind) =>
             _terminals.TryGetValue(kind, out Transform terminal) ? terminal : null;
 
+        /// <summary>How close the player has to be to use a terminal. Read by the floor rings.</summary>
+        public float TerminalReachUnits => terminalReachUnits;
+
         /// <summary>Whether the player is close enough to use this terminal right now.</summary>
         public bool IsInReach(HubTerminalKind kind)
         {
@@ -398,6 +401,17 @@ namespace NeonVoid.Missions
                 }
 
                 terminal.position = at;
+
+                // Something to see. Only for the prototype hub this component builds itself; a
+                // scene that owns its hub owns the look of its terminals too.
+                if (buildPrototypeFloor)
+                {
+                    var visual = terminal.GetComponent<NeonVoid.Presentation.HubTerminalVisual>();
+                    if (visual == null)
+                        visual = terminal.gameObject.AddComponent<NeonVoid.Presentation.HubTerminalVisual>();
+                    visual.Configure(this, kind, terminalReachUnits);
+                }
+
                 terminal.name = HubTerminals.IsConnected(kind)
                     ? HubTerminals.NameOf(kind)
                     : $"{HubTerminals.NameOf(kind)} (미연결)";
@@ -420,6 +434,16 @@ namespace NeonVoid.Missions
                 (terminalRingRadiusUnits + terminalReachUnits) * 2.5f,
                 0.5f,
                 (terminalRingRadiusUnits + terminalReachUnits) * 2.5f);
+
+            var floorRenderer = floor.GetComponent<Renderer>();
+            if (floorRenderer != null)
+            {
+                var block = new MaterialPropertyBlock();
+                var deck = new Color(0.07f, 0.1f, 0.16f);
+                block.SetColor("_BaseColor", deck);
+                block.SetColor("_Color", deck);
+                floorRenderer.SetPropertyBlock(block);
+            }
         }
 
         private void MovePlayer(Vector3 destination)

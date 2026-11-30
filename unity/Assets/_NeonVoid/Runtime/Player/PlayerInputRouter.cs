@@ -165,6 +165,8 @@ namespace NeonVoid.Player
             if (cam != null && _aim != null)
             {
                 Ray ray = cam.ScreenPointToRay(new Vector3(pointer.x, pointer.y, 0f));
+                // A shaking camera must not move the aim: take the shake back out of the ray.
+                ray.origin -= NeonVoid.Presentation.ScreenShake.AppliedOffsetOf(cam);
                 var ground = new Plane(Vector3.up, new Vector3(0f, groundPlaneY, 0f));
                 if (ground.Raycast(ray, out float distance) && distance > 0f)
                 {

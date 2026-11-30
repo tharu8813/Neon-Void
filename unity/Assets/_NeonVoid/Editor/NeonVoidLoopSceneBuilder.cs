@@ -210,6 +210,11 @@ namespace NeonVoid.EditorTools
             var rewards = rewardObject.AddComponent<NeonVoid.Plugins.RewardDirector>();
             rewards.Configure(mission, motherboard, vaccine.Procs);
 
+            // What shakes the camera: dash, hits, kills, boss phases, explosions, death.
+            var shakeObject = new GameObject("Screen Shake Feedback");
+            shakeObject.AddComponent<ScreenShakeFeedback>()
+                .Configure(camera.GetComponent<ScreenShake>(), vaccine.Actor);
+
             BuildHud(
                 vaccine.Actor, motherboard, hub, saveDirector, deaths, bindings, audio, rewards,
                 library, vaccine.Caster);
@@ -270,6 +275,10 @@ namespace NeonVoid.EditorTools
             follow.SetBounds(new Vector2(-4000f, -4000f), new Vector2(4000f, 4000f));
 
             cameraObject.AddComponent<AudioListener>();
+
+            // 화면 흔들림, ported from the Python reference. The look-ahead camera adds it after
+            // placing itself and the input router takes it back out of the aim ray.
+            cameraObject.AddComponent<ScreenShake>();
             return camera;
         }
     
@@ -320,6 +329,12 @@ namespace NeonVoid.EditorTools
             // keyboard. docs/05 section 2: 설정/오류 복구.
             var settingsInput = host.AddComponent<NeonVoid.UI.SettingsScreenInput>();
             settingsInput.Configure(controller, bindings != null ? bindings.Actions : null);
+
+            // 커스텀 커서 (the Python reticle) and the hub terminals' names on screen.
+            NeonCursor cursor = host.AddComponent<NeonCursor>();
+            AssignSerialized(cursor, "modeSource", controller);
+            AssignSerialized(cursor, "player", player);
+            host.AddComponent<HubTerminalLabels>().Configure(document, hub, controller);
 
             host.SetActive(true);
         }

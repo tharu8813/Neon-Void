@@ -205,6 +205,19 @@ namespace NeonVoid.Progression.Save
 
         private void Awake() => EnsurePrepared();
 
+        /// <summary>Whether this director writes the player's real save (false = 샌드박스). Read by the title.</summary>
+        public bool WritesRealSave => writeToRealSaveDirectory;
+
+        /// <summary>
+        /// The root a director with this setting writes under. Shared with the title screen so
+        /// the slots it lists are the slots the loop scene will open, never the other root's.
+        /// </summary>
+        public static string RootFor(bool writeToRealSaveDirectory)
+        {
+            string realRoot = UnitySaveRoot.Resolve();
+            return writeToRealSaveDirectory ? realRoot : UnitySaveRoot.SandboxUnder(realRoot);
+        }
+
         /// <summary>
         /// Prepares against a store built elsewhere, instead of one over the player's files.
         /// <para>
@@ -279,9 +292,11 @@ namespace NeonVoid.Progression.Save
 
             try
             {
-                string realRoot = UnitySaveRoot.Resolve();
-                string root = _writingToSandbox ? UnitySaveRoot.SandboxUnder(realRoot) : realRoot;
-                Store = new SaveStore(new DiskSaveFileSystem(), SaveSlotLayout.Under(root, slotId));
+                string root = RootFor(writeToRealSaveDirectory);
+                // The title screen's choice wins over the serialized slot; with no choice (the
+                // scene was started directly) the serialized slot is used, as before.
+                string slot = SaveSlotSelection.HasChoice ? SaveSlotSelection.ChosenSlotId : slotId;
+                Store = new SaveStore(new DiskSaveFileSystem(), SaveSlotLayout.Under(root, slot));
             }
             catch (Exception e)
             {

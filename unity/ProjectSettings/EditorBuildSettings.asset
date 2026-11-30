@@ -4,6 +4,12 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
+  m_Scenes:
+  - enabled: 1
+    path: Assets/_NeonVoid/Scenes/Title.unity
+    guid: 2cdf6d903c49b9f4e8ef8e2e2e35d128
+  - enabled: 1
+    path: Assets/_NeonVoid/Scenes/Prototype_Loop.unity
+    guid: 68f0bfa276876c54f82d6f984fadb41b
   m_configObjects: {}
   m_UseUCBPForAssetBundles: 0
