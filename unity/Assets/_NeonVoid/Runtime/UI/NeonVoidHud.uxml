@@ -196,7 +196,7 @@
 
     <ui:VisualElement name="settingsScreen" class="settings hidden">
       <ui:VisualElement name="settingsCard" class="settings__card">
-        <ui:Label name="settingsTitle" class="settings__title" text="설정" picking-mode="Ignore" />
+        <ui:Label name="settingsTitle" class="settings__title" text="설정 · 일시정지" picking-mode="Ignore" />
         <ui:Label name="settingsMessage" class="settings__message hidden" text="" picking-mode="Ignore" />
         <ui:Label name="settingsConflicts" class="settings__conflicts hidden" text="" picking-mode="Ignore" />
         <ui:VisualElement class="settings-tabs">

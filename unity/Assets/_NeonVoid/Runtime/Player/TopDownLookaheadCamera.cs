@@ -64,6 +64,11 @@ namespace NeonVoid.Player
             }
         }
 
+        /// <summary>The rectangle the focus was clamped to last frame. Read by tests.</summary>
+        public Vector2 CurrentBoundsMinXZ { get; private set; }
+
+        public Vector2 CurrentBoundsMaxXZ { get; private set; }
+
         /// <summary>Assigns the follow target at runtime (used by the scene builder).</summary>
         public void SetTarget(Transform newTarget) => target = newTarget;
 
@@ -82,13 +87,26 @@ namespace NeonVoid.Player
             Vector2 cursorOffset = ReadCursorOffsetFromScreenCentre();
 
             Vector3 targetPosition = target.position;
+            var targetXZ = new Vector2(targetPosition.x, targetPosition.z);
+
+            // The place the player is standing in wins over the serialized rectangle: the loop
+            // scene's places are hundreds of units apart and no single rectangle fits them all.
+            Vector2 min = boundsMinXZ, max = boundsMaxXZ;
+            if (CameraPlaceBounds.TryFind(targetXZ, out Rect place))
+            {
+                min = place.min;
+                max = place.max;
+            }
+            CurrentBoundsMinXZ = min;
+            CurrentBoundsMaxXZ = max;
+
             Vector2 focus = LookaheadCameraMath.ComputeFocusXZ(
-                new Vector2(targetPosition.x, targetPosition.z),
+                targetXZ,
                 cursorOffset,
                 lookaheadFraction,
                 maxLookaheadUnits,
-                boundsMinXZ,
-                boundsMaxXZ);
+                min,
+                max);
 
             var desired = new Vector3(focus.x, height, focus.y);
             float alpha = LookaheadCameraMath.SmoothingAlpha(smoothingSharpness, Time.deltaTime);

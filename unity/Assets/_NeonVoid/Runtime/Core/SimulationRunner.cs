@@ -62,6 +62,24 @@ namespace NeonVoid.Core
 
         private void Awake() => _clock = new SimulationClock(maxTicksPerFrame);
 
+        private readonly System.Collections.Generic.HashSet<object> _pausedBy =
+            new System.Collections.Generic.HashSet<object>();
+
+        /// <summary>
+        /// Whether anything has asked the simulation to stop. While paused no time is fed to the
+        /// clock, so no tick runs and none is owed afterwards: resuming continues from the same
+        /// tick index with nothing caught up. The sequence of ticks - and every result in it -
+        /// is the same as if the pause had not happened.
+        /// </summary>
+        public bool IsPaused => _pausedBy.Count > 0;
+
+        /// <summary>Adds or removes one reason to pause. Several screens can hold a pause at once.</summary>
+        public void SetPaused(object owner, bool paused)
+        {
+            if (owner == null) return;
+            if (paused) _pausedBy.Add(owner); else _pausedBy.Remove(owner);
+        }
+
         public void Register(ISimulationTickReceiver receiver) => _receivers.Register(receiver);
 
         public void Unregister(ISimulationTickReceiver receiver) => _receivers.Unregister(receiver);
@@ -70,6 +88,9 @@ namespace NeonVoid.Core
 
         private void Update()
         {
+            if (IsPaused)
+                return;
+
             int ticks = _clock.Advance(Time.deltaTime);
             if (ticks <= 0)
                 return;

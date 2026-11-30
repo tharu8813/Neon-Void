@@ -91,6 +91,17 @@ namespace NeonVoid.Tests.PlayModeTests
 
         private MissionFlow Flow => _arena.Mission.Flow;
 
+        /// <summary>
+        /// Writes an in-memory fixture edit to disk. Since 14f4660 the store refuses to commit over
+        /// a snapshot that differs from what is on disk, so an edit that only lived in memory made
+        /// every later commit halt with "committed snapshot changed or disappeared".
+        /// </summary>
+        private void PersistFixture()
+        {
+            _store.Snapshot.Validate();
+            File.WriteAllText(_store.Layout.SnapshotPath, SaveSerialization.Stamp(_store.Snapshot));
+        }
+
         private void ConnectSave()
         {
             _store = new SaveStore(new DiskSaveFileSystem(), SaveSlotLayout.Under(_root));
@@ -354,6 +365,7 @@ namespace NeonVoid.Tests.PlayModeTests
             string instance = NeonVoid.Plugins.PluginInstanceId
                 .Mint(NeonVoid.Plugins.PluginDocumentKeys.KeyFor("R02"), "hub-test").Value;
             _store.Snapshot.vaccine.archivePluginInstanceIds.Add(instance);
+            PersistFixture();
 
             var dbObject = new GameObject("Plugin Database Director");
             dbObject.SetActive(false);
@@ -405,6 +417,7 @@ namespace NeonVoid.Tests.PlayModeTests
             string carried = NeonVoid.Plugins.PluginInstanceId
                 .Mint(NeonVoid.Plugins.PluginDocumentKeys.KeyFor("R02"), "deploy-test").Value;
             _store.Snapshot.vaccine.carriedPluginInstanceIds.Add(carried);
+            PersistFixture();
 
             var deployObject = new GameObject("Deployed Loadout Director");
             deployObject.SetActive(false);
@@ -447,6 +460,7 @@ namespace NeonVoid.Tests.PlayModeTests
             string deployed = NeonVoid.Plugins.PluginInstanceId
                 .Mint(NeonVoid.Plugins.PluginDocumentKeys.KeyFor("R02"), "reseed-test").Value;
             _store.Snapshot.vaccine.carriedPluginInstanceIds.Add(deployed);
+            PersistFixture();
 
             var deployObject = new GameObject("Deployed Loadout Director");
             deployObject.SetActive(false);
@@ -597,6 +611,7 @@ namespace NeonVoid.Tests.PlayModeTests
             // Until the terminal existed every level-up added to a number that did nothing.
             yield return Hub();
             _store.Snapshot.vaccine.unusedStatPoints = 6;
+            PersistFixture();
 
             float before = _arena.Player.Stats.MaxHealth;
             Assert.IsTrue(_growth.TryInvest(InvestableStat.MaxHealth, 4), _growth.LastRefusal);
@@ -621,6 +636,7 @@ namespace NeonVoid.Tests.PlayModeTests
             // [확정] 재분배 비용 없이 언제든 초기화·재투자.
             yield return Hub();
             _store.Snapshot.vaccine.unusedStatPoints = 9;
+            PersistFixture();
 
             float before = _arena.Player.Stats.MaxHealth;
             Assert.IsTrue(_growth.TryInvest(InvestableStat.MaxHealth, 5), _growth.LastRefusal);
@@ -641,6 +657,7 @@ namespace NeonVoid.Tests.PlayModeTests
         {
             yield return Hub();
             _store.Snapshot.vaccine.unusedStatPoints = 10;
+            PersistFixture();
             float walk=_arena.Driver.EffectiveWalkBaseSpeed;
             float speed=_arena.Attacker.EffectiveProjectileSpeed;
             float radius=_arena.Attacker.EffectiveProjectileRadius;
@@ -1056,6 +1073,7 @@ namespace NeonVoid.Tests.PlayModeTests
             // player ends up with - read back from the file, not from the panel.
             yield return Hub();
             _store.Snapshot.vaccine.unusedStatPoints = 6;
+            PersistFixture();
             NeonVoid.UI.HudController hud = AddHud();
 
             StandOn(_hub.Terminal(HubTerminalKind.Growth).position);

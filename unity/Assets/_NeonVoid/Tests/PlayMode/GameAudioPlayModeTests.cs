@@ -190,7 +190,12 @@ namespace NeonVoid.Tests.PlayModeTests
             _arena.Player.NotifyHitLanded(new HitReport(_arena.Player.ActorId,999,
                 HitOrigin.Projectile,DamageType.Physical,healthRemoved:0f));
             Assert.AreEqual(before+1,audio.Played);
-            Assert.AreEqual(audio.Voices,_audioObject.transform.childCount);
+            // Count the voice pool only: the hardware ambience adds its own music source as a
+            // child, which is not a voice and was what made this read 17.
+            int voices=0;
+            foreach(Transform child in _audioObject.transform)
+                if(child.name.StartsWith("Voice ")) voices++;
+            Assert.AreEqual(audio.Voices,voices,"a landed hit grew the voice pool");
         }
 
         // --- the volumes --------------------------------------------------------------------

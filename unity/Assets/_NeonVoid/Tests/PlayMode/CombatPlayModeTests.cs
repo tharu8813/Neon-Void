@@ -79,7 +79,10 @@ namespace NeonVoid.Tests.PlayModeTests
         [UnityTest]
         public IEnumerator EnemyAcquiresNewHostileWithoutExplicitSceneRefresh()
         {
-            _arena = PrototypeArena.Build(new Vector3(20f, 0.5f, 0f));
+            // 8 units: inside the chaser's 12-unit aggro radius, so the player is a valid target to
+            // come back to at the end. At 20 the last assertion asked the enemy to acquire a
+            // player it is not allowed to notice, and failed for that reason alone.
+            _arena = PrototypeArena.Build(new Vector3(8f, 0.5f, 0f));
             _arena.WithoutPlugins();
             yield return _arena.Tick(1);
             var enemy = _arena.Enemies[0];
