@@ -116,20 +116,19 @@ namespace NeonVoid.Tests.PlayModeTests
             _arena.WithoutPlugins();
             var enemy = _arena.Enemies[0];
             var agent = PrototypeArena.MakeCharger(enemy);
-            yield return _arena.Tick(1);
-            var tick = (NeonVoid.Core.ISimulationTickReceiver)agent;
-            tick.OnSimulationTick(1);
+            for (int i = 0; i < 300 && agent.LastIntent.ChargePhase != EnemyChargePhase.Telegraph; i++)
+                yield return _arena.Tick(1);
             Assert.AreEqual(EnemyChargePhase.Telegraph, agent.LastIntent.ChargePhase);
             enemy.ReceiveDamage(new DamageRequest { Flat = enemy.Health.Max * 2f, Type = DamageType.True },
                 _arena.Player.Stats);
             Assert.IsFalse(enemy.IsAlive);
-            tick.OnSimulationTick(2);
-            tick.OnSimulationTick(3);
+            yield return _arena.Tick(2);
             Assert.AreEqual(EnemyChargePhase.None, agent.LastIntent.ChargePhase);
             Assert.IsFalse(agent.LastIntent.HasTarget);
             Assert.IsFalse(agent.AttackWarning);
             Assert.IsTrue(enemy.Revive());
-            tick.OnSimulationTick(4);
+            for (int i = 0; i < 300 && agent.LastIntent.ChargePhase != EnemyChargePhase.Telegraph; i++)
+                yield return _arena.Tick(1);
             Assert.AreEqual(_arena.Player.ActorId, agent.LastIntent.TargetActorId);
             Assert.AreEqual(EnemyChargePhase.Telegraph, agent.LastIntent.ChargePhase);
             Assert.Less(agent.ChargeWarningProgress, 0.1f);

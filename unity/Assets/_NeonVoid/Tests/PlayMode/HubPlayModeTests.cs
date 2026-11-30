@@ -842,6 +842,8 @@ namespace NeonVoid.Tests.PlayModeTests
                 int targetId = target.ActorId;
                 Assert.IsTrue(CombatActor.TryFindActive(targetId, out _));
 
+                // Retire any shots emitted during portal-entry ticks before the controlled batch.
+                CombatEffectPool.ClearActiveForTransition(runner);
                 // Keep these long-lived effects away from the playable floor, to measure
                 // retirement and reuse rather than incidental hits or early expiry.
                 Vector3 origin = _arena.Player.transform.position + Vector3.up * 20f;
