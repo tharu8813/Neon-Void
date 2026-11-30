@@ -115,6 +115,56 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator GeneratedEnemySilhouettesShareACloneOfTheShippedMaterial()
+        {
+            var template = Resources.Load<Material>("NV_Wall");
+            Assert.IsNotNull(template, "player build must retain the world material");
+            Assert.IsNotNull(template.shader);
+            bool originalEmission = template.IsKeywordEnabled("_EMISSION");
+            Color originalColor = template.GetColor("_BaseColor");
+
+            _builderObject = new GameObject("Enemy material lifecycle fixture");
+            var visual = _builderObject.AddComponent<EnemyHardwareVisual>();
+            visual.Configure(HardwareId.Cpu);
+            Material shared = null;
+            foreach (var role in new[] { NeonVoid.Combat.AI.EnemyArchetypeId.Chaser,
+                NeonVoid.Combat.AI.EnemyArchetypeId.Ranged, NeonVoid.Combat.AI.EnemyArchetypeId.Support,
+                NeonVoid.Combat.AI.EnemyArchetypeId.Charger, NeonVoid.Combat.AI.EnemyArchetypeId.Guardian })
+            {
+                var body = new GameObject(role.ToString());
+                body.transform.SetParent(_builderObject.transform, false);
+                visual.Build(body.transform, role, true);
+                var renderers = body.GetComponentsInChildren<MeshRenderer>();
+                Assert.Greater(renderers.Length, 1);
+                foreach (var renderer in renderers)
+                {
+                    Assert.IsNotNull(renderer.sharedMaterial);
+                    if (shared == null) shared = renderer.sharedMaterial;
+                    Assert.AreSame(shared, renderer.sharedMaterial, "per-part material allocation");
+                    Assert.AreSame(template.shader, renderer.sharedMaterial.shader);
+                }
+            }
+            Assert.AreNotSame(template, shared);
+            Assert.IsTrue(shared.IsKeywordEnabled("_EMISSION"));
+            Assert.AreEqual(originalEmission, template.IsKeywordEnabled("_EMISSION"));
+            Assert.AreEqual(originalColor, template.GetColor("_BaseColor"));
+
+            // A repeated configure may change the theme, but must not orphan the owned material.
+            visual.Configure(HardwareId.Gpu);
+            var next = new GameObject("Next silhouette");
+            next.transform.SetParent(_builderObject.transform, false);
+            visual.Build(next.transform, NeonVoid.Combat.AI.EnemyArchetypeId.Ranged, false);
+            Assert.AreSame(shared, next.GetComponentInChildren<MeshRenderer>().sharedMaterial);
+            yield return null;
+            Assert.IsEmpty(_builderObject.GetComponentsInChildren<Collider>());
+            UnityEngine.Object.Destroy(_builderObject);
+            yield return null;
+            yield return null;
+            Assert.IsTrue(shared == null, "owned area material was not released");
+            Assert.IsTrue(template != null, "shared asset must remain intact");
+        }
+
+        [UnityTest]
         public IEnumerator HardAreaUsesTheSameDifficultyProfileAsTheReport()
         {
             ConnectSave();

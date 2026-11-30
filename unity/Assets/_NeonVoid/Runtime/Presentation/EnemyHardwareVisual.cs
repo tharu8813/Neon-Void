@@ -18,9 +18,21 @@ namespace NeonVoid.Presentation
         public void Configure(HardwareId hardware)
         {
             _theme = AreaTerrainTheme.For(hardware);
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-            if (shader == null) return;
-            _material = new Material(shader) { name = "Hardware enemy plating (runtime)" };
+            if (_material != null) return;
+
+            // The shipped Resources material already references the URP Lit shader.
+            // A name-only Shader.Find can fail after player shader stripping.
+            // Clone once per area: never mutate the asset or allocate a material per enemy.
+            Material template = Resources.Load<Material>("NV_Wall");
+            if (template != null)
+                _material = new Material(template);
+            else
+            {
+                Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                if (shader == null) return;
+                _material = new Material(shader);
+            }
+            _material.name = "Hardware enemy plating (runtime)";
             _material.EnableKeyword("_EMISSION");
             _properties = new MaterialPropertyBlock();
         }

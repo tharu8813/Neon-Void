@@ -73,3 +73,13 @@ The native NUnit verifier rejects embedded failure records and failed/inconclusi
 - [ ] Independently verify exact-head Windows QA ZIP, run it on target hardware and review all release gates. Review older PR #162 separately and obtain explicit main merge approval.
 
 This checklist is an acceptance plan, not executed evidence. Keep the candidate stable for native verification rather than treating repository-only CI as release readiness.
+
+## H7 branch reconciliation checkpoint
+
+Compared PR #162 head `7a3af61361f0fecef25ed61b6002b15a81ef63d2` with PR #167 head `d3a7bf8f0a870c1b1bec258a72475d9d5e772d1f`, using common ancestor `d376700ae856705e618aeb7a94e2cbf17b674f19`. All 24 changed blob paths from the older branch (including both sides of material moves) are either identical at the current head (9) or changed on both sides (15). None are untouched relative to the ancestor. This is a tree comparison, not proof of semantic equivalence; inspected the five older commits and their runtime/test hunks individually:
+- Save readiness and persisted fixtures: current readiness distinguishes unprepared, deliberate off, unavailable and halted; fixture edits are persisted and extraction asserts success. Roster and audio assertions retain the corrected range and ambience count.
+- NUnit known opt-in ignore handling and short-path Windows build staging: retained, with subsequent evidence checks.
+- Resources material moves and scene wiring: identical blob paths; hub and board use shipped floor material and newer collision-free beacon consoles. Objective and boss primitives use the shipped wall material. New enemy silhouettes use one area-owned clone of the shipped material rather than relying solely on a shader-name lookup; verify shader variants and actual rendering in Windows separately.
+- HUD old hub-only fixture was superseded by an explicit running-mission visibility assertion in the current candidate. Historical QA entries remain in INTEGRATION_QA.md, RELEASE_GATES.md and 07_ROADMAP_QA.md, scoped to their original SHA.
+
+Do not cherry-pick or merge the divergent older branch as a whole. Keep both PRs open until exact-current-head native verification and explicit merge approval. This reconciliation did not execute Unity, verify old raw artifacts, or establish release readiness.
