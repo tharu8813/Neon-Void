@@ -2,6 +2,8 @@ using NeonVoid.Combat.AI;
 using NeonVoid.Missions;
 using NeonVoid.Presentation;
 using NeonVoid.Progression.Save;
+using NeonVoid.UI;
+using UnityEngine.UIElements;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -10,6 +12,90 @@ namespace NeonVoid.Tests
     public sealed class GraphicsSettingsTests
     {
         [TearDown] public void Reset() => PresentationOptions.Apply(new GraphicsOptions());
+
+        [Test]
+        public void DisplayConfirmationUsesAnImmutablePreviewAndRejectsExpiredClicks()
+        {
+            var files=new FakeSaveFileSystem();
+            var global=new GlobalSettingsStore(files,GlobalSettingsLayout.Under("C:/nv-display-confirm"));
+            double now=10;
+            var panel=new GraphicsSettingsPanel(()=>now);
+            panel.Initialize(global);
+            panel.Open(new VisualElement());
+            var store=global.GraphicsStore();
+            var requested=new GraphicsOptions {displayMode=1,resolution=2,largeText=true};
+            Assert.IsTrue(panel.TryApply(requested));
+            Assert.IsTrue(panel.Pending);
+            Assert.IsTrue(PresentationOptions.LargeText);
+            Assert.IsFalse(files.Exists(store.Path));
+            requested.largeText=false;
+            requested.resolution=4;
+            now+=GraphicsSettingsPanel.ConfirmSeconds;
+            Assert.IsFalse(panel.Confirm(),"deadline cannot be bypassed before Tick");
+            Assert.IsFalse(panel.Pending);
+            Assert.IsFalse(PresentationOptions.LargeText);
+            Assert.IsFalse(files.Exists(store.Path));
+
+            requested.largeText=true;
+            requested.resolution=2;
+            Assert.IsTrue(panel.TryApply(requested));
+            requested.largeText=false;
+            requested.resolution=4;
+            now+=GraphicsSettingsPanel.ConfirmSeconds-0.01;
+            Assert.IsTrue(panel.Confirm());
+            Assert.IsTrue(store.Open());
+            Assert.AreEqual(2,store.Current.resolution);
+            Assert.IsTrue(store.Current.largeText);
+            Assert.IsFalse(panel.Confirm());
+            panel.Close();
+        }
+
+        [Test]
+        public void DisplayPreviewRollsBackOnTimeoutRootReplacementCloseAndSaveFailure()
+        {
+            var files=new FakeSaveFileSystem();
+            var global=new GlobalSettingsStore(files,GlobalSettingsLayout.Under("C:/nv-display-rollback"));
+            double now=0;
+            var panel=new GraphicsSettingsPanel(()=>now);
+            panel.Initialize(global);
+            var root=new VisualElement();
+            panel.Open(root);
+            Assert.IsTrue(panel.TryApply(new GraphicsOptions {highContrast=true}));
+            var store=global.GraphicsStore();
+            string original=files.ReadAllText(store.Path);
+            var trial=new GraphicsOptions {displayMode=1,resolution=3,reducedMotion=true};
+            Assert.IsTrue(panel.TryApply(trial));
+            now+=GraphicsSettingsPanel.ConfirmSeconds;
+            panel.Tick();
+            Assert.IsFalse(panel.Pending);
+            Assert.IsFalse(PresentationOptions.ReducedMotion);
+            Assert.IsTrue(PresentationOptions.HighContrast);
+
+            Assert.IsTrue(panel.TryApply(trial));
+            var replacement=new VisualElement();
+            panel.Open(replacement);
+            Assert.AreEqual(0,root.childCount);
+            Assert.IsFalse(panel.Pending);
+            Assert.IsFalse(panel.Confirm());
+            Assert.IsTrue(PresentationOptions.HighContrast);
+            Assert.IsTrue(panel.TryApply(trial));
+            panel.Close();
+            Assert.AreEqual(0,replacement.childCount);
+            Assert.IsFalse(panel.Pending);
+            Assert.IsFalse(panel.TryApply(trial));
+            Assert.IsFalse(PresentationOptions.ReducedMotion);
+
+            panel.Open(replacement);
+            Assert.IsTrue(panel.TryApply(trial));
+            files.ReplaceFails=true;
+            Assert.IsFalse(panel.Confirm());
+            Assert.IsFalse(panel.Pending);
+            Assert.IsTrue(PresentationOptions.HighContrast);
+            Assert.IsFalse(PresentationOptions.ReducedMotion);
+            Assert.AreEqual(original,files.ReadAllText(store.Path));
+            files.ReplaceFails=false;
+            panel.Close();
+        }
 
         [Test]
         public void SettingsRoundTripIndependentlyAndInvalidValuesAreRejected()
