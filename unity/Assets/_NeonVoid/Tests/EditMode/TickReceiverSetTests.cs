@@ -15,6 +15,83 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void LargeMixedBatchPreservesPriorityAndRegistrationSequence()
+        {
+            var set = new TickReceiverSet();
+            var trace = new List<int>();
+            var old = new Receiver[512];
+            var added = new Receiver[512];
+            for (int i = 0; i < old.Length; i++)
+            {
+                int index = i;
+                old[i] = new Receiver { TickOrder = i % 8, Action = t => trace.Add(index) };
+                added[i] = new Receiver { TickOrder = i % 8, Action = t => trace.Add(512 + index) };
+                set.Register(old[i]);
+            }
+
+            var driver = new Receiver { TickOrder = -1 };
+            driver.Action = t =>
+            {
+                set.Unregister(driver);
+                for (int i = 0; i < old.Length; i++)
+                {
+                    if (i % 3 == 0)
+                    {
+                        set.Unregister(old[i]);
+                        set.Register(old[i]);
+                    }
+                    set.Register(added[i]);
+                    if (i % 5 == 0) set.Unregister(added[i]);
+                }
+            };
+            set.Register(driver);
+            set.Step(1);
+            var expected = new List<int>();
+            for (int order = 0; order < 8; order++)
+                for (int i = order; i < 512; i += 8)
+                    if (i % 3 != 0) expected.Add(i);
+            CollectionAssert.AreEqual(expected, trace);
+
+            trace.Clear();
+            set.Step(2);
+            expected.Clear();
+            for (int order = 0; order < 8; order++)
+            {
+                for (int i = order; i < 512; i += 8)
+                    if (i % 3 != 0) expected.Add(i);
+                for (int i = order; i < 512; i += 8)
+                {
+                    if (i % 3 == 0) expected.Add(i);
+                    if (i % 5 != 0) expected.Add(512 + i);
+                }
+            }
+            CollectionAssert.AreEqual(expected, trace);
+            Assert.AreEqual(expected.Count, set.CountOf<Receiver>());
+        }
+
+        [Test]
+        public void ExceptionStillFlushesChangesAndAllowsNextTick()
+        {
+            var set = new TickReceiverSet();
+            var trace = new List<int>();
+            var late = new Receiver { TickOrder = 10, Action = t => trace.Add(2) };
+            var existing = new Receiver { TickOrder = 10, Action = t => trace.Add(1) };
+            var driver = new Receiver { TickOrder = 0 };
+            driver.Action = t =>
+            {
+                set.Unregister(driver);
+                set.Register(late);
+                throw new InvalidOperationException("test");
+            };
+            set.Register(existing);
+            set.Register(driver);
+            Assert.Throws<InvalidOperationException>(() => set.Step(1));
+            Assert.AreEqual(2, set.CountOf<Receiver>());
+            set.Step(2);
+            CollectionAssert.AreEqual(new[] { 1, 2 }, trace);
+        }
+
+        [Test]
         public void DuplicateRegistrationAndCancelledPendingWorkDoNotChangeOrder()
         {
             var set = new TickReceiverSet();
