@@ -1349,11 +1349,14 @@ namespace NeonVoid.Plugins
 
             // Revalidate enemy-directed work at execution, not only when offered.
             // Owner-targeted buffs/shields/heals deliberately use a friendly target.
-            bool direct = plugin.Effect == PluginEffectKind.MarkTarget ||
-                plugin.Effect == PluginEffectKind.DamageTarget;
+            bool mark = plugin.Effect == PluginEffectKind.MarkTarget;
+            bool direct = mark || plugin.Effect == PluginEffectKind.DamageTarget;
             bool chain = plugin.Effect == PluginEffectKind.ChainToNearbyEnemy;
             bool explosion = plugin.Effect == PluginEffectKind.ExplodeAroundTarget;
-            if ((direct || chain || explosion) && !owner.IsHostileTo(target))
+            bool movementBuff = mark && plugin.Trigger == PluginTriggerKind.OnMovementAction;
+            if (movementBuff && target != owner)
+                return false;
+            if (!movementBuff && (direct || chain || explosion) && !owner.IsHostileTo(target))
                 return false;
 
             // A dead but still registered hostile remains a valid explosion/chain anchor

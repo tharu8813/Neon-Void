@@ -492,7 +492,7 @@ namespace NeonVoid.Tests
                 for (uint seed = 1; seed <= 24; seed++)
                 {
                     var old = Generate(new AreaSpec(hardware, seed, 3, generatorVersion: 4));
-                    var spec = new AreaSpec(hardware, seed, 3);
+                    var spec = new AreaSpec(hardware, seed, 3, generatorVersion: 5);
                     var current = Generate(spec);
                     var replay = Generate(spec);
                     Assert.IsFalse(old.SupplyCell.HasValue);
@@ -529,7 +529,7 @@ namespace NeonVoid.Tests
             for (uint seed = 1; seed <= 20; seed++)
             {
                 var old = Generate(new AreaSpec(hardware, seed, 3, generatorVersion: 6));
-                var current = Generate(new AreaSpec(hardware, seed, 3));
+                var current = Generate(new AreaSpec(hardware, seed, 3, generatorVersion: 7));
                 Assert.AreEqual(old.EffectiveSeed, current.EffectiveSeed);
                 Assert.AreEqual(old.SupplyCell, current.SupplyCell);
                 Assert.AreEqual(old.Enemies, current.Enemies);
@@ -542,24 +542,40 @@ namespace NeonVoid.Tests
         }
 
         [Test]
-        public void ChallengeRoomsPreserveV5AndContainExistingElites()
+        public void ChallengeRoomsKeepSpawnPositionsAndUseTheExistingEliteBudget()
         {
-            int found = 0;
+            int relocated = 0;
             foreach (HardwareId hardware in HardwareIds.All)
             for (uint seed = 1; seed <= 40; seed++)
             {
-                var old = Generate(new AreaSpec(hardware, seed, 3, generatorVersion: 5));
+                var old = Generate(new AreaSpec(hardware, seed, 3, generatorVersion: 8));
                 var spec = new AreaSpec(hardware, seed, 3);
                 var current = Generate(spec);
-                Assert.IsFalse(old.ChallengeCell.HasValue);
                 Assert.AreEqual(old.EffectiveSeed, current.EffectiveSeed);
                 Assert.AreEqual(old.SupplyCell, current.SupplyCell);
-                Assert.AreEqual(old.Enemies, current.Enemies);
                 Assert.AreEqual(old.Hazards, current.Hazards);
                 Assert.AreEqual(old.Objectives, current.Objectives);
-                Assert.AreEqual(current.ChallengeCell, Generate(spec).ChallengeCell);
+                Assert.AreEqual(old.EliteCount, current.EliteCount);
+                Assert.AreEqual(old.Enemies.Count, current.Enemies.Count);
+                int changedElites = 0;
+                for (int i = 0; i < old.Enemies.Count; i++)
+                {
+                    Assert.AreEqual(old.Enemies[i].Cell, current.Enemies[i].Cell);
+                    Assert.AreEqual(old.Enemies[i].Archetype, current.Enemies[i].Archetype);
+                    Assert.AreEqual(old.Enemies[i].RoomIndex, current.Enemies[i].RoomIndex);
+                    if (old.Enemies[i].IsElite != current.Enemies[i].IsElite) changedElites++;
+                }
+
+                var repeated = Generate(spec);
+                Assert.AreEqual(current.ChallengeCell, repeated.ChallengeCell);
+                Assert.AreEqual(current.Enemies, repeated.Enemies);
+                if (old.ChallengeCell.HasValue || !AreaGenerator.OffersChallenge(seed))
+                    Assert.AreEqual(old.ChallengeCell, current.ChallengeCell);
+
+                bool moved = !old.ChallengeCell.HasValue && current.ChallengeCell.HasValue;
+                Assert.AreEqual(moved ? 2 : 0, changedElites);
                 if (!current.ChallengeCell.HasValue) continue;
-                found++;
+                if (moved) relocated++;
                 var cell = current.ChallengeCell.Value;
                 int index = -1;
                 for (int i = 0; i < current.Rooms.Count; i++)
@@ -570,7 +586,7 @@ namespace NeonVoid.Tests
                 Assert.IsTrue(current.Grid.PathExists(current.Start, cell));
                 Assert.IsTrue(AreaLayoutValidator.Validate(current).IsValid);
             }
-            Assert.Greater(found, 0);
+            Assert.Greater(relocated, 0, "the sampled areas must exercise the optional-room elite transfer");
         }
 
         [Test]

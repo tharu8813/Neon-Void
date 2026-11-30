@@ -316,14 +316,29 @@ namespace NeonVoid.Missions.Generation
             // Separate RNG stream, after all original placements: v4 terrain, enemies and
             // hazards remain unchanged. An optional station must never force a fallback seed.
             AreaCell? supply = spec.GeneratorVersion >= 5
-                ? PickSupplyCell(seed, grid, rooms, bossRoom, objectiveRooms, taken, enemies, hazards, spec.Hardware)
+                ? PickTerminalCell(seed, grid, rooms, bossRoom, objectiveRooms, taken, enemies, hazards, spec.Hardware)
                 : null;
 
-            AreaCell? challenge = spec.GeneratorVersion >= 6 &&
-                (spec.GeneratorVersion < 7 || OffersChallenge(spec.Seed))
-                ? PickSupplyCell(seed, grid, rooms, bossRoom, objectiveRooms, taken, enemies,
-                    hazards, spec.Hardware, eliteOnly: true, excludedRoomCell: supply)
-                : null;
+            AreaCell? challenge = null;
+            if (spec.GeneratorVersion >= 6 && (spec.GeneratorVersion < 7 || OffersChallenge(spec.Seed)))
+            {
+                challenge = PickTerminalCell(seed, grid, rooms, bossRoom, objectiveRooms, taken, enemies,
+                    hazards, spec.Hardware, challengeRoom: true, excludedRoomCell: supply);
+                if (!challenge.HasValue && spec.GeneratorVersion >= 9)
+                {
+                    // Objectives and initial elites both favor distant rooms. Keep placement and
+                    // the XP budget, but transfer elite status when no optional room has an elite.
+                    int donorIndex = enemies.FindLastIndex(enemy => enemy.IsElite);
+                    if (donorIndex >= 0)
+                    {
+                        challenge = PickTerminalCell(seed, grid, rooms, bossRoom, objectiveRooms, taken, enemies,
+                            hazards, spec.Hardware, challengeRoom: true, excludedRoomCell: supply,
+                            allowRegularEnemy: true);
+                        if (challenge.HasValue)
+                            MoveEliteToChallengeRoom(challenge.Value, rooms, enemies, donorIndex);
+                    }
+                }
+            }
 
             refusal = string.Empty;
             return new AreaLayout(
@@ -444,10 +459,10 @@ namespace NeonVoid.Missions.Generation
         public static bool OffersChallenge(uint seed) =>
             new DeterministicRng(seed ^ 0x7E1E17A5u).NextInt(0, 100) < DraftChallengeOfferPercent;
 
-        private static AreaCell? PickSupplyCell(uint seed, AreaGrid grid, List<AreaRoom> rooms,
+        private static AreaCell? PickTerminalCell(uint seed, AreaGrid grid, List<AreaRoom> rooms,
             int bossRoom, List<int> objectiveRooms, HashSet<AreaCell> fixtures,
             List<AreaEnemySpawn> enemies, List<AreaCell> hazards, HardwareId hardware,
-            bool eliteOnly = false, AreaCell? excludedRoomCell = null)
+            bool challengeRoom = false, AreaCell? excludedRoomCell = null, bool allowRegularEnemy = false)
         {
             var occupied = new HashSet<AreaCell>(fixtures);
             foreach (var enemy in enemies) occupied.Add(enemy.Cell);
@@ -458,7 +473,8 @@ namespace NeonVoid.Missions.Generation
                 if (i == bossRoom || objectiveRooms.Contains(i)) continue;
                 AreaRoom room = rooms[i];
                 if (excludedRoomCell.HasValue && room.Contains(excludedRoomCell.Value)) continue;
-                if (eliteOnly && !enemies.Exists(enemy => enemy.RoomIndex == i && enemy.IsElite)) continue;
+                if (challengeRoom && !enemies.Exists(enemy => enemy.RoomIndex == i &&
+                    (allowRegularEnemy || enemy.IsElite))) continue;
                 for (int y = room.MinY + 1; y < room.MaxY; y++)
                 for (int x = room.MinX + 1; x < room.MaxX; x++)
                 {
@@ -470,8 +486,20 @@ namespace NeonVoid.Missions.Generation
             }
 
             if (candidates.Count == 0) return null;
-            var eventRng = new DeterministicRng(seed ^ (eliteOnly ? 0xC6A11E6Eu : 0xA17E5EEDu));
+            var eventRng = new DeterministicRng(seed ^ (challengeRoom ? 0xC6A11E6Eu : 0xA17E5EEDu));
             return candidates[eventRng.NextInt(0, candidates.Count)];
+        }
+
+        private static void MoveEliteToChallengeRoom(AreaCell challenge, List<AreaRoom> rooms,
+            List<AreaEnemySpawn> enemies, int donorIndex)
+        {
+            // The terminal chooser requires an occupied room, and an existing elite in that
+            // room would have made it eligible in the first pass.
+            int recipientIndex = enemies.FindIndex(enemy => rooms[enemy.RoomIndex].Contains(challenge));
+            AreaEnemySpawn recipient = enemies[recipientIndex];
+            AreaEnemySpawn donor = enemies[donorIndex];
+            enemies[recipientIndex] = new AreaEnemySpawn(recipient.Cell, recipient.Archetype, true, recipient.RoomIndex);
+            enemies[donorIndex] = new AreaEnemySpawn(donor.Cell, donor.Archetype, false, donor.RoomIndex);
         }
 
         /// <summary>Whether any of <paramref name="of"/> is within <paramref name="cells"/> of it.</summary>
