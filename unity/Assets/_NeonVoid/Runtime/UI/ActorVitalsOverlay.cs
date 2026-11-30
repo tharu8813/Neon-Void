@@ -34,15 +34,18 @@ namespace NeonVoid.UI
 
         public void Render(VisualElement layer, CombatActor player, bool covered)
         {
-            if (_layer != layer || _player != player)
+            // Unity's destroyed-object equality treats a retained destroyed reference as
+            // null. Normalize it, then compare managed identity so an absent/replaced player
+            // releases the old plates even when no further roster or camera work can run.
+            if (player == null || !player.isActiveAndEnabled) player = null;
+            if (_layer != layer || !ReferenceEquals(_player, player))
             {
                 Clear();
                 _layer = layer;
                 _player = player;
             }
 
-            // Maintain ownership even behind a modal or without a camera. A retired area
-            // must not remain reachable through this HUD's actor/controller/plate caches.
+            // Maintain ownership even behind a modal or without a camera.
             if (player == null)
             {
                 if (_layer != null) _layer.style.display = DisplayStyle.None;

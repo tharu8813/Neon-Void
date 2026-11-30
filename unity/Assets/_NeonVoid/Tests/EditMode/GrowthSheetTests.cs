@@ -93,6 +93,20 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void ContentKeyDistinguishesUnaffordableBatchAndPointShortfall()
+        {
+            var allocation = new VaccineStatInvestment[0];
+            var single = GrowthSheet.Build(Base(), allocation, 0, 0, true, "", 1);
+            var five = GrowthSheet.Build(Base(), allocation, 0, 0, true, "", 5);
+            var ten = GrowthSheet.Build(Base(), allocation, 0, 0, true, "", 10);
+            var onePoint = GrowthSheet.Build(Base(), allocation, 1, 0, true, "", 5);
+            Assert.AreNotEqual(single.ContentKey(), five.ContentKey());
+            Assert.AreNotEqual(five.ContentKey(), ten.ContentKey());
+            Assert.AreNotEqual(five.ContentKey(), onePoint.ContentKey());
+            Assert.AreEqual(five.ContentKey(), GrowthSheet.Build(Base(), allocation, 0, 0, true, "", 5).ContentKey());
+        }
+
+        [Test]
         public void CacheInvalidatesWhenBatchChangesWithoutChangingCommittedState()
         {
             var cache = new GrowthSheetCache();

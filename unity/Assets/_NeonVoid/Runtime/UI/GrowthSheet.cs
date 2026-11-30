@@ -190,8 +190,12 @@ namespace NeonVoid.UI
         public string ContentKey()
         {
             var key=new System.Text.StringBuilder();
+            key.Append(Shown).Append('|').Append(CanInvest).Append('|')
+                .Append(UnusedPoints).Append('|').Append(PointsSpent).Append(';');
             foreach(var row in Rows)
                 key.Append((int)row.Stat).Append('|').Append(row.Steps).Append('|')
+                    .Append(row.RequestedSteps).Append('|').Append(row.Cost).Append('|')
+                    .Append(row.MissingPoints).Append('|').Append(row.InvestedPoints).Append('|')
                     .Append(row.Current).Append('|').Append(row.Preview).Append('|')
                     .Append(row.CurrentReduction).Append('|').Append(row.PreviewReduction)
                     .Append('|').Append(row.Affordable).Append(';');
