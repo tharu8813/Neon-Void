@@ -307,9 +307,11 @@ namespace NeonVoid.Tests
             // 아니다. 플레이어가 직접 DB로 넣어야 한다.
             long run = BeginRun("session-1");
             Vaccine.carriedPluginInstanceIds.Add("carried-1");
+            _files.PersistFixture(_store);
             Purify(run, "cpu");
 
-            Extract(run, Settlement(0L, 0, 1), "learned-1");
+            SaveCommitResult result = Extract(run, Settlement(0L, 0, 1), "learned-1");
+            Assert.AreEqual(SaveCommitVerdict.Committed, result.Verdict, result.Detail);
 
             Assert.Contains("carried-1", Vaccine.carriedPluginInstanceIds, "the loadout was emptied for the player");
             Assert.IsFalse(
@@ -351,6 +353,7 @@ namespace NeonVoid.Tests
             long run = BeginRun("session-1");
             Vaccine.archivePluginInstanceIds.Add("owned-1");
             Vaccine.carriedPluginInstanceIds.Add("carried-1");
+            _files.PersistFixture(_store);
             Purify(run, "cpu");
 
             SaveCommitResult inArchive = Extract(run, Settlement(250L, 0, 1), "owned-1");

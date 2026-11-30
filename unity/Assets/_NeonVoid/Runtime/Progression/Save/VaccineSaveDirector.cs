@@ -124,10 +124,10 @@ namespace NeonVoid.Progression.Save
         {
             get
             {
-                // Off AND no store. A store injected through UseStore is a real store in a
-                // different directory, and a session that is being written down must not be
-                // told it is not - the flag names the real save directory, not writing itself.
-                if (!writeToRealSaveDirectory && !useSandboxSaveWhenRealWritesAreOff && Store == null)
+                // A fresh director has not tried opening its sandbox. Once preparation has
+                // run, distinguish a failed sandbox from writes deliberately being off.
+                if (Store == null && !writeToRealSaveDirectory &&
+                    (!_prepared || !useSandboxSaveWhenRealWritesAreOff))
                     return SaveCommitReadiness.SwitchedOff;
 
                 if (Store != null && Store.State == SaveStoreState.Halted)

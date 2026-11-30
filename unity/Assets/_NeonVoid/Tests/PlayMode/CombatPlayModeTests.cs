@@ -79,12 +79,13 @@ namespace NeonVoid.Tests.PlayModeTests
         [UnityTest]
         public IEnumerator EnemyAcquiresNewHostileWithoutExplicitSceneRefresh()
         {
-            _arena = PrototypeArena.Build(new Vector3(20f, 0.5f, 0f));
+            _arena = PrototypeArena.Build(new Vector3(8f, 0.5f, 0f));
             _arena.WithoutPlugins();
             yield return _arena.Tick(1);
             var enemy = _arena.Enemies[0];
             var agent = PrototypeArena.MakeChaser(enemy);
             yield return _arena.Tick(2);
+            Assert.AreEqual(_arena.Player.ActorId, agent.LastIntent.TargetActorId);
             var newTarget = _arena.SpawnEnemyNear(enemy, "late hostile", 3f);
             newTarget.Configure(PrototypeArena.PlayerTeam, PrototypeArena.PlayerStats());
             // The existing player is farther away. Removing it also rules out target stickiness.

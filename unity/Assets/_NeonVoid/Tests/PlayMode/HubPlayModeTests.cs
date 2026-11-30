@@ -91,6 +91,12 @@ namespace NeonVoid.Tests.PlayModeTests
 
         private MissionFlow Flow => _arena.Mission.Flow;
 
+        private void PersistSaveFixture()
+        {
+            new DiskSaveFileSystem().WriteAllText(
+                _store.Layout.SnapshotPath, SaveSerialization.Stamp(_store.Snapshot));
+        }
+
         private void ConnectSave()
         {
             _store = new SaveStore(new DiskSaveFileSystem(), SaveSlotLayout.Under(_root));
@@ -309,13 +315,24 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsFalse(Flow.Run.IsRunning);
             Assert.IsNull(_motherboard.CurrentArea);
 
-            // All four, including the three with nothing behind them: the set is [확정] and a
-            // hub with three posts in it would look finished.
+            var markerMaterial = Resources.Load<Material>("NV_Wall");
+            Assert.IsNotNull(markerMaterial, "the prototype world material must ship in Resources");
             for (int i = 0; i < HubTerminals.All.Length; ++i)
             {
                 HubTerminalKind kind = HubTerminals.All[i];
-                Assert.IsNotNull(_hub.Terminal(kind), $"{kind} was not placed");
+                AssertPrototypeMarker(_hub.Terminal(kind), markerMaterial, kind.ToString());
             }
+            foreach (HardwareId hardware in HardwareIds.All)
+                AssertPrototypeMarker(_motherboard.Portal(hardware), markerMaterial, hardware.ToString());
+        }
+
+        private static void AssertPrototypeMarker(Transform anchor, Material material, string name)
+        {
+            Assert.IsNotNull(anchor, $"{name} was not placed");
+            var marker = anchor.GetComponentInChildren<Renderer>();
+            Assert.IsNotNull(marker, $"{name} has no visible marker");
+            Assert.AreSame(material, marker.sharedMaterial);
+            Assert.IsEmpty(anchor.GetComponentsInChildren<Collider>(), $"{name} marker obstructs play");
         }
 
         [UnityTest]
@@ -354,6 +371,7 @@ namespace NeonVoid.Tests.PlayModeTests
             string instance = NeonVoid.Plugins.PluginInstanceId
                 .Mint(NeonVoid.Plugins.PluginDocumentKeys.KeyFor("R02"), "hub-test").Value;
             _store.Snapshot.vaccine.archivePluginInstanceIds.Add(instance);
+            PersistSaveFixture();
 
             var dbObject = new GameObject("Plugin Database Director");
             dbObject.SetActive(false);
@@ -405,6 +423,7 @@ namespace NeonVoid.Tests.PlayModeTests
             string carried = NeonVoid.Plugins.PluginInstanceId
                 .Mint(NeonVoid.Plugins.PluginDocumentKeys.KeyFor("R02"), "deploy-test").Value;
             _store.Snapshot.vaccine.carriedPluginInstanceIds.Add(carried);
+            PersistSaveFixture();
 
             var deployObject = new GameObject("Deployed Loadout Director");
             deployObject.SetActive(false);
@@ -447,6 +466,7 @@ namespace NeonVoid.Tests.PlayModeTests
             string deployed = NeonVoid.Plugins.PluginInstanceId
                 .Mint(NeonVoid.Plugins.PluginDocumentKeys.KeyFor("R02"), "reseed-test").Value;
             _store.Snapshot.vaccine.carriedPluginInstanceIds.Add(deployed);
+            PersistSaveFixture();
 
             var deployObject = new GameObject("Deployed Loadout Director");
             deployObject.SetActive(false);
@@ -597,6 +617,7 @@ namespace NeonVoid.Tests.PlayModeTests
             // Until the terminal existed every level-up added to a number that did nothing.
             yield return Hub();
             _store.Snapshot.vaccine.unusedStatPoints = 6;
+            PersistSaveFixture();
 
             float before = _arena.Player.Stats.MaxHealth;
             Assert.IsTrue(_growth.TryInvest(InvestableStat.MaxHealth, 4), _growth.LastRefusal);
@@ -621,6 +642,7 @@ namespace NeonVoid.Tests.PlayModeTests
             // [확정] 재분배 비용 없이 언제든 초기화·재투자.
             yield return Hub();
             _store.Snapshot.vaccine.unusedStatPoints = 9;
+            PersistSaveFixture();
 
             float before = _arena.Player.Stats.MaxHealth;
             Assert.IsTrue(_growth.TryInvest(InvestableStat.MaxHealth, 5), _growth.LastRefusal);
@@ -641,6 +663,7 @@ namespace NeonVoid.Tests.PlayModeTests
         {
             yield return Hub();
             _store.Snapshot.vaccine.unusedStatPoints = 10;
+            PersistSaveFixture();
             float walk=_arena.Driver.EffectiveWalkBaseSpeed;
             float speed=_arena.Attacker.EffectiveProjectileSpeed;
             float radius=_arena.Attacker.EffectiveProjectileRadius;
@@ -1056,6 +1079,7 @@ namespace NeonVoid.Tests.PlayModeTests
             // player ends up with - read back from the file, not from the panel.
             yield return Hub();
             _store.Snapshot.vaccine.unusedStatPoints = 6;
+            PersistSaveFixture();
             NeonVoid.UI.HudController hud = AddHud();
 
             StandOn(_hub.Terminal(HubTerminalKind.Growth).position);

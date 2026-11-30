@@ -285,6 +285,12 @@
 
 - Unity Hub 활성화 Editor 직접 실행 경로 추가, 별도 CLI 필수 조건 제거. native NUnit/Editor log/exit code/해시 검증과 기존 CLI/JUnit 경로 유지. Python 합성 시험 4개 작성. baseline #109/#110 저장소 검사만 통과, runtime gate skipped 및 review 미완료. 실제 환경/승인 확보 전 출시 또는 main 병합하지 않는다.
 
+## P9 네이티브 Unity 및 Windows QA (2026-11-30)
+
+- 검증 대상 `d2b3b8917f21943de54e646279bd3b1d1d1180de`에서 Unity 6000.3.24f1 C# 컴파일, EditMode 1,430건, 두 옵트인을 포함한 PlayMode 322건, 전투 밸런스 시나리오 8개가 통과했다. 저장소 검증과 Python 도구 테스트 43건도 통과했다.
+- Windows x64 내부 QA 빌드와 ZIP 독립 SHA-256 검증을 완료했다. 실행 파일에서 시작, 허브, 마우스 조준·자동사격, 한국어 UI, 음량·접근성 설정, 창 해상도 변경·복원, 샌드박스 다시 열기를 확인했다.
+- 1280×720 허브·설정 화면 60초에서 평균 299.50 FPS, P95 3.63 ms, P99 4.31 ms, 측정 중 누락 틱 0을 기록했다. 물리 키보드 조작, 5개 구역의 전투·정화·철수, 영구 성장·DB, 복제·최종 파기 및 전투 성능 수동 게이트는 남아 있다. 세부 범위와 증거 경로는 [통합 QA 기록](INTEGRATION_QA.md)에 있다.
+
 ## 저장/QA 차단 정책
 
 - 자동 `Repository integrity and Python tests (no Unity runtime)`는 라이선스 비의존 구조·데이터·검증기 검사이며, C# 컴파일/Unity 실행 통과의 증거가 아니다. 동일 워크플로를 수동 실행했을 때의 `Unity verification gate`는 라이선스 확인, 검증기 자체 테스트, EditMode와 PlayMode의 실제 통과 증거가 모두 있어야 성공한다. 라이선스 미설정/skip, XML 누락, 0개 통과 또는 결과 불일치는 검증 실패다. 로컬 Unity Hub 환경의 검증은 해당 head SHA 및 두 원본 XML을 별도로 기록한다. Windows 독립 실행 빌드와 수동 QA는 별도 게이트다. 로컬 검증은 `python tools/ci/run_unity_local.py`로 실행하고 생성된 `summary.json`과 원본 XML을 같은 커밋의 증거로 보관한다. 로컬 증거는 hosted 체크를 자동으로 통과시키지 않는다.

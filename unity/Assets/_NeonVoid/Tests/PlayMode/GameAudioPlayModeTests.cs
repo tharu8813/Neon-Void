@@ -190,7 +190,12 @@ namespace NeonVoid.Tests.PlayModeTests
             _arena.Player.NotifyHitLanded(new HitReport(_arena.Player.ActorId,999,
                 HitOrigin.Projectile,DamageType.Physical,healthRemoved:0f));
             Assert.AreEqual(before+1,audio.Played);
-            Assert.AreEqual(audio.Voices,_audioObject.transform.childCount);
+            var sources = _audioObject.GetComponentsInChildren<AudioSource>();
+            Assert.AreEqual(audio.Voices + 1, sources.Length);
+            int ambienceSources = 0;
+            foreach (var voice in sources)
+                if (voice.loop) ambienceSources++;
+            Assert.AreEqual(1, ambienceSources, "only the hardware ambience may loop");
         }
 
         // --- the volumes --------------------------------------------------------------------
