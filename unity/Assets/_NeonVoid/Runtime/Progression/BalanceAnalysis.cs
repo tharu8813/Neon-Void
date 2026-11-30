@@ -1,3 +1,4 @@
+using NeonVoid.Combat.AI;
 using System;
 using System.Collections.Generic;
 using NeonVoid.Missions;
@@ -45,8 +46,11 @@ namespace NeonVoid.Progression
         // Negative means unattainable, rather than infinity in JSON.
         public static double SecondsToKill(double health,double dps)
         {
-            if(health<=0) return 0;
-            return dps>0 && !double.IsInfinity(dps)?health/dps:-1;
+            if(double.IsNaN(health) || double.IsInfinity(health) || health<0) return -1;
+            if(health==0) return 0;
+            if(double.IsNaN(dps) || double.IsInfinity(dps) || dps<=0) return -1;
+            double seconds=health/dps;
+            return double.IsInfinity(seconds)?-1:seconds;
         }
 
         public static double[] RarityWeights(in RewardConditions conditions,int missed)
@@ -189,12 +193,31 @@ namespace NeonVoid.Progression
             return rows;
         }
 
+        public static double SumCombatSeconds(double a, double b) =>
+            a < 0 || b < 0 || double.IsNaN(a) || double.IsNaN(b) ||
+            double.IsInfinity(a+b) ? -1 : a+b;
+
+        /// <summary>Default fixed dwell for a completed hardware area, excluding travel,
+        /// failed attempts and optional extraction-pad dwell.</summary>
+        public static double AreaDwellSeconds(HardwareId hardware, IReadOnlyList<AreaObjectiveSpec> objectives)
+        {
+            if (!HardwareIds.IsArea(hardware)) throw new ArgumentOutOfRangeException(nameof(hardware));
+            if (objectives == null) throw new ArgumentNullException(nameof(objectives));
+            double ticks = BossPatternCycle.DraftEntranceTicks + HardwareAreaRuntime.DraftConsoleDwellTicks;
+            foreach (var objective in objectives)
+                if (objective.Kind == AreaObjectiveKind.Hold) ticks += AreaObjectives.HoldTicksFor(hardware);
+                else if (objective.Kind == AreaObjectiveKind.Sequence) ticks += AreaObjectives.ChainNodeTicksFor(hardware);
+            return ticks / DesignConstants.SimulationTicksPerSecond;
+        }
+
         public static double AreaSeconds(double combatSeconds,double dwellSeconds,double uptime,double overheadSeconds)
         {
             if(combatSeconds<0 || dwellSeconds<0 || overheadSeconds<0 ||
+                double.IsNaN(combatSeconds) || double.IsNaN(dwellSeconds) || double.IsNaN(overheadSeconds) ||
                 double.IsNaN(uptime) || uptime<=0 || uptime>1)
                 return -1;
-            return combatSeconds/uptime+dwellSeconds+overheadSeconds;
+            double seconds=combatSeconds/uptime+dwellSeconds+overheadSeconds;
+            return double.IsInfinity(seconds)?-1:seconds;
         }
     }
 }

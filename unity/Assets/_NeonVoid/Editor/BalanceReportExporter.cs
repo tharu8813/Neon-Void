@@ -91,6 +91,7 @@ namespace NeonVoid.EditorTools
             var bosses=new StringBuilder("hardware,boss,pattern,warning_ticks,recovery_ticks,damage_type,damage_vs_base,target_ground,range_units\n");
             var phases=new StringBuilder("hardware,phase,health_threshold,warning_percent,recovery_percent,gimmick_interval_percent,patterns_per_cooling,cooling_ticks\n");
             var areas=new StringBuilder("build,hardware,seed,effective_seed,normal,elite,objectives,dwell_seconds,combat_seconds_full_uptime,fast_scenario_seconds,slow_scenario_seconds,fast_vs_target,slow_vs_target,purified_before,actual_full_clear_xp,generator_version\n");
+            var areaDifficulties=new StringBuilder("build,hardware,seed,effective_seed,difficulty,normal,elite,objectives,dwell_seconds,enemy_combat_seconds,device_combat_seconds,boss_combat_seconds,combat_seconds_full_uptime,fast_scenario_seconds,slow_scenario_seconds,fast_vs_target,slow_vs_target,purified_before,actual_full_clear_xp,generator_version\n");
             var encounters=new StringBuilder("hardware,role,purified_before,elite,hp,attack_damage,attack_mode,projectiles,warning_ticks,recovery_ticks,attack_interval_ticks,damage_per_projectile_vs_base,all_projectiles_damage_vs_base,base_basic_dps,base_ttk_seconds,kill_xp\n");
             var growth=new StringBuilder("areas,nominal_mission_xp,nominal_mission_level,vaccine_xp_success,starting_vaccine_level,earned_points\n");
             var rewards=new StringBuilder("difficulty,purified,luck,missed,common_weight_fraction,rare_weight_fraction,legendary_weight_fraction,mythic_weight_fraction\n");
@@ -190,32 +191,37 @@ namespace NeonVoid.EditorTools
                         threshold,BalanceAnalysis.FullClearXp(layout,0));
                     for(int stage=0;stage<HardwareIds.All.Length;stage++)
                     foreach(var build in builds)
+                    foreach(HardwareDifficulty difficulty in Enum.GetValues(typeof(HardwareDifficulty)))
                     {
-                        double combat=0,dwell=0;
+                        double enemyCombat=0,deviceCombat=0;
+                        double dwell=BalanceAnalysis.AreaDwellSeconds(hardware,objectives);
                         int normal=0,elite=0;
                         foreach(var spawn in layout.Enemies)
                         {
-                            var stats=AreaWorldBuilder.GeneratedEnemyArchetype(hardware,spawn.Archetype,stage,spawn.IsElite).Stats();
+                            var stats=AreaWorldBuilder.GeneratedEnemyArchetype(hardware,spawn.Archetype,stage,spawn.IsElite,
+                                difficulty:difficulty).Stats();
                             if(spawn.IsElite)elite++;
                             else normal++;
-                            combat=SumTime(combat,Ttk(build,stats,cap));
+                            enemyCombat=BalanceAnalysis.SumCombatSeconds(enemyCombat,Ttk(build,stats,cap));
                         }
                         foreach(var objective in objectives)
-                        {
                             if(objective.Kind==AreaObjectiveKind.Destroy)
-                                combat=SumTime(combat,Ttk(build,AreaWorldBuilder.PrototypeDeviceStats(),cap));
-                            else dwell+=(objective.Kind==AreaObjectiveKind.Sequence?
-                                AreaObjectives.ChainNodeTicksFor(hardware):AreaObjectives.HoldTicksFor(hardware))/60.0;
-                        }
-                        combat=SumTime(combat,Ttk(build,AreaWorldBuilder.GeneratedBossStats(hardware,stage),cap));
-                        dwell+=BossPatternCycle.DraftEntranceTicks/60.0;
+                                deviceCombat=BalanceAnalysis.SumCombatSeconds(deviceCombat,Ttk(build,AreaWorldBuilder.PrototypeDeviceStats(),cap));
+                        double bossCombat=Ttk(build,AreaWorldBuilder.GeneratedBossStats(hardware,stage,difficulty),cap);
+                        double combat=BalanceAnalysis.SumCombatSeconds(
+                            BalanceAnalysis.SumCombatSeconds(enemyCombat,deviceCombat),bossCombat);
                         double fast=BalanceAnalysis.AreaSeconds(combat,dwell,0.8,90);
                         double slow=BalanceAnalysis.AreaSeconds(combat,dwell,0.5,180);
                         long actualXp=BalanceAnalysis.FullClearXp(layout,stage);
                         // The design target is per hardware, not per whole mission.
-                        Row(areas,build.Name,hardware,spec.Seed,layout.EffectiveSeed,normal,elite,objectives.Length,
-                            N(dwell),N(combat),N(fast),N(slow),BalanceAnalysis.CompareDraftAreaTime(fast),
-                            BalanceAnalysis.CompareDraftAreaTime(slow),stage,actualXp,spec.GeneratorVersion);
+                        if(difficulty==HardwareDifficulty.Normal)
+                            Row(areas,build.Name,hardware,spec.Seed,layout.EffectiveSeed,normal,elite,objectives.Length,
+                                N(dwell),N(combat),N(fast),N(slow),BalanceAnalysis.CompareDraftAreaTime(fast),
+                                BalanceAnalysis.CompareDraftAreaTime(slow),stage,actualXp,spec.GeneratorVersion);
+                        Row(areaDifficulties,build.Name,hardware,spec.Seed,layout.EffectiveSeed,difficulty,normal,elite,objectives.Length,
+                            N(dwell),N(enemyCombat),N(deviceCombat),N(bossCombat),N(combat),N(fast),N(slow),
+                            BalanceAnalysis.CompareDraftAreaTime(fast),BalanceAnalysis.CompareDraftAreaTime(slow),
+                            stage,actualXp,spec.GeneratorVersion);
                     }
                 }
             }
@@ -295,6 +301,7 @@ namespace NeonVoid.EditorTools
             File.WriteAllText(Path.Combine(output,"boss-patterns.csv"),bosses.ToString());
             File.WriteAllText(Path.Combine(output,"boss-phases.csv"),phases.ToString());
             File.WriteAllText(Path.Combine(output,"area-scenarios.csv"),areas.ToString());
+            File.WriteAllText(Path.Combine(output,"area-difficulty-scenarios.csv"),areaDifficulties.ToString());
             File.WriteAllText(Path.Combine(output,"generated-encounters.csv"),encounters.ToString());
             File.WriteAllText(Path.Combine(output,"growth.csv"),growth.ToString());
             File.WriteAllText(Path.Combine(output,"reward-weights.csv"),rewards.ToString());
@@ -302,7 +309,8 @@ namespace NeonVoid.EditorTools
             File.WriteAllText(Path.Combine(output,"assumptions.txt"),
                 "Draft / analytical comparisons only\nUnity="+Application.unityVersion+
                 "\nSeed="+Seed+"\nNo skills, procs, misses, shields, regen, mutation, aim/travel, or multi-target DPS in damage model."+
-                "\nArea estimates assume sequential kills; uptime 80% + 90s or 50% + 180s overhead."+
+                "\nArea estimates assume sequential kills; uptime 80% + 90s or 50% + 180s overhead. Dwell includes objective stations, boss entrance and default purification console; excludes optional extraction pad, failed attempts and scene overrides."+ 
+                "\narea-difficulty-scenarios.csv compares identical layouts/builds/stages across Easy/Normal/Hard using runtime draft stats without mutation; separates enemy/device/boss combat. area-scenarios.csv keeps Normal-only columns. Boss phase invulnerability/cooling and enemy attack avoidance are not simulated."+
                 "\nPrototype device and fixed boss reference retained; generated boss and enemy scenarios use runtime hardware/stage scaling, default elite values, no scene/prefab overrides. Boss pattern damage uses stage-zero profile; current scaling changes defence only."+
                 "\nGenerated encounters report theoretical single-projectile and all-projectile damage, not hit probability or observed damage."+
                 "\nGDD v1 section 5.3 draft target is 8-12 minutes per hardware; 40-60 minutes for all five. Area comparison is analytical only."+
@@ -316,7 +324,6 @@ namespace NeonVoid.EditorTools
             Debug.Log("Neon Void balance report: "+output);
         }
 
-        private static double SumTime(double a,double b)=>a<0||b<0?-1:a+b;
         private static double Ttk(Build build,CombatStats defender,float cap)=>
             BalanceAnalysis.SecondsToKill(defender.MaxHealth,
                 BalanceAnalysis.Dps(Basic,build.Stats,defender,BaseRate,build.RateFraction,cap,1));

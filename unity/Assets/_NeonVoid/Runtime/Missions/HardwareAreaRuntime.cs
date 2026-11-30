@@ -67,7 +67,9 @@ namespace NeonVoid.Missions
         [SerializeField, Min(0.1f)] private float consoleRadiusUnits = 2f;
 
         [Tooltip("[초안] ticks held at the console. 60 is one second.")]
-        [SerializeField, Min(1)] private int consoleDwellTicks = 60;
+        [SerializeField, Min(1)] private int consoleDwellTicks = DraftConsoleDwellTicks;
+
+        public const int DraftConsoleDwellTicks = 60;
 
         [Tooltip("[초안] how close counts as standing on the extraction pad.")]
         [SerializeField, Min(0.1f)] private float padRadiusUnits = 2.5f;

@@ -191,6 +191,36 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void AreaDwellIncludesDefaultPurificationAndBossEntrance()
+        {
+            foreach(var hardware in HardwareIds.All)
+            {
+                var objectives=AreaObjectives.For(hardware,3);
+                double ticks=HardwareAreaRuntime.DraftConsoleDwellTicks + BossPatternCycle.DraftEntranceTicks;
+                foreach(var objective in objectives)
+                    if(objective.Kind==AreaObjectiveKind.Hold) ticks+=AreaObjectives.HoldTicksFor(hardware);
+                    else if(objective.Kind==AreaObjectiveKind.Sequence) ticks+=AreaObjectives.ChainNodeTicksFor(hardware);
+                Assert.AreEqual(ticks/NeonVoid.Core.DesignConstants.SimulationTicksPerSecond,
+                    BalanceAnalysis.AreaDwellSeconds(hardware,objectives),0.00001);
+            }
+        }
+
+        [Test]
+        public void InvalidAndOverflowedEstimatesStayUnavailable()
+        {
+            Assert.AreEqual(-1,BalanceAnalysis.SecondsToKill(double.NaN,1));
+            Assert.AreEqual(-1,BalanceAnalysis.SecondsToKill(-1,1));
+            Assert.AreEqual(-1,BalanceAnalysis.SecondsToKill(double.MaxValue,double.Epsilon));
+            Assert.AreEqual(-1,BalanceAnalysis.SumCombatSeconds(4,-1));
+            Assert.AreEqual(-1,BalanceAnalysis.SumCombatSeconds(double.NaN,4));
+            Assert.AreEqual(-1,BalanceAnalysis.SumCombatSeconds(double.MaxValue,double.MaxValue));
+            Assert.AreEqual(-1,BalanceAnalysis.AreaSeconds(double.NaN,5,1,10));
+            Assert.AreEqual(-1,BalanceAnalysis.AreaSeconds(5,double.PositiveInfinity,1,10));
+            Assert.AreEqual(-1,BalanceAnalysis.AreaSeconds(5,5,1,double.NaN));
+            Assert.AreEqual(9,BalanceAnalysis.SumCombatSeconds(4,5));
+        }
+
+        [Test]
         public void AreaEstimateSeparatesUptimeDwellAndTravel()
         {
             Assert.AreEqual(605,BalanceAnalysis.AreaSeconds(300,5,0.6,100),0.00001);
