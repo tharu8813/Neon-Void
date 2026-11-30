@@ -89,7 +89,9 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(5f, mixed.ShieldAbsorbed, 0.001f);
             Assert.AreEqual(3f, mixed.HealthRemoved, 0.001f);
             float charge = _arena.Procs.FeverCharge("L03");
-            Assert.AreEqual(PluginCatalog.DraftFeverChargePerHit, charge, 0.0001f);
+            // FeverCharge is the normalized HUD fraction, not raw charge points.
+            Assert.AreEqual(PluginCatalog.DraftFeverChargePerHit /
+                PluginCatalog.DraftFeverChargeRequired, charge, 0.0001f);
 
             hit.Flat = 0f;
             var zero = enemy.ReceiveDamage(hit, player.Stats);
