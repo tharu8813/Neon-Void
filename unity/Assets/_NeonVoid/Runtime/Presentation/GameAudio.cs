@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using NeonVoid.Combat;
+using NeonVoid.Combat.AI;
 using NeonVoid.Core;
 using NeonVoid.Combat.Projectiles;
 using NeonVoid.Combat.Skills;
@@ -115,6 +116,7 @@ namespace NeonVoid.Presentation
         private void OnEnable()
         {
             Subscribe(player);
+            CombatActor.AnyDamageTaken += OnHostileDefeat;
 
             if (_driver != null)
                 _driver.DashStarted += OnDashStarted;
@@ -161,6 +163,7 @@ namespace NeonVoid.Presentation
         private void OnDisable()
         {
             Subscribe(null);
+            CombatActor.AnyDamageTaken -= OnHostileDefeat;
 
             if (_driver != null)
                 _driver.DashStarted -= OnDashStarted;
@@ -206,6 +209,18 @@ namespace NeonVoid.Presentation
         private void OnHit(HitReport hit)
         {
             if (PrototypeAudioCues.TryForHit(hit, out AudioCue cue)) Play(cue);
+        }
+
+        private void OnHostileDefeat(CombatActor actor, DamageOutcome outcome)
+        {
+            // This is a defeated hostile cue, not player kill attribution. The actual
+            // damage event also covers proc/status damage without a HitReport.
+            if (!outcome.Killed || outcome.Nullified || outcome.HealthRemoved <= 0f ||
+                _subscribed == null || !_subscribed.IsAlive || actor == null ||
+                actor.TeamId == _subscribed.TeamId ||
+                actor.gameObject.scene != _subscribed.gameObject.scene)
+                return;
+            Play(actor.GetComponent<AreaBossBrain>() != null ? AudioCue.BossDefeat : AudioCue.EnemyDefeat);
         }
 
         private void OnPlayerHurt(CombatActor actor, DamageOutcome outcome)

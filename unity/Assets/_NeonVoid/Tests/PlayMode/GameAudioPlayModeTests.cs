@@ -396,6 +396,64 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator HostileDefeatsUseDistinctAudioAndBoundedWorldRings()
+        {
+            _arena = PrototypeArena.Build(new Vector3(12f, 0.7f, 0f), new Vector3(16f, 0.7f, 0f),
+                new Vector3(20f, 0.7f, 0f));
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            GameAudio audio = Audio(Settings(), _arena.Player);
+            var feedbackHost = _arena.Track(new GameObject("Defeat feedback fixture"));
+            feedbackHost.SetActive(false);
+            var feedback = feedbackHost.AddComponent<ScreenShakeFeedback>();
+            feedback.Configure(null, _arena.Player);
+            feedbackHost.SetActive(true);
+            var enemy = _arena.Enemies[0];
+            var boss = _arena.Enemies[1];
+            var ally = _arena.Enemies[2];
+            boss.gameObject.AddComponent<NeonVoid.Combat.AI.AreaBossBrain>().enabled = false;
+            ally.Configure(PrototypeArena.PlayerTeam, PrototypeArena.EnemyStats());
+            yield return _arena.Tick(1);
+
+            var hit = new DamageRequest { Flat = 1f, Type = DamageType.True };
+            int before = audio.Requested;
+            enemy.ReceiveDamage(hit, _arena.Player.Stats);
+            Assert.AreEqual(before, audio.Requested);
+            Assert.IsNull(_arena.Player.GetComponent<CombatBurstVisual>());
+
+            hit.Flat = 100000f;
+            enemy.ReceiveDamage(hit, _arena.Player.Stats);
+            Assert.AreEqual(before + 1, audio.Requested);
+            Assert.IsTrue(audio.LastClaim.Ok);
+            Assert.AreEqual("Prototype_EnemyDefeat", _audioObject.transform.GetChild(audio.LastClaim.Voice)
+                .GetComponent<AudioSource>().clip.name);
+            var pool = _arena.Player.GetComponent<CombatBurstVisual>();
+            Assert.IsNotNull(pool);
+            Assert.AreEqual(CombatBurstKind.EnemyDefeat, pool.LastKind);
+            Assert.AreEqual(1, pool.EmittedCount);
+            enemy.ReceiveDamage(hit, _arena.Player.Stats);
+            Assert.AreEqual(before + 1, audio.Requested);
+            Assert.AreEqual(1, pool.EmittedCount);
+
+            boss.ReceiveDamage(hit, _arena.Player.Stats);
+            Assert.AreEqual(before + 2, audio.Requested);
+            Assert.IsTrue(audio.LastClaim.Ok);
+            Assert.AreEqual("Prototype_BossDefeat", _audioObject.transform.GetChild(audio.LastClaim.Voice)
+                .GetComponent<AudioSource>().clip.name);
+            Assert.AreEqual(CombatBurstKind.BossDefeat, pool.LastKind);
+            Assert.AreEqual(3, pool.EmittedCount);
+            ally.ReceiveDamage(hit, _arena.Player.Stats);
+            Assert.AreEqual(before + 2, audio.Requested);
+            Assert.AreEqual(3, pool.EmittedCount);
+            Assert.LessOrEqual(pool.AllocatedCount, CombatBurstVisual.Capacity);
+            foreach (var line in pool.GetComponentsInChildren<LineRenderer>())
+                Assert.IsEmpty(line.GetComponentsInChildren<Collider>());
+            yield return _arena.Tick(60);
+            foreach (var line in pool.GetComponentsInChildren<LineRenderer>())
+                Assert.IsFalse(line.enabled);
+        }
+
+        [UnityTest]
         public IEnumerator AHitWithNeitherHealthLossNorShieldAbsorptionMakesNoSound()
         {
             // Zero damage is neither a health loss nor an absorbed impact.

@@ -136,6 +136,11 @@ namespace NeonVoid.Presentation
             if (!outcome.Killed)
                 return;
 
+            // A confirmed hostile defeat in the player's scene, not an awarded kill/XP.
+            if (player != null && actor.TeamId != player.TeamId &&
+                actor.gameObject.scene == player.gameObject.scene)
+                CombatBurstVisual.Defeat(player, actor.transform.position, boss != null);
+
             Kick(boss != null ? ShakeStrength.BossKilled : ShakeStrength.EnemyKilled);
             if (_hitstop != null) _hitstop.Request(boss != null ? Hitstop.BossKilled : Hitstop.EnemyKilled);
             if (boss != null && Overlay != null)                                   // game.py: "BOSS DOWN"

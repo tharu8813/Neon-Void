@@ -47,6 +47,8 @@ namespace NeonVoid.Presentation
         MagicHit = 18,
         TrueHit = 19,
         ShieldImpact = 20,
+        EnemyDefeat = 21,
+        BossDefeat = 22,
     }
 
     /// <summary>
@@ -104,6 +106,8 @@ namespace NeonVoid.Presentation
                 case AudioCue.MagicHit:
                 case AudioCue.TrueHit: return 4;
                 case AudioCue.ShieldImpact: return 8;
+                case AudioCue.EnemyDefeat: return 8;
+                case AudioCue.BossDefeat: return 30;
                 case AudioCue.Shot: return 3;
                 case AudioCue.CriticalHit: return 8;
                 case AudioCue.Chain:
@@ -160,6 +164,8 @@ namespace NeonVoid.Presentation
                 case AudioCue.MagicHit:
                 case AudioCue.TrueHit: return 0.35f;
                 case AudioCue.ShieldImpact: return 0.55f;
+                case AudioCue.EnemyDefeat: return 0.45f;
+                case AudioCue.BossDefeat: return 0.85f;
                 case AudioCue.Chain:
                 case AudioCue.Explosion: return 0.48f;
                 case AudioCue.CriticalHit: return 0.65f;
@@ -177,6 +183,8 @@ namespace NeonVoid.Presentation
                 case AudioCue.MagicHit: return 0.15f;
                 case AudioCue.TrueHit: return 0.10f;
                 case AudioCue.ShieldImpact: return 0.19f;
+                case AudioCue.EnemyDefeat: return 0.24f;
+                case AudioCue.BossDefeat: return 0.68f;
                 case AudioCue.Explosion: return 0.32f;
                 case AudioCue.Chain: return 0.17f;
                 case AudioCue.SkillField:
@@ -212,6 +220,10 @@ namespace NeonVoid.Presentation
                     return Render(cue, 240f, 120f, noise: 0.33f, decay: 15f);
                 case AudioCue.ShieldImpact:
                     return Render(cue, 1480f, 690f, noise: 0.12f, decay: 9f);
+                case AudioCue.EnemyDefeat:
+                    return Render(cue, 580f, 110f, noise: 0.30f, decay: 9f);
+                case AudioCue.BossDefeat:
+                    return TwoTone(cue, 392f, 784f);
 
                 case AudioCue.Dash:
                     // Rising, so it reads as going somewhere rather than being hit.

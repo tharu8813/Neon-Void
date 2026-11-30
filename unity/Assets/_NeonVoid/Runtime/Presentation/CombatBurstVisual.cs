@@ -4,7 +4,7 @@ using UnityEngine.Rendering;
 
 namespace NeonVoid.Presentation
 {
-    public enum CombatBurstKind { Chain, Explosion, Cone, Blink, Heal, Shield, Cleanse, LockOn }
+    public enum CombatBurstKind { Chain, Explosion, Cone, Blink, Heal, Shield, Cleanse, LockOn, EnemyDefeat, BossDefeat }
 
     /// <summary>
     /// Bounded, world-space cast/proc cues owned by the caster. These are decorative
@@ -22,6 +22,8 @@ namespace NeonVoid.Presentation
         {
             public LineRenderer Line;
             public float Started;
+            public float Duration;
+            public bool Defeat;
             public Color Color;
         }
 
@@ -82,6 +84,21 @@ namespace NeonVoid.Presentation
             var pool=For(owner);
             if (pool==null) return;
             pool.DrawRing(kind,center,radius);
+        }
+
+        /// <summary>Decorative world-space defeat outlines; not reward or damage radii.</summary>
+        public static void Defeat(CombatActor owner, Vector3 center, bool boss)
+        {
+            if (!PresentationOptions.HitRings) return;
+            var pool = For(owner);
+            if (pool == null) return;
+            if (boss)
+            {
+                pool.DrawRing(CombatBurstKind.BossDefeat, center, 2.6f);
+                pool.DrawRing(CombatBurstKind.BossDefeat, center, 1.45f);
+            }
+            else
+                pool.DrawRing(CombatBurstKind.EnemyDefeat, center, 0.95f);
         }
 
         public static void Blink(CombatActor owner, Vector3 from, Vector3 to)
@@ -184,11 +201,15 @@ namespace NeonVoid.Presentation
                 AllocatedCount++;
             }
             slot.Started=Time.time;
+            slot.Defeat=kind==CombatBurstKind.EnemyDefeat || kind==CombatBurstKind.BossDefeat;
+            slot.Duration=kind==CombatBurstKind.BossDefeat ? 0.65f :
+                kind==CombatBurstKind.EnemyDefeat ? 0.32f : Lifetime;
             slot.Color=ColorOf(kind);
             slot.Line.positionCount=count;
             slot.Line.loop=loop;
             slot.Line.startColor=slot.Line.endColor=slot.Color;
-            slot.Line.widthMultiplier=kind==CombatBurstKind.Chain ? 0.12f : 0.085f;
+            slot.Line.widthMultiplier=kind==CombatBurstKind.BossDefeat ? 0.18f :
+                kind==CombatBurstKind.EnemyDefeat ? 0.12f : kind==CombatBurstKind.Chain ? 0.12f : 0.085f;
             slot.Line.enabled=true;
             LastKind=kind;
             EmittedCount++;
@@ -199,6 +220,8 @@ namespace NeonVoid.Presentation
         {
             switch(kind)
             {
+                case CombatBurstKind.EnemyDefeat: return new Color(0.40f,0.95f,0.88f,1f);
+                case CombatBurstKind.BossDefeat: return new Color(1f,0.81f,0.32f,1f);
                 case CombatBurstKind.Chain: return new Color(0.68f,0.80f,1f,1f);
                 case CombatBurstKind.Explosion: return new Color(1f,0.56f,0.25f,1f);
                 case CombatBurstKind.Heal: return new Color(0.48f,1f,0.68f,1f);
@@ -217,7 +240,8 @@ namespace NeonVoid.Presentation
                 Slot slot=_slots[i];
                 if(slot==null || !slot.Line.enabled) continue;
                 if(i>=PresentationOptions.BurstLimit) {slot.Line.enabled=false; continue;}
-                float age=(Time.time-slot.Started)/Lifetime;
+                if(slot.Defeat && !PresentationOptions.HitRings) {slot.Line.enabled=false; continue;}
+                float age=(Time.time-slot.Started)/slot.Duration;
                 if(age>=1f) { slot.Line.enabled=false; continue; }
                 Color c=slot.Color;
                 if (!PresentationOptions.ReducedMotion) c.a*=1f-Mathf.Clamp01(age);
