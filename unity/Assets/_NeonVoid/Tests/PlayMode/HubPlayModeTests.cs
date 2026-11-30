@@ -600,6 +600,11 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.IsFalse(_hub.TryUseTerminal(HubTerminalKind.Mission), "a second mission began on top of one");
             Assert.AreEqual(first, Flow.Run.Identity.RunId);
             Assert.AreEqual(1, _arena.Mission.MissionsBegun);
+            long allocated = _store.Snapshot.runsStarted;
+            Assert.IsFalse(_arena.Mission.TryBeginNextMission(), "direct duplicate start bypassed the hub guard");
+            Assert.AreEqual(allocated, _store.Snapshot.runsStarted);
+            Assert.AreEqual(first, Flow.Run.Identity.RunId);
+            Assert.AreEqual(1, _arena.Mission.MissionsBegun);
         }
 
         // --- 백신 성장 ------------------------------------------------------------------
@@ -804,9 +809,59 @@ namespace NeonVoid.Tests.PlayModeTests
                 VaccineSaveState.DesignStartingCopies - 1, _store.Snapshot.vaccine.copiesRemaining,
                 "the death did not cost a clone");
 
+            var hud = AddHud();
+            hud.Configure(_arena.Player, _motherboard, null, _hub,
+                _saveObject.GetComponent<VaccineSaveDirector>(), _arena.DeathDirector);
+            Assert.AreEqual(NeonVoid.UI.DeathScreenPhase.Settled, hud.GatherDeath().Phase);
+            Assert.IsTrue(_arena.Player.IsAlive);
+            Assert.IsTrue(_arena.PlayerObject.GetComponent<CharacterController>().enabled);
+            hud.ContinueAfterDeath();
+            Assert.IsFalse(hud.GatherDeath().Shown);
+            hud.ContinueAfterDeath();
+            Assert.IsFalse(hud.GatherDeath().Shown);
             Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission), "the hub would not allow a retry");
             yield return _arena.Tick(1);
             Assert.AreNotEqual(firstRun, Flow.Run.Identity.RunId, "the retry reused the failed run's id");
+            Assert.AreEqual(RunDeathPhase.Alive, _arena.DeathDirector.Ledger.Phase);
+            Assert.AreEqual(1, Flow.Run.MissionLevel);
+            Assert.AreEqual(0L, Flow.Run.MissionXp);
+            Assert.IsFalse(hud.GatherDeath().Shown);
+            Assert.IsTrue(_arena.PlayerObject.GetComponent<CharacterController>().enabled);
+        }
+
+        [UnityTest]
+        public IEnumerator FailedRunAllocationKeepsCommittedDeathAndDoesNotStartFallbackMission()
+        {
+            yield return Hub();
+            Assert.IsTrue(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            yield return EnterArea(HardwareId.Cpu);
+            PrototypeArena.Kill(_arena.Player);
+            yield return _arena.Tick(4);
+            Assert.AreEqual(MissionFlowPhase.Hub, Flow.Phase);
+            var deaths = _arena.DeathDirector;
+            Assert.AreEqual(RunDeathPhase.Committed, deaths.Ledger.Phase);
+            var receipt = deaths.Ledger.RegisteredDeathId;
+            long priorRun = Flow.Run.Identity.RunId;
+            long allocated = _store.Snapshot.runsStarted;
+            int remaining = _store.Snapshot.vaccine.copiesRemaining;
+
+            // Fault injection into this test's temporary store only, not a real player save.
+            // A connected store must detect the on-disk change and refuse the next allocation.
+            File.WriteAllText(_store.Layout.SnapshotPath, "invalid snapshot after death");
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("no run id could be allocated"));
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("has no run id"));
+            Assert.IsFalse(_hub.TryUseTerminal(HubTerminalKind.Mission));
+            Assert.AreEqual(MissionFlowPhase.Hub, Flow.Phase);
+            Assert.AreEqual(priorRun, Flow.Run.Identity.RunId);
+            Assert.AreEqual(1, _arena.Mission.MissionsBegun);
+            Assert.AreEqual(allocated, _store.Snapshot.runsStarted);
+            Assert.AreEqual(remaining, _store.Snapshot.vaccine.copiesRemaining);
+            Assert.AreEqual(RunDeathPhase.Committed, deaths.Ledger.Phase);
+            Assert.AreEqual(receipt, deaths.Ledger.RegisteredDeathId);
+            Assert.IsTrue(deaths.VaccineSurvivedCommit);
+            Assert.IsFalse(deaths.ResultDismissed);
+            Assert.IsTrue(_arena.Player.IsAlive);
+            Assert.AreEqual(SaveStoreState.Halted, _store.State);
         }
 
         [UnityTest]
@@ -932,6 +987,13 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(0, _store.Snapshot.vaccine.copiesRemaining);
             Assert.IsFalse(
                 _arena.Player.IsAlive, "a destroyed vaccine was put back on its feet");
+            long allocated = _store.Snapshot.runsStarted;
+            long finalRun = Flow.Run.Identity.RunId;
+            Assert.IsFalse(_hub.TryUseTerminal(HubTerminalKind.Mission), "destroyed vaccine restarted");
+            Assert.AreEqual(allocated, _store.Snapshot.runsStarted);
+            Assert.AreEqual(finalRun, Flow.Run.Identity.RunId);
+            Assert.AreEqual(RunDeathPhase.Committed, _arena.DeathDirector.Ledger.Phase);
+            Assert.IsFalse(_arena.DeathDirector.VaccineSurvivedCommit);
         }
 
         [UnityTest]

@@ -1,6 +1,7 @@
 using NeonVoid.Combat;
 using NeonVoid.Core;
 using NeonVoid.Progression;
+using NeonVoid.Progression.Save;
 using UnityEngine;
 
 namespace NeonVoid.Missions
@@ -132,12 +133,30 @@ namespace NeonVoid.Missions
 
         public bool TryBeginNextMission()
         {
-            // Before anything, and before a run id is spent: the previous mission's death has to
-            // be settled. [확정] CLAUDE.md asks that 사망 be confirmed by a save commit before
-            // game state is, and a ledger still holding an unsettled death would refuse the next
-            // mission's death outright - charging nothing for it.
-            if (deaths != null && deaths.TryStartNewRun() == RunResetVerdict.RefusedUnsettled)
+            // Refuse before allocating a permanent id or clearing the previous death result.
+            if (Flow.Phase != MissionFlowPhase.Hub || State.IsRunning)
                 return false;
+
+            if (deaths != null)
+            {
+                if (deaths.Ledger.Phase == RunDeathPhase.AwaitingCommit ||
+                    deaths.Ledger.Phase == RunDeathPhase.CommitFailed)
+                {
+                    // Existing refusal path logs the pending receipt without changing it.
+                    deaths.TryStartNewRun();
+                    return false;
+                }
+                if (deaths.Ledger.Phase == RunDeathPhase.Committed && !deaths.VaccineSurvivedCommit)
+                    return false;
+            }
+
+            // A destroyed slot cannot become a live mission even if a caller bypasses HUD input.
+            if (_saveDirector != null)
+            {
+                _saveDirector.EnsurePrepared();
+                var vaccine = _saveDirector.Store?.Snapshot?.vaccine;
+                if (vaccine != null && !vaccine.alive) return false;
+            }
 
             int ordinal = _missionsBegun + 1;
             uint missionSeed = MissionSeries.SeedFor(_sessionSeed, ordinal);
@@ -159,6 +178,9 @@ namespace NeonVoid.Missions
                 return false;
             }
 
+            // Only the accepted new run owns a fresh ledger. A failed allocation or refused
+            // transition must leave the previous committed result available to the HUD.
+            if (deaths != null) deaths.TryStartNewRun();
             _missionsBegun = ordinal;
 
             // Every actor derives its combat generator from this. On the first mission of an
@@ -213,17 +235,12 @@ namespace NeonVoid.Missions
             // first.
             _saveDirector.EnsurePrepared();
 
-            if (!_saveDirector.CanCommit)
-            {
-                // Permanent writes are off, or the slot is halted. Asking for an id would mean
-                // committing a command through a store that is not there. This is a supported
-                // way to play - the scene says so on the component - so it is a fallback id and
-                // a line in the log, not a refusal.
-                Debug.Log(
-                    $"{name}: the save is not committing ({_saveDirector.Result.Verdict}), so mission " +
-                    $"{ordinal} plays under a fallback id and nothing will be written.", this);
+            // Only explicitly non-persistent prototype sessions may use a fallback id.
+            // A connected but halted/unavailable slot is not the same mode.
+            if (_saveDirector.Readiness == SaveCommitReadiness.SwitchedOff)
                 return FallbackRunId(ordinal);
-            }
+            if (!_saveDirector.CanCommit || _saveDirector.Readiness == SaveCommitReadiness.Halted)
+                return 0L;
 
             // The slot bootstrap already took an id while it was preparing the slot. The first
             // mission plays under that one rather than leaving it unused and taking another:
@@ -237,11 +254,9 @@ namespace NeonVoid.Missions
             if (allocated > 0L)
                 return allocated;
 
-            Debug.LogWarning(
-                $"{name}: a save is in the scene but allocated no run id for mission {ordinal} " +
-                $"({_saveDirector.Result.Verdict}), so it uses a fallback id and nothing will be " +
-                "committed.", this);
-            return FallbackRunId(ordinal);
+            // The save service has already reported the failed allocation. Never invent
+            // an id while a persistent commit gate is still attached to the mission.
+            return 0L;
         }
 
         /// <summary>
@@ -276,11 +291,9 @@ namespace NeonVoid.Missions
         /// <summary>
         /// The gate the flow's 정화 and 철수 go through.
         /// <para>
-        /// A connected save that <i>cannot</i> commit - a halted slot, a future schema, a
-        /// vaccine awaiting its replacement - gets the prototype gate rather than a store that
-        /// would refuse everything, and says so once. The difference matters: the prototype gate
-        /// lets the area loop be played and refuses only the extraction, which is the one
-        /// transition whose product is permanent.
+        /// A disconnected/unavailable save gets the prototype gate. Only intentionally
+        /// non-persistent sessions may actually begin a mission under a fallback id; a
+        /// persistent but unavailable slot is refused by RunIdForMission.
         /// </para>
         /// </summary>
         private IMissionCommitGate ResolveCommitGate(Progression.Save.VaccineSaveDirector saveDirector)
@@ -297,8 +310,8 @@ namespace NeonVoid.Missions
             if (!saveDirector.CanCommit)
             {
                 Debug.LogWarning(
-                    $"{name}: the save cannot commit ({saveDirector.Result.Verdict}), so this mission " +
-                    "runs on the prototype gate: nothing is written and 철수 is refused.", this);
+                    $"{name}: the save cannot commit ({saveDirector.Result.Verdict}). " +
+                    "Only explicit non-persistent mode may begin a mission; 철수 is refused.", this);
                 return PrototypeMissionCommits.Instance;
             }
 
