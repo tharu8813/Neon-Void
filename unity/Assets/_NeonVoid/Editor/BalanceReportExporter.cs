@@ -99,12 +99,16 @@ namespace NeonVoid.EditorTools
                 foreach(EnemyArchetypeId id in Enum.GetValues(typeof(EnemyArchetypeId)))
                     WriteHit(hits,build,id.ToString(),EnemyArchetypeCatalog.Of(id).Stats(),cap);
                 WriteHit(hits,build,"objective",AreaWorldBuilder.PrototypeDeviceStats(),cap);
+                // Retain the fixed reference row for earlier report comparisons.
                 WriteHit(hits,build,"boss_shared_default",AreaWorldBuilder.PrototypeBossStats(),cap);
+                foreach(var hardware in HardwareIds.All)
+                for(int stage=0;stage<HardwareIds.All.Length;stage++)
+                    WriteHit(hits,build,$"boss_{hardware}_stage{stage}",AreaWorldBuilder.GeneratedBossStats(hardware,stage),cap);
             }
             foreach(var hardware in HardwareIds.All)
             {
                 var cycle=AreaWorldBuilder.CycleFor(hardware);
-                var boss=AreaWorldBuilder.PrototypeBossStats();
+                var boss=AreaWorldBuilder.GeneratedBossStats(hardware,0);
                 for(int i=0;i<cycle.PatternCount;i++) WritePattern(bosses,hardware,cycle.PatternAt(i),boss);
                 WritePattern(bosses,hardware,cycle.Gimmick,boss);
                 var roles=new HashSet<EnemyArchetypeId>(AreaGenerator.DraftArchetypeMixFor(hardware));
@@ -155,7 +159,7 @@ namespace NeonVoid.EditorTools
                             else dwell+=(objective.Kind==AreaObjectiveKind.Sequence?
                                 AreaObjectives.ChainNodeTicksFor(hardware):AreaObjectives.HoldTicksFor(hardware))/60.0;
                         }
-                        combat=SumTime(combat,Ttk(build,boss,cap));
+                        combat=SumTime(combat,Ttk(build,AreaWorldBuilder.GeneratedBossStats(hardware,stage),cap));
                         dwell+=BossPatternCycle.DraftEntranceTicks/60.0;
                         double fast=BalanceAnalysis.AreaSeconds(combat,dwell,0.8,90);
                         double slow=BalanceAnalysis.AreaSeconds(combat,dwell,0.5,180);
@@ -219,7 +223,7 @@ namespace NeonVoid.EditorTools
                 "Draft / analytical comparisons only\nUnity="+Application.unityVersion+
                 "\nSeed="+Seed+"\nNo skills, procs, misses, shields, regen, mutation, aim/travel, or multi-target DPS in damage model."+
                 "\nArea estimates assume sequential kills; uptime 80% + 90s or 50% + 180s overhead."+
-                "\nShared prototype boss/device stats; generated enemies use runtime hardware and stage scaling, default elite values, no scene overrides."+
+                "\nPrototype device and fixed boss reference retained; generated boss and enemy scenarios use runtime hardware/stage scaling, default elite values, no scene/prefab overrides. Boss pattern damage uses stage-zero profile; current scaling changes defence only."+
                 "\nGenerated encounters report theoretical single-projectile and all-projectile damage, not hit probability or observed damage."+
                 "\nArea estimates compare one area at a time; whole-mission 8-12 minute target is not evaluated by this report."+
                 "\nActual full-clear XP sums per-event rounded awards; growth.csv remains the nominal curve reference."+

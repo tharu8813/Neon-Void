@@ -188,6 +188,40 @@ namespace NeonVoid.Missions
             return stats;
         }
 
+        /// <summary>
+        /// Draft generated boss defence. Scale the serialized prototype baseline rather
+        /// than silently replacing custom scene stats. Prefab-authored actors remain authoritative.
+        /// Purification order is player-selected, so progression follows completed areas,
+        /// not hardware enum order. Pattern damage and timing are independent of this profile.
+        /// </summary>
+        public static CombatStats GeneratedBossStats(HardwareId hardware, int purified, CombatStats baseline)
+        {
+            if (!HardwareIds.IsArea(hardware)) throw new ArgumentOutOfRangeException(nameof(hardware));
+            if (purified < 0 || purified >= HardwareIds.All.Length)
+                throw new ArgumentOutOfRangeException(nameof(purified));
+
+            float health;
+            float armor;
+            float resistance;
+            switch (hardware)
+            {
+                case HardwareId.Cpu: health = 0.85f; armor = 0f; resistance = 5f; break;
+                case HardwareId.Gpu: health = 0.80f; armor = -4f; resistance = 15f; break;
+                case HardwareId.Ram: health = 0.95f; armor = -2f; resistance = 20f; break;
+                case HardwareId.Ssd: health = 0.75f; armor = -5f; resistance = 3f; break;
+                case HardwareId.Hdd: health = 1.15f; armor = 20f; resistance = 8f; break;
+                default: throw new ArgumentOutOfRangeException(nameof(hardware));
+            }
+
+            baseline.MaxHealth *= health * Mathf.Lerp(0.85f, 1.15f, purified / 4f);
+            baseline.PhysicalArmor += armor;
+            baseline.MagicResistance += resistance;
+            return baseline;
+        }
+
+        public static CombatStats GeneratedBossStats(HardwareId hardware, int purified) =>
+            GeneratedBossStats(hardware, purified, PrototypeBossStats());
+
         private int _mutationLevel = AreaMutation.NoMutation;
         private bool[] _mutated;
         private int _mutatedThisBuild;
@@ -295,8 +329,9 @@ namespace NeonVoid.Missions
                     d => d.ConfigureStation(spec, at, AreaObjectives.DraftHoldRadiusUnits, ticks));
             }
 
+            int purified = mission != null ? (mission.Flow?.PurifiedCount ?? 0) : 0;
             CombatActor bossActor = SpawnBody(
-                bossPrefab, prototypeBossStats, PrimitiveType.Capsule,
+                bossPrefab, GeneratedBossStats(hardware, purified, prototypeBossStats), PrimitiveType.Capsule,
                 BossNameFor(layout.Spec.Hardware), layout, layout.Boss, root.transform);
 
             GiveTheBossItsPatterns(layout.Spec.Hardware, bossActor, player);
@@ -313,8 +348,7 @@ namespace NeonVoid.Missions
             var navigation = new AreaNavigation(layout, worldOrigin);
             var enemyVisuals = root.AddComponent<NeonVoid.Presentation.EnemyHardwareVisual>();
             enemyVisuals.Configure(hardware);
-            AreaRoomGate[] roomGates = BuildEnemies(layout, root.transform, navigation, enemyVisuals,
-                mission != null ? (mission.Flow?.PurifiedCount ?? 0) : 0);
+            AreaRoomGate[] roomGates = BuildEnemies(layout, root.transform, navigation, enemyVisuals, purified);
             AreaHazard[] hazards = BuildHazards(layout, root.transform);
             int mutated = _mutatedThisBuild;
             _mutationLevel = AreaMutation.NoMutation;

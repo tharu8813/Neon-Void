@@ -10,6 +10,50 @@ namespace NeonVoid.Tests
 {
     public sealed class BalanceAnalysisTests
     {
+        [TestCase(HardwareId.Cpu, 0.85f, 10f, 5f)]
+        [TestCase(HardwareId.Gpu, 0.80f, 6f, 15f)]
+        [TestCase(HardwareId.Ram, 0.95f, 8f, 20f)]
+        [TestCase(HardwareId.Ssd, 0.75f, 5f, 3f)]
+        [TestCase(HardwareId.Hdd, 1.15f, 30f, 8f)]
+        public void GeneratedBossDefenceFollowsHardwareAndPurificationStage(
+            HardwareId hardware, float healthFactor, float armor, float resistance)
+        {
+            var baseline = AreaWorldBuilder.PrototypeBossStats();
+            float previous = 0f;
+            for (int stage = 0; stage < HardwareIds.All.Length; stage++)
+            {
+                var stats = AreaWorldBuilder.GeneratedBossStats(hardware, stage);
+                Assert.AreEqual(baseline.MaxHealth * healthFactor * (0.85f + stage * 0.075f),
+                    stats.MaxHealth, 0.001f);
+                Assert.Greater(stats.MaxHealth, previous);
+                Assert.AreEqual(armor, stats.PhysicalArmor);
+                Assert.AreEqual(resistance, stats.MagicResistance);
+                Assert.AreEqual(baseline.AttackDamage, stats.AttackDamage);
+                Assert.AreEqual(baseline.AbilityPower, stats.AbilityPower);
+                previous = stats.MaxHealth;
+            }
+        }
+
+        [Test]
+        public void GeneratedBossProfilesPreserveCustomBaselineAndRejectInvalidStage()
+        {
+            var baseline = AreaWorldBuilder.PrototypeBossStats();
+            baseline.MaxHealth = 2000f;
+            baseline.PhysicalArmor = 50f;
+            baseline.MagicResistance = 12f;
+            baseline.AttackDamage = 17f;
+            var boss = AreaWorldBuilder.GeneratedBossStats(HardwareId.Hdd, 2, baseline);
+            Assert.AreEqual(2300f, boss.MaxHealth, 0.001f);
+            Assert.AreEqual(70f, boss.PhysicalArmor);
+            Assert.AreEqual(20f, boss.MagicResistance);
+            Assert.AreEqual(17f, boss.AttackDamage);
+            Assert.AreEqual(2000f, baseline.MaxHealth);
+            Assert.Throws<System.ArgumentOutOfRangeException>(() =>
+                AreaWorldBuilder.GeneratedBossStats(HardwareId.Cpu, -1));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() =>
+                AreaWorldBuilder.GeneratedBossStats(HardwareId.Cpu, HardwareIds.All.Length));
+        }
+
         [Test]
         public void DpsUsesMitigationCritExpectationAndTickRoundedRate()
         {
