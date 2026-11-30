@@ -285,6 +285,35 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator FailedAudioSaveRemainsRetryableWithoutChangingCommittedDocument()
+        {
+            InputBindingDirector settings = Settings();
+            GameAudio audio = Audio(settings, null);
+            Assert.IsTrue(audio.SetMix(audio.Mix.WithPercent(AudioBus.Ui, 50), out string detail), detail);
+            var store = settings.Settings;
+            int revision = store.Document.revision;
+
+            // A directory at the temp filename prevents writing, without touching any real player files.
+            Directory.CreateDirectory(store.Layout.TempPath);
+            try
+            {
+                audio.ApplyMix(audio.Mix.WithPercent(AudioBus.Ui, 17));
+                Assert.IsFalse(audio.PersistMix(out detail));
+                Assert.IsNotEmpty(detail);
+                Assert.AreEqual(17, audio.Mix.PercentOf(AudioBus.Ui), "live preview remains audible");
+                Assert.AreEqual(50, store.Document.Mix().PercentOf(AudioBus.Ui));
+                Assert.AreEqual(revision, store.Document.revision);
+            }
+            finally { Directory.Delete(store.Layout.TempPath); }
+            Assert.IsTrue(audio.PersistMix(out detail), detail);
+            Assert.AreEqual(revision + 1, store.Document.revision);
+            var reopened = new GlobalSettingsStore(new DiskSaveFileSystem(), store.Layout);
+            Assert.AreEqual(GlobalSettingsVerdict.Loaded, reopened.Open());
+            Assert.AreEqual(17, reopened.Document.Mix().PercentOf(AudioBus.Ui));
+            yield return null;
+        }
+
+        [UnityTest]
         public IEnumerator PersistingAnUnchangedMixWritesNothing()
         {
             InputBindingDirector settings = Settings();

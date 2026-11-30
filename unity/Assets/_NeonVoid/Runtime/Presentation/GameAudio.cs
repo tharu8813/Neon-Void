@@ -271,8 +271,7 @@ namespace NeonVoid.Presentation
             if (SameAs(settings.Document.Mix(), Mix))
                 return true;
 
-            settings.Document.SetMix(Mix);
-            return settings.Save(out detail);
+            return settings.SaveMix(Mix, out detail);
         }
 
         /// <summary>Changes the mix and writes it in one step.</summary>
