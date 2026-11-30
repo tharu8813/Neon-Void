@@ -22,6 +22,7 @@ namespace NeonVoid.EditorTools
         private const float BaseRate=2f; // AutoAttacker prototype serialized default
         private const uint Seed=20261130u;
         private const int Screens=10000;
+        private const int EconomySeeds=20;
         private static readonly DamageRequest Basic=new DamageRequest {AdRatio=1f,Type=DamageType.Physical,CanCrit=true};
         private sealed class Build
         {
@@ -95,6 +96,7 @@ namespace NeonVoid.EditorTools
             var rewards=new StringBuilder("difficulty,purified,luck,missed,common_weight_fraction,rare_weight_fraction,legendary_weight_fraction,mythic_weight_fraction\n");
             var rolls=new StringBuilder("difficulty,purified,luck,screens,common,rare,legendary,mythic,empty,high_tier_screens,fallback_cards,mean_completed_drought,max_completed_drought,trailing_drought\n");
             var warnings=new StringBuilder();
+            var economy=new StringBuilder("trial,policy,run_id,reward_seed,hardware,purified,map_seed,effective_seed,generator_version,supply_present,challenge_present,mission_xp,nominal_xp,level,screens,picks,empty_screens,initial_high_tier_screens,common_picks,rare_picks,legendary_picks,mythic_picks,owned,total_plugin_levels,rerolls_granted,rerolls_left,challenge_screens\n");
             foreach(var build in builds)
             {
                 foreach(EnemyArchetypeId id in Enum.GetValues(typeof(EnemyArchetypeId)))
@@ -167,11 +169,11 @@ namespace NeonVoid.EditorTools
                         dwell+=BossPatternCycle.DraftEntranceTicks/60.0;
                         double fast=BalanceAnalysis.AreaSeconds(combat,dwell,0.8,90);
                         double slow=BalanceAnalysis.AreaSeconds(combat,dwell,0.5,180);
-                        long actualXp=normal*MissionXpBudget.XpForNormalKill(stage)+elite*MissionXpBudget.XpForEliteKill(stage)+
-                            objectives.Length*MissionXpBudget.XpForObjective(stage)+MissionXpBudget.XpForBoss(stage);
-                        // Single-area estimates are not whole-mission clear times.
+                        long actualXp=BalanceAnalysis.FullClearXp(layout,stage);
+                        // The design target is per hardware, not per whole mission.
                         Row(areas,build.Name,hardware,spec.Seed,layout.EffectiveSeed,normal,elite,objectives.Length,
-                            N(dwell),N(combat),N(fast),N(slow),"not_evaluated","not_evaluated",stage,actualXp,spec.GeneratorVersion);
+                            N(dwell),N(combat),N(fast),N(slow),BalanceAnalysis.CompareDraftAreaTime(fast),
+                            BalanceAnalysis.CompareDraftAreaTime(slow),stage,actualXp,spec.GeneratorVersion);
                     }
                 }
             }
@@ -216,6 +218,35 @@ namespace NeonVoid.EditorTools
                 Row(rolls,difficulty,purified,N(luck),Screens,count[0],count[1],count[2],count[3],empty,high,
                     fallback,N(high>0?completedGapSum/(double)high:0),maxGap,gap);
             }
+            // Same generated layouts and reward seed for both policy replays. Hardware
+            // order rotates across trials; difficulty/luck intentionally held constant.
+            for(int trial=0;trial<EconomySeeds;trial++)
+            {
+                var layouts=new List<AreaLayout>();
+                uint rewardSeed=Seed+(uint)(trial*1009);
+                for(int stage=0;stage<HardwareIds.All.Length;stage++)
+                {
+                    var hardware=HardwareIds.All[(trial+stage)%HardwareIds.All.Length];
+                    var spec=new AreaSpec(hardware,rewardSeed+(uint)((int)hardware*7919),3);
+                    if(!AreaGenerator.TryGenerate(spec,out var layout,out string failure))
+                    {
+                        warnings.AppendLine("economy trial "+trial+" "+hardware+": "+failure);
+                        break;
+                    }
+                    layouts.Add(layout);
+                }
+                // Never mislabel a partial generation as a full-clear replay.
+                if(layouts.Count!=HardwareIds.All.Length) continue;
+                foreach(bool rarityPolicy in new[]{false,true})
+                foreach(var row in BalanceAnalysis.ReplayRewardEconomy(layouts,trial+1,rewardSeed,rarityPolicy))
+                    Row(economy,trial,rarityPolicy?"rarity_supply_reroll":"first_no_reroll",
+                        trial+1,rewardSeed,row.Hardware,row.Purified,row.MapSeed,row.EffectiveSeed,row.GeneratorVersion,
+                        row.SupplyPresent,row.ChallengePresent,row.MissionXp,row.NominalXp,row.Level,row.Screens,
+                        row.Picks,row.EmptyScreens,row.HighTierScreens,row.CommonPicks,row.RarePicks,
+                        row.LegendaryPicks,row.MythicPicks,row.Owned,row.TotalPluginLevels,row.RerollsGranted,
+                        row.RerollsLeft,row.ChallengeScreens);
+            }
+            File.WriteAllText(Path.Combine(output,"reward-economy.csv"),economy.ToString());
             File.WriteAllText(Path.Combine(output,"dps.csv"),hits.ToString());
             File.WriteAllText(Path.Combine(output,"boss-patterns.csv"),bosses.ToString());
             File.WriteAllText(Path.Combine(output,"boss-phases.csv"),phases.ToString());
@@ -230,9 +261,10 @@ namespace NeonVoid.EditorTools
                 "\nArea estimates assume sequential kills; uptime 80% + 90s or 50% + 180s overhead."+
                 "\nPrototype device and fixed boss reference retained; generated boss and enemy scenarios use runtime hardware/stage scaling, default elite values, no scene/prefab overrides. Boss pattern damage uses stage-zero profile; current scaling changes defence only."+
                 "\nGenerated encounters report theoretical single-projectile and all-projectile damage, not hit probability or observed damage."+
-                "\nArea estimates compare one area at a time; whole-mission 8-12 minute target is not evaluated by this report."+
+                "\nGDD v1 section 5.3 draft target is 8-12 minutes per hardware; 40-60 minutes for all five. Area comparison is analytical only."+
                 "\nActual full-clear XP sums per-event rounded awards; growth.csv remains the nominal curve reference."+
                 "\nReward weights are before availability fallback. Screen trials use fixed conditions, pity, no ownership or rerolls."+
+                "\nReward economy: 20 paired generated-layout trials, five rotated areas, 3 objectives/default size/enemy rate, normal difficulty, zero external luck, fixed kill/event/objective/boss order; two bundled choice policies, no deaths, existing learned cards, actual combat, permanent investment or skill use. Rows are cumulative; initial high-tier screens are counted before rerolls. Generation failures are listed, not counted as completed trials."+
                 "\nNo playtime or balance target has been validated.\nGeneration failures:\n"+warnings);
             EffectBalanceExporter.Export(output);
             Debug.Log("Neon Void balance report: "+output);

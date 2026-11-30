@@ -2,6 +2,7 @@ using System.Linq;
 using NeonVoid.Combat;
 using NeonVoid.Combat.AI;
 using NeonVoid.Missions;
+using NeonVoid.Missions.Generation;
 using NeonVoid.Plugins;
 using NeonVoid.Progression;
 using NUnit.Framework;
@@ -108,6 +109,54 @@ namespace NeonVoid.Tests
             }
             Assert.AreEqual(3, AreaWorldBuilder.GeneratedEnemyArchetype(HardwareId.Gpu, EnemyArchetypeId.Ranged, 0, false).EffectiveProjectileCount);
             Assert.AreEqual(5, AreaWorldBuilder.GeneratedEnemyArchetype(HardwareId.Gpu, EnemyArchetypeId.Ranged, 2, false).EffectiveProjectileCount);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RewardEconomyReplayAccountsForEveryLevelAndEvent(bool rarityPolicy)
+        {
+            var layouts = new System.Collections.Generic.List<AreaLayout>();
+            foreach (HardwareId hardware in HardwareIds.All)
+            {
+                Assert.IsTrue(AreaGenerator.TryGenerate(new AreaSpec(hardware, 123u + (uint)hardware, 3),
+                    out var layout, out string failure), failure);
+                layouts.Add(layout);
+            }
+            var rows = BalanceAnalysis.ReplayRewardEconomy(layouts, 7, 123, rarityPolicy);
+            var replay = BalanceAnalysis.ReplayRewardEconomy(layouts, 7, 123, rarityPolicy);
+            long xp = 0;
+            int challenges = 0, supplies = 0;
+            for (int stage = 0; stage < rows.Length; stage++)
+            {
+                var row = rows[stage];
+                xp += BalanceAnalysis.FullClearXp(layouts[stage], stage);
+                if (layouts[stage].ChallengeCell.HasValue) challenges++;
+                if (layouts[stage].SelectableSupply) supplies++;
+                Assert.AreEqual(xp, row.MissionXp);
+                Assert.AreEqual(ProgressionCurves.DraftMissionLevels.LevelFor(xp), row.Level);
+                Assert.AreEqual(row.Level - 1 + stage + 1 + challenges, row.Screens);
+                Assert.AreEqual(row.Screens, row.Picks + row.EmptyScreens);
+                Assert.AreEqual(row.Picks, row.CommonPicks + row.RarePicks + row.LegendaryPicks + row.MythicPicks);
+                Assert.AreEqual(challenges, row.ChallengeScreens);
+                Assert.AreEqual(3 + (rarityPolicy ? supplies : 0), row.RerollsGranted);
+                Assert.That(row.RerollsLeft, Is.InRange(0,row.RerollsGranted));
+                if (!rarityPolicy) Assert.AreEqual(3, row.RerollsLeft);
+                Assert.AreEqual(replay[stage].Owned, row.Owned);
+                Assert.AreEqual(replay[stage].TotalPluginLevels, row.TotalPluginLevels);
+                Assert.AreEqual(replay[stage].LegendaryPicks, row.LegendaryPicks);
+                Assert.AreEqual(replay[stage].RerollsLeft, row.RerollsLeft);
+            }
+        }
+
+        [Test]
+        public void DraftTimingComparisonUsesPerHardwareBoundaries()
+        {
+            Assert.AreEqual("below", BalanceAnalysis.CompareDraftAreaTime(479));
+            Assert.AreEqual("within", BalanceAnalysis.CompareDraftAreaTime(480));
+            Assert.AreEqual("within", BalanceAnalysis.CompareDraftAreaTime(720));
+            Assert.AreEqual("above", BalanceAnalysis.CompareDraftAreaTime(721));
+            Assert.AreEqual("unavailable", BalanceAnalysis.CompareDraftAreaTime(-1));
+            Assert.AreEqual("unavailable", BalanceAnalysis.CompareDraftAreaTime(double.NaN));
         }
 
         [Test]
