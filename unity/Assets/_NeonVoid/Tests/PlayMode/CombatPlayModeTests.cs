@@ -1031,6 +1031,60 @@ namespace NeonVoid.Tests.PlayModeTests
                 "An enemy standing next to the target took no damage, so nothing chained or exploded.");
         }
 
+        [UnityTest]
+        public IEnumerator ChainWithoutAnotherHostileDoesNotResolveOrStackDismantle()
+        {
+            _arena = PrototypeArena.Build(new Vector3(5f, 0.7f, 0f));
+            yield return _arena.Tick(1);
+            _arena.Procs.Loadout.Clear();
+            var chain = PluginCatalog.ArcChain();
+            var dismantle = PluginCatalog.DismantleProtocol();
+            Assert.AreEqual(PluginGrantVerdict.Granted, _arena.Procs.Grant(chain, out string why), why);
+            Assert.AreEqual(PluginGrantVerdict.Granted, _arena.Procs.Grant(dismantle, out why), why);
+            var target = _arena.Enemies[0];
+            var request = new DamageRequest { Flat = 1f, Type = DamageType.True };
+            var hit = target.ReceiveDamage(request, _arena.Player.Stats);
+            _arena.Player.NotifyHitLanded(target, request, hit, HitOrigin.Projectile);
+            Assert.Greater(_arena.Procs.PendingEffectCount, 0);
+            int before = _arena.Procs.ResolvedCountOf(chain.EffectId);
+            yield return _arena.Tick(2);
+            Assert.AreEqual(before, _arena.Procs.ResolvedCountOf(chain.EffectId));
+            Assert.AreEqual(0, target.Status.StacksOf(StatusEffectId.Dismantle));
+            Assert.AreEqual(0, _arena.Procs.PendingEffectCount);
+            Assert.IsNotNull(_arena.Procs.LastDrain);
+            Assert.GreaterOrEqual(_arena.Procs.LastDrain.Skipped, 1);
+        }
+
+        [UnityTest]
+        public IEnumerator QueuedEnemyEffectsSkipAnAnchorThatBecameFriendly()
+        {
+            _arena = PrototypeArena.Build(new Vector3(5f, 0.7f, 0f), new Vector3(6.5f, 0.7f, 0f));
+            yield return _arena.Tick(1);
+            _arena.Procs.Loadout.Clear();
+            var cards = new[] { PluginCatalog.ArcChain(), PluginCatalog.DetonationGlyph(),
+                PluginCatalog.CorrosionMark(), PluginCatalog.DismantleProtocol() };
+            foreach (var card in cards)
+                Assert.AreEqual(PluginGrantVerdict.Granted, _arena.Procs.Grant(card, out string why), why);
+            var anchor = _arena.Enemies[0];
+            var nearby = _arena.Enemies[1];
+            var request = new DamageRequest { Flat = 1f, Type = DamageType.True };
+            var hit = anchor.ReceiveDamage(request, _arena.Player.Stats);
+            _arena.Player.NotifyHitLanded(anchor, request, hit, HitOrigin.Projectile);
+            Assert.GreaterOrEqual(_arena.Procs.PendingEffectCount, 3);
+            anchor.Configure(PrototypeArena.PlayerTeam, PrototypeArena.EnemyStats());
+            float nearbyHp = nearby.Health.Current;
+            float anchorHp = anchor.Health.Current;
+            yield return _arena.Tick(2);
+            Assert.AreEqual(nearbyHp, nearby.Health.Current, 0.001f);
+            Assert.AreEqual(anchorHp, anchor.Health.Current, 0.001f);
+            Assert.IsFalse(anchor.Status.Has(StatusEffectId.FirewallBreach));
+            Assert.IsFalse(anchor.Status.Has(StatusEffectId.Dismantle));
+            foreach (var card in cards)
+                Assert.AreEqual(0, _arena.Procs.ResolvedCountOf(card.EffectId), card.ProposalId);
+            Assert.AreEqual(0, _arena.Procs.PendingEffectCount);
+            Assert.GreaterOrEqual(_arena.Procs.LastDrain.Skipped, 3);
+        }
+
         // --- skills ------------------------------------------------------------------------
 
         [UnityTest]

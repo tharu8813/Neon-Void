@@ -1321,10 +1321,24 @@ namespace NeonVoid.Plugins
             if (!MissionEffectsAllowed || !CombatActor.TryFindActive(evt.TargetActorId, out CombatActor target) || owner == null)
                 return false;
 
-            // A dead but still registered actor remains a valid explosion/chain anchor
+            // Revalidate enemy-directed work at execution, not only when offered.
+            // Owner-targeted buffs/shields/heals deliberately use a friendly target.
+            bool direct = plugin.Effect == PluginEffectKind.MarkTarget ||
+                plugin.Effect == PluginEffectKind.DamageTarget;
+            bool chain = plugin.Effect == PluginEffectKind.ChainToNearbyEnemy;
+            bool explosion = plugin.Effect == PluginEffectKind.ExplodeAroundTarget;
+            if ((direct || chain || explosion) && !owner.IsHostileTo(target))
+                return false;
+
+            // A dead but still registered hostile remains a valid explosion/chain anchor
             // (including the killing hit). Direct damage and marks cannot affect it.
-            if (!target.IsAlive &&
-                (plugin.Effect == PluginEffectKind.MarkTarget || plugin.Effect == PluginEffectKind.DamageTarget))
+            if (direct && !target.IsAlive)
+                return false;
+
+            // A chain with nowhere to hop did not resolve an effect. Do not count it
+            // towards G13 or cause R04's effect-resolution trigger in the router.
+            CombatActor next = chain ? NearestHostileOtherThan(target, plugin.RadiusUnits, evt.TargetActorId) : null;
+            if (chain && next == null)
                 return false;
 
             _resolvedByEffectId.TryGetValue(evt.EffectId, out int resolved);
@@ -1344,7 +1358,7 @@ namespace NeonVoid.Plugins
             switch (plugin.Effect)
             {
                 case PluginEffectKind.ChainToNearbyEnemy:
-                    ChainOnward(evt, plugin, target);
+                    ChainOnward(plugin, target, next);
                     break;
                 case PluginEffectKind.ExplodeAroundTarget:
                     Explode(plugin, target);
@@ -1376,12 +1390,8 @@ namespace NeonVoid.Plugins
         /// with this event's ancestry attached, so the guard can refuse a hop back onto an enemy
         /// already in the chain.
         /// </summary>
-        private void ChainOnward(ProcEvent evt, in PluginDefinition plugin, CombatActor from)
+        private void ChainOnward(in PluginDefinition plugin, CombatActor from, CombatActor next)
         {
-            CombatActor next = NearestHostileOtherThan(from, plugin.RadiusUnits, evt.TargetActorId);
-            if (next == null)
-                return;
-
             Vector3 start = from.transform.position;
             Vector3 end = next.transform.position;
             long version = _missionVersion;
@@ -1447,7 +1457,7 @@ namespace NeonVoid.Plugins
 
         private void Strike(CombatActor target, in PluginDefinition plugin, HitOrigin origin)
         {
-            if (owner == null || !target.IsAlive)
+            if (owner == null || target == null || !target.IsAlive || !owner.IsHostileTo(target))
                 return;
 
             // 적중 효과 피해: the shot that woke this effect decides how much of it lands.
