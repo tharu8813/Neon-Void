@@ -109,6 +109,8 @@ namespace NeonVoid.Presentation
             line.alignment = LineAlignment.TransformZ;
             line.shadowCastingMode = ShadowCastingMode.Off;
             line.receiveShadows = false;
+            // A new line is a unit wide and white. Nothing shows until its first state is drawn.
+            line.widthMultiplier = 0f;
             return line;
         }
 

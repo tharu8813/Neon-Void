@@ -454,12 +454,33 @@ namespace NeonVoid.Combat.AI
                     var candidate=_perceptionBuffer[i];
                     if(candidate.ActorId!=id) continue;
                     bool visible = CombatActor.TryFindActive(id, out var selected) &&
-                        HasLineOfSight(selected);
+                        HasLineOfSight(selected) && CanReachWithTheAttack(brain, selected);
                     _perceptionBuffer[i]=new PerceivedActor(id,candidate.PositionXZ,candidate.IsAlive,visible);
                     break;
                 }
             }
             return perception;
+        }
+
+        /// <summary>
+        /// Seeing past the corner of a block is not being able to attack past it. A charger that
+        /// only asked for sight wound up, had no room to take the first step, and did that for
+        /// as long as its target stood still. Asked before a charge starts, never during one.
+        /// </summary>
+        private bool CanReachWithTheAttack(in EnemyBrainConfig brain, CombatActor target)
+        {
+            if (_navigation == null) return true;
+            Vector3 from = transform.position, delta = target.transform.position - from;
+            if (_archetype.AttackMode == EnemyAttackMode.Projectile)
+                return CombatPhysicsQuery.HasClearPath(from, target.transform.position, CombatProjectile.BaseRadiusUnits);
+            if (!brain.UsesCharge || _state.ChargePhase != EnemyChargePhase.None) return true;
+
+            // Up to contact, not up to the target: someone with their back to a wall stands
+            // closer to it than a wider body can.
+            delta.y = 0f;
+            float distance = delta.magnitude, run = distance - brain.AttackRange;
+            return run <= 0f || _navigation.CanTraverse(from, delta * (run / distance),
+                Mathf.Max(0.08f, _character.radius * 0.9f));
         }
 
         private bool HasLineOfSight(CombatActor target) =>

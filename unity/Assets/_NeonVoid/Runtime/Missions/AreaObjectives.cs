@@ -1,4 +1,7 @@
 using System;
+using NeonVoid.Core;
+using NeonVoid.Missions.Generation;
+using NeonVoid.Player;
 
 namespace NeonVoid.Missions
 {
@@ -219,6 +222,44 @@ namespace NeonVoid.Missions
         /// </summary>
         public static int ChainWindowTicksFor(HardwareId hardware) =>
             hardware == HardwareId.Ssd ? DraftSsdChainWindowTicks : NoChainWindow;
+
+        /// <summary>
+        /// [초안] how much longer than an undisturbed walk the window is. Arrivals and hazards
+        /// stand between the nodes, and a room may have to be left and come back to.
+        /// </summary>
+        public const float DraftChainWalkSlack = 1.35f;
+
+        /// <summary>
+        /// The window of the chain on this map: the draft, or as long as its nodes are apart when
+        /// that is more. A flat ten seconds could not be met at all where they were placed
+        /// further apart than the player can walk in ten seconds, and the area never ended.
+        /// </summary>
+        public static int ChainWindowTicksFor(AreaLayout layout)
+        {
+            HardwareId hardware = layout.Spec.Hardware;
+            int draft = ChainWindowTicksFor(hardware);
+            if (draft == NoChainWindow) return draft;
+            float walk = ChainWalkTicks(layout);
+            int nodes = ChainLengthFor(hardware, layout.Objectives.Count);
+            return Math.Max(draft, (int)Math.Ceiling(walk * DraftChainWalkSlack) + nodes * ChainNodeTicksFor(hardware));
+        }
+
+        /// <summary>Ticks to walk from the first node to the last, in order, without dashing.</summary>
+        public static float ChainWalkTicks(AreaLayout layout)
+        {
+            AreaObjectiveSpec[] specs = For(layout.Spec.Hardware, layout.Objectives.Count);
+            int cells = 0, previous = -1;
+            for (int i = 0; i < specs.Length; ++i)
+            {
+                if (specs[i].Kind != AreaObjectiveKind.Sequence) continue;
+                if (previous >= 0)
+                    cells += layout.Grid.DistanceAt(
+                        layout.Grid.DistanceField(layout.Objectives[previous]), layout.Objectives[i]);
+                previous = i;
+            }
+            return cells * layout.CellSizeUnits / PlayerMotionConfig.Draft().MoveSpeedUnitsPerSecond *
+                DesignConstants.SimulationTicksPerSecond;
+        }
 
         /// <summary>[초안] ticks held at one node of this hardware's chain.</summary>
         public static int ChainNodeTicksFor(HardwareId hardware) => DraftChainNodeTicks;

@@ -28,7 +28,7 @@ namespace NeonVoid.UI
 
         private struct RoomMarkerState
         {
-            public bool Hazard, Boss, Start, Supply, Challenge, Initialized, Visited, Current;
+            public bool Hazard, Boss, Start, Supply, Challenge, Event, Initialized, Visited, Current;
             public int Objective, Alive;
             public string Special;
         }
@@ -54,7 +54,7 @@ namespace NeonVoid.UI
             _next = new Label { name = "mapNext", pickingMode = PickingMode.Ignore };
             _next.AddToClassList("area-minimap__progress");
             Add(_next);
-            var legend = new Label("? 미탐색   ! 목표   ▲ 위험   B 보스\n◇ 보급   ★ 정예 도전   숫자 남은 적   ✓ 완료   P 정화   E 철수") { pickingMode = PickingMode.Ignore };
+            var legend = new Label("? 미탐색   ! 목표   ▲ 위험   B 보스\n◇ 보급   ★ 정예 도전   ◆ 이벤트\n숫자 남은 적   ✓ 완료   P 정화   E 철수") { pickingMode = PickingMode.Ignore };
             legend.AddToClassList("area-minimap__legend");
             Add(legend);
             _destination = new Label { name = "mapDestination", pickingMode = PickingMode.Ignore };
@@ -187,6 +187,7 @@ namespace NeonVoid.UI
                     Boss = room.Contains(area.Layout.Boss),
                     Supply = area.Layout.SupplyCell.HasValue && room.Contains(area.Layout.SupplyCell.Value),
                     Challenge = area.Layout.ChallengeCell.HasValue && room.Contains(area.Layout.ChallengeCell.Value),
+                    Event = area.Layout.EventCells.Count > 0 && room.Contains(area.Layout.EventCells[0]),
                     Objective = -1,
                 };
                 foreach (AreaCell hazard in area.Layout.Hazards)
@@ -228,6 +229,13 @@ namespace NeonVoid.UI
             if (state.Supply) special = _area.Runtime.SupplyConsumed ? "✓" : "◇";
             if (state.Challenge) special = _area.Runtime.ChallengeConsumed ? "✓" :
                 _phase == AreaProgressPhase.Purified ? "×" : "★";
+            if (state.Event && _area.Runtime.Event != null)
+                special += _area.Runtime.Event.State switch
+                {
+                    RoomEventState.Won => "✓",
+                    RoomEventState.Lost => "",
+                    _ => "◆",
+                };
             bool boss = state.Boss, hazard = state.Hazard;
             if (boss)
                 special = _area.BossGate.IsDefeated ? "✓" : _bossOpen ? "B" : "B×";
@@ -255,7 +263,7 @@ namespace NeonVoid.UI
 
             Label marker = _markers[index];
             SetText(marker, glyph);
-            marker.EnableInClassList("area-minimap__marker--special", special == "!" || special == "+" || special == "◇" || special == "★" || boss || hazard);
+            marker.EnableInClassList("area-minimap__marker--special", special == "!" || special == "+" || special == "◇" || special == "★" || special.Contains("◆") || boss || hazard);
             marker.EnableInClassList("area-minimap__marker--clear", visited && _alive[index] == 0);
             marker.EnableInClassList("area-minimap__marker--current", _currentRoom == index);
         }

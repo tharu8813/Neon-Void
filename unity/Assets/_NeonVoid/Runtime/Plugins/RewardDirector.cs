@@ -134,6 +134,11 @@ namespace NeonVoid.Plugins
             _flow.Phase == MissionFlowPhase.InArea && _flow.CurrentArea == hardware &&
             Session.CanGrantEventReroll(hardware);
 
+        public bool TryGrantRoomEventReroll(HardwareId hardware) =>
+            isActiveAndEnabled && Session != null && _flow != null &&
+            _flow.Phase == MissionFlowPhase.InArea && _flow.CurrentArea == hardware &&
+            Session.TryGrantRoomEventReroll(hardware);
+
         public bool TryGrantSupplyReroll(HardwareId hardware) =>
             CanGrantSupplyReroll(hardware) && Session.TryGrantEventReroll(hardware);
 

@@ -218,6 +218,21 @@ namespace NeonVoid.Tests.PlayModeTests
             return -1;
         }
 
+        /// <summary>Calls and kills everything a room still has coming, with the player in it.</summary>
+        private IEnumerator ClearArrivals(AreaRoomGate gate)
+        {
+            for (int i = 0; i < 900 && gate.AliveCount > 0; ++i)
+            {
+                for (int r = 0; r < gate.ReserveCount; ++r)
+                {
+                    CombatActor actor = gate.ReserveAt(r).Actor;
+                    if (actor.gameObject.activeInHierarchy && actor.IsAlive) PrototypeArena.Kill(actor);
+                }
+                yield return _arena.Tick(1);
+            }
+            Assert.AreEqual(0, gate.AliveCount, "the room never ran out of arrivals");
+        }
+
         private static readonly string[] NoLearns = new string[0];
 
         /// <summary>
@@ -1090,6 +1105,7 @@ namespace NeonVoid.Tests.PlayModeTests
                 for (int i = 0; i < roomGate.HeldCount; i++)
                     if (roomGate.OccupantAt(i).Actor.IsAlive)
                         PrototypeArena.Kill(roomGate.OccupantAt(i).Actor);
+            yield return ClearArrivals(gate);
             float before = _arena.Player.Health.Current;
             yield return _arena.Tick(1);
             Assert.IsFalse(area.Runtime.SupplyConsumed, "v7 must wait for a deliberate choice");
@@ -1107,6 +1123,155 @@ namespace NeonVoid.Tests.PlayModeTests
             float afterDamage = _arena.Player.Health.Current;
             yield return _arena.Tick(3);
             Assert.LessOrEqual(_arena.Player.Health.Current, afterDamage);
+        }
+
+        [UnityTest]
+        public IEnumerator AChargerDoesNotGetStuckBehindTheCornerOfCover()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            AreaBuildResult area = BuildArea(AreaConditions.Clear(HardwareId.Ssd, HardwareDifficulty.Normal));
+            yield return _arena.Tick(1);
+            _arena.MakePlayerUnkillable();
+
+            AreaRoomOccupant charger = default;
+            foreach (AreaRoomGate gate in area.RoomGates)
+                for (int i = 0; i < gate.HeldCount; ++i)
+                    if (charger.Actor == null && gate.OccupantAt(i).Agent.Archetype.Brain.UsesCharge)
+                        charger = gate.OccupantAt(i);
+            Assert.IsNotNull(charger.Actor);
+            foreach (AreaRoomGate gate in area.RoomGates)
+            {
+                for (int i = 0; i < gate.HeldCount; ++i)
+                    if (gate.OccupantAt(i).Actor != charger.Actor) gate.OccupantAt(i).Actor.gameObject.SetActive(false);
+                gate.CancelReserves();
+            }
+
+            // The top left corner of a block, with open floor on both sides of it.
+            AreaGrid grid = area.Layout.Grid;
+            int tried = 0;
+            foreach (AreaRoom room in area.Layout.Rooms)
+                for (int y = room.MinY; y < room.MaxY; ++y)
+                    for (int x = room.MinX + 1; x <= room.MaxX; ++x)
+                    {
+                        if (tried == 3 || grid.IsWalkable(new AreaCell(x, y)) || !grid.IsWalkable(new AreaCell(x - 1, y)) ||
+                            !grid.IsWalkable(new AreaCell(x - 1, y + 1)) || !grid.IsWalkable(new AreaCell(x, y + 1))) continue;
+                        tried++;
+                        Vector3 corner = WorldOf(new AreaCell(x, y)) + new Vector3(-1f, 0f, 1f);
+                        Vector3 post = corner + new Vector3(-0.54f, 0f, -0.2f), stand = corner + new Vector3(2f, 0f, 3f);
+                        // Pressed against the block, with the player in plain sight past its corner.
+                        if (!grid.IsWalkable(new AreaCell(x + 1, y + 2)) || !grid.IsWalkable(new AreaCell(x, y + 2)) || !grid.IsWalkable(new AreaCell(x + 1, y + 1))) { tried--; continue; }
+                        Transform body = charger.Actor.transform;
+                        var controller = charger.Actor.GetComponent<CharacterController>();
+                        controller.enabled = false;
+                        body.position = new Vector3(post.x, body.position.y, post.z);
+                        controller.enabled = true;
+                        _arena.PlayerObject.transform.position = new Vector3(stand.x, AreaOrigin.y + AreaWorldBuilder.PlayerStandingLiftUnits, stand.z);
+                        _arena.Driver.TeleportTo(new Vector2(stand.x, stand.z));
+                        Physics.SyncTransforms();
+                        charger.Agent.enabled = false;
+                        charger.Agent.enabled = true;
+                        float closest = float.MaxValue;
+                        float reach = charger.Agent.Archetype.Brain.AttackRange;
+                        for (int i = 0; i < 120 && closest > reach; ++i)
+                        {
+                            yield return _arena.Tick(5);
+                            closest = Mathf.Min(closest, new Vector2(body.position.x - stand.x, body.position.z - stand.z).magnitude);
+                        }
+                        Assert.LessOrEqual(closest, reach, $"ten seconds at the corner of {new AreaCell(x, y)} without reaching the player");
+                    }
+            Assert.Greater(tried, 0, "this map has no cover to test");
+        }
+
+        private AreaRoomGate RoomWithArrivals(AreaBuildResult area, bool eventRoom)
+        {
+            foreach (AreaRoomGate gate in area.RoomGates)
+            {
+                bool holds = area.Runtime.Event != null && gate.Contains(area.Runtime.EventPoints[0]);
+                if (gate.ReserveCount > 0 && holds == eventRoom) return gate;
+            }
+            return null;
+        }
+
+        [UnityTest]
+        public IEnumerator ArrivalsAreMarkedBeforeTheyLandAndPayManaInsteadOfXp()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            AreaBuildResult area = BuildArea();
+            yield return _arena.Tick(1);
+            MakeUnkillable(_arena.Player);
+            AreaRoomGate gate = RoomWithArrivals(area, eventRoom: false);
+            Assert.IsNotNull(gate);
+            for (int i = 0; i < gate.ReserveCount; ++i)
+                Assert.IsFalse(gate.ReserveAt(i).Actor.gameObject.activeInHierarchy, "an arrival was there from the start");
+
+            Vector3 inside = gate.OccupantAt(0).Actor.transform.position;
+            _arena.PlayerObject.transform.position = new Vector3(inside.x, _arena.PlayerObject.transform.position.y, inside.z);
+            _arena.Driver.TeleportTo(new Vector2(inside.x, inside.z));
+            yield return _arena.Tick(1);
+            Assert.AreEqual(0, gate.WavesCalled, "a wave came on top of a full room");
+            for (int i = 0; i < gate.HeldCount; ++i) PrototypeArena.Kill(gate.OccupantAt(i).Actor);
+            yield return _arena.Tick(2);
+            Assert.IsTrue(gate.IsWarning);
+            Assert.Greater(gate.GetComponent<NeonVoid.Presentation.ArrivalVisual>().MarksShown, 0);
+            AreaRoomReserve first = gate.ReserveAt(0);
+            Assert.IsFalse(first.Actor.gameObject.activeInHierarchy, "it landed without a warning");
+            for (int i = 0; i < 200 && gate.IsWarning; ++i) yield return _arena.Tick(1);
+            Assert.IsTrue(first.Actor.gameObject.activeInHierarchy && first.Agent.enabled);
+            Assert.IsTrue(gate.Contains(first.Actor.transform.position));
+
+            while (_arena.Player.Skills == null) yield return null;
+            long xp = Flow.Run.MissionXp;
+            int alive = gate.AliveCount;
+            PrototypeArena.Kill(first.Actor);
+            Assert.AreEqual(xp, Flow.Run.MissionXp, "an arrival must not grow the area's XP budget");
+            Assert.AreEqual(alive - 1, gate.AliveCount);
+            yield return ClearArrivals(gate);
+        }
+
+        [UnityTest]
+        public IEnumerator AnEventIsAcceptedOnItsPadAndPaysOnceWhenWon()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            _arena.Attacker.enabled = false;
+            _arena.WithoutPlugins();
+            uint seed = 1;
+            while (seed < 40 && LayoutFor(seed).EventCells.Count == 0) seed++;
+            AreaBuildResult area = BuildArea(seed);
+            yield return _arena.Tick(1);
+            RoomEvent room = area.Runtime.Event;
+            Assert.IsNotNull(room);
+            Assert.AreEqual(RoomEventKind.HoldZone, room.Spec.Kind);
+            AreaRoomGate gate = RoomWithArrivals(area, eventRoom: true);
+            _arena.MakePlayerUnkillable();
+            for (int i = 0; i < gate.HeldCount; ++i) PrototypeArena.Kill(gate.OccupantAt(i).Actor);
+            Assert.AreEqual(0, gate.AliveCount, "an event nobody accepted must not keep a room uncleared");
+            yield return _arena.Tick(3);
+            Assert.AreEqual(0, gate.WavesCalled);
+
+            StandOn(area.Layout.EventCells[0]);
+            int ended = 0;
+            area.Runtime.EventEnded += _ => ended++;
+            yield return _arena.Tick(RoomEvent.DraftStartTicks + 1);
+            Assert.IsTrue(room.IsRunning);
+            Assert.AreEqual(1, gate.WavesCalled);
+            _arena.Player.ReceiveDamage(new DamageRequest { Flat = _arena.Player.Health.Max * 0.5f, Type = DamageType.True },
+                CombatStats.StartingVaccine());
+            float wounded = _arena.Player.Health.Current;
+            for (int i = 0; i < 20 && room.IsRunning; ++i)
+            {
+                StandOn(area.Layout.EventCells[0]);
+                yield return _arena.Tick(60);
+            }
+            Assert.AreEqual(RoomEventState.Won, room.State);
+            Assert.AreEqual(1, ended);
+            Assert.Greater(_arena.Player.Health.Current, wounded);
         }
 
         [UnityTest]
@@ -1142,6 +1307,10 @@ namespace NeonVoid.Tests.PlayModeTests
             int enteredRefreshes = map.MarkerRefreshCount;
             for (int index = 0; index < gate.HeldCount; index++)
                 PrototypeArena.Kill(gate.OccupantAt(index).Actor);
+            map.Render(area, _arena.PlayerObject.transform, false);
+            if (gate.AliveCount > 0)
+                Assert.IsFalse(marker.ClassListContains("area-minimap__marker--clear"), "arrivals are still to come");
+            yield return ClearArrivals(gate);
             map.Render(area, _arena.PlayerObject.transform, false);
             Assert.IsTrue(marker.ClassListContains("area-minimap__marker--clear"));
             StringAssert.Contains("✓", marker.text);

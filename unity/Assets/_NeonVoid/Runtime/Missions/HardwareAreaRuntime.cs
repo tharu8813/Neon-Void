@@ -85,6 +85,10 @@ namespace NeonVoid.Missions
         private DwellGate _console;
         private DwellGate _pad;
         private AreaObjectiveChain _chain;
+        private int _chainWindowTicks;
+
+        /// <summary>Before it wakes: how long this map's own chain may take.</summary>
+        public void ConfigureChainWindow(int ticks) => _chainWindowTicks = ticks;
         private bool _entered;
         private bool _extractionRequested;
         private bool _infected;
@@ -284,6 +288,99 @@ namespace NeonVoid.Missions
             _challenge.gameObject.SetActive(false);
         }
 
+        // --- arrivals and the room event -----------------------------------------------------------
+
+        /// <summary>[초안] mana an arrival gives back. It pays no XP, so this is what it is worth.</summary>
+        public const float DraftArrivalManaReward = 8f;
+
+        /// <summary>[초안] share of maximum health a won event restores, with all mana and one reroll.</summary>
+        public const float DraftEventHealFraction = 0.25f;
+
+        private Vector3[] _eventPoints = new Vector3[0];
+        private AreaRoomGate _eventGate;
+        private NeonVoid.Combat.CombatActor _original;
+        private NeonVoid.Combat.CombatActor _playerActor;
+
+        /// <summary>This area's optional event, or null when its map had no room for one.</summary>
+        public RoomEvent Event { get; private set; }
+        public System.Collections.Generic.IReadOnlyList<Vector3> EventPoints => _eventPoints;
+
+        /// <summary>The one arrival the RAM event is about, while it runs.</summary>
+        public NeonVoid.Combat.CombatActor EventOriginal => Event != null && Event.IsRunning ? _original : null;
+
+        /// <summary>Raised once when the event is won or lost.</summary>
+        public event System.Action<RoomEvent> EventEnded;
+
+        public void ConfigureEvent(Vector3[] points, AreaRoomGate gate)
+        {
+            if (points == null || points.Length == 0 || gate == null) return;
+            _eventPoints = points;
+            _eventGate = gate;
+            Event = new RoomEvent(RoomEventSpec.For(area), points.Length);
+        }
+
+        private void TickArrivals(MissionFlow flow)
+        {
+            if (player == null) return;
+            bool finished = flow.AreaPhase == AreaProgressPhase.Purified;
+            for (int i = 0; i < roomGates.Length; ++i)
+            {
+                if (roomGates[i] == null) continue;
+                // A purified area is done with the player: they walk out, they are not chased.
+                if (finished) roomGates[i].CancelReserves();
+                roomGates[i].TickReserves(player.position);
+            }
+            TickEvent(finished);
+        }
+
+        private void TickEvent(bool finished)
+        {
+            if (Event == null || Event.State == RoomEventState.Won || Event.State == RoomEventState.Lost) return;
+            if (finished) { Event.Withdraw(); EndEvent(); return; }
+            if (Event.State == RoomEventState.Offered)
+            {
+                if (!PlayerIsAlive() || !Event.TickOffer(DistanceToPlayer(_eventPoints[0]))) return;
+                if (Event.Spec.Kind == RoomEventKind.FindOriginal && _eventGate.ReserveCount > 0)
+                    _original = _eventGate.ReserveAt(0).Actor;
+                _eventGate.ReleaseReserves(player.position);
+                return;
+            }
+            float distance = PlayerIsAlive() ? DistanceToPlayer(_eventPoints[Event.ActivePoint]) : float.PositiveInfinity;
+            if (Event.Tick(distance, _eventGate.ReservesLeft)) EndEvent();
+        }
+
+        private void EndEvent()
+        {
+            _eventGate.CancelReserves();
+            if (Event.State == RoomEventState.Won && PlayerIsAlive())
+            {
+                _playerActor.Heal(_playerActor.Health.Max * DraftEventHealFraction);
+                _playerActor.RestoreMana(_playerActor.Mana.Max);
+                if (_challengeRewards == null)
+                    _challengeRewards = FindFirstObjectByType<Plugins.RewardDirector>();
+                if (_challengeRewards != null) _challengeRewards.TryGrantRoomEventReroll(area);
+            }
+            Debug.Log($"{area}: event {Event.Spec.Name} {Event.State} after {Event.ElapsedTicks} ticks.", this);
+            EventEnded?.Invoke(Event);
+        }
+
+        private bool PlayerIsAlive()
+        {
+            if (_playerActor == null && player != null)
+                _playerActor = player.GetComponent<NeonVoid.Combat.CombatActor>();
+            return _playerActor != null && _playerActor.IsAlive;
+        }
+
+        private void OnReserveKilled(AreaRoomGate gate, NeonVoid.Combat.CombatActor actor)
+        {
+            if (PlayerIsAlive()) _playerActor.RestoreMana(DraftArrivalManaReward);
+            if (gate == _eventGate && Event != null && Event.NotifyKill(actor == _original)) EndEvent();
+        }
+
+        private float DistanceToPlayer(Vector3 point) =>
+            player == null ? float.PositiveInfinity
+                : new Vector2(player.position.x - point.x, player.position.z - point.z).magnitude;
+
         /// <summary>소목표 still outstanding in this room.</summary>
         public int ObjectivesOutstanding
         {
@@ -428,7 +525,10 @@ namespace NeonVoid.Missions
             for (int i = 0; i < roomGates.Length; ++i)
             {
                 if (roomGates[i] != null)
+                {
                     roomGates[i].EnemyKilled += OnEnemyKilled;
+                    roomGates[i].ReserveKilled += OnReserveKilled;
+                }
             }
 
             if (enterOnEnable)
@@ -452,7 +552,10 @@ namespace NeonVoid.Missions
             for (int i = 0; i < roomGates.Length; ++i)
             {
                 if (roomGates[i] != null)
+                {
                     roomGates[i].EnemyKilled -= OnEnemyKilled;
+                    roomGates[i].ReserveKilled -= OnReserveKilled;
+                }
             }
         }
 
@@ -557,6 +660,7 @@ namespace NeonVoid.Missions
                 return;
 
             WakeNearbyRooms();
+            TickArrivals(flow);
             TickSupply(flow);
             TickChallenge(flow);
             TickObjectives(flow);
@@ -835,7 +939,8 @@ namespace NeonVoid.Missions
             if (nodes == 0)
                 return null;
 
-            return new AreaObjectiveChain(nodes, AreaObjectives.ChainWindowTicksFor(area));
+            return new AreaObjectiveChain(nodes,
+                _chainWindowTicks > 0 ? _chainWindowTicks : AreaObjectives.ChainWindowTicksFor(area));
         }
 
         /// <summary>
