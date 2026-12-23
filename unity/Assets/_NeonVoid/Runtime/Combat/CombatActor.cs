@@ -617,6 +617,15 @@ namespace NeonVoid.Combat
             return restored;
         }
 
+        /// <summary>Gives mana back, up to the maximum. Returns what was actually restored.</summary>
+        public float RestoreMana(float amount)
+        {
+            if (!IsAlive || !(amount > 0f)) return 0f;
+            float before = _mana.Current;
+            _mana.Current = Mathf.Min(_mana.Max, before + amount);
+            return _mana.Current - before;
+        }
+
         /// <summary>
         /// Applies a status effect, honouring this actor's tenacity. Control effects are
         /// shortened; damage over time and stat reductions are not (see TenacityMath).

@@ -743,6 +743,14 @@ namespace NeonVoid.UI
             if (console != null && console.IsOccupied)
                 return HudPrompt.Holding("정화 콘솔", "유지하여 정화", console.Progress);
 
+            RoomEvent room = standing.Event;
+            if (room != null && room.IsRunning)
+                return HudPrompt.Holding(room.Spec.Name,
+                    $"{room.Spec.Task} · {Mathf.CeilToInt(room.TicksLeft / 60f)}초", room.Progress);
+            if (room != null && room.State == RoomEventState.Offered && room.Start.IsOccupied)
+                return HudPrompt.Holding($"선택 이벤트 · {room.Spec.Name}",
+                    "유지하여 시작 · 성공 시 체력·마나 회복, 리롤 +1", room.Start.Progress);
+
             return HudPrompt.None;
         }
 

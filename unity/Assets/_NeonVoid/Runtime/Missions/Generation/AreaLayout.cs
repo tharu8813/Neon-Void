@@ -24,6 +24,8 @@ namespace NeonVoid.Missions.Generation
         private readonly List<AreaRoom> _rooms;
         private readonly List<AreaEnemySpawn> _enemies;
         private readonly List<AreaCell> _hazards;
+        private readonly List<AreaReinforcementSpawn> _reinforcements;
+        private readonly List<AreaCell> _eventCells;
 
         public AreaLayout(
             in AreaSpec spec,
@@ -40,7 +42,9 @@ namespace NeonVoid.Missions.Generation
             List<AreaEnemySpawn> enemies = null,
             List<AreaCell> hazards = null,
             AreaCell? supplyCell = null,
-            AreaCell? challengeCell = null)
+            AreaCell? challengeCell = null,
+            List<AreaReinforcementSpawn> reinforcements = null,
+            List<AreaCell> eventCells = null)
         {
             if (grid == null)
                 throw new ArgumentNullException(nameof(grid));
@@ -68,6 +72,8 @@ namespace NeonVoid.Missions.Generation
             _hazards = hazards ?? new List<AreaCell>();
             SupplyCell = supplyCell;
             ChallengeCell = challengeCell;
+            _reinforcements = reinforcements ?? new List<AreaReinforcementSpawn>();
+            _eventCells = eventCells ?? new List<AreaCell>();
         }
 
         public AreaSpec Spec { get; }
@@ -130,6 +136,12 @@ namespace NeonVoid.Missions.Generation
         /// <summary>Optional elite-room reward terminal. Uses existing enemy population.</summary>
         public AreaCell? ChallengeCell { get; }
 
+        /// <summary>Enemies that arrive once a room's fight is under way. Not part of the XP budget.</summary>
+        public IReadOnlyList<AreaReinforcementSpawn> Reinforcements => _reinforcements;
+
+        /// <summary>The points of the optional room event; the first is where it is accepted.</summary>
+        public IReadOnlyList<AreaCell> EventCells => _eventCells;
+
         /// <summary>정예 among them. GDD v1 section 5.4 budgets three per area.</summary>
         public int EliteCount
         {
@@ -190,7 +202,9 @@ namespace NeonVoid.Missions.Generation
             $"attempts={AttemptsUsed};rooms={_rooms.Count};walkable={Grid.WalkableCount};" +
             $"enemies={_enemies.Count};elites={EliteCount}" +
             (Spec.GeneratorVersion >= 5 ? $";supply={(SupplyCell.HasValue ? SupplyCell.Value.ToString() : "none")}" : string.Empty) +
-            (Spec.GeneratorVersion >= 6 ? $";challenge={(ChallengeCell.HasValue ? ChallengeCell.Value.ToString() : "none")}" : string.Empty);
+            (Spec.GeneratorVersion >= 6 ? $";challenge={(ChallengeCell.HasValue ? ChallengeCell.Value.ToString() : "none")}" : string.Empty) +
+            (Spec.GeneratorVersion >= AreaReinforcements.FirstGeneratorVersion
+                ? $";arrivals={_reinforcements.Count};event={(_eventCells.Count > 0 ? _eventCells[0].ToString() : "none")}" : string.Empty);
 
         public override string ToString() => ReceiptLine();
     }

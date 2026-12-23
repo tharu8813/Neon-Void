@@ -71,6 +71,11 @@ namespace NeonVoid.Tests.PlayModeTests
             _uiTarget = new RenderTexture(1600, 900, 24, RenderTextureFormat.ARGB32);
 
             yield return SceneManager.LoadSceneAsync("Prototype_Loop");
+            // A fixed seed gives the same maps, difficulties and enemies, so two builds can be compared.
+            string seed = Environment.GetEnvironmentVariable("NEON_VOID_AUTOPLAY_SEED");
+            if (!string.IsNullOrEmpty(seed))
+                typeof(MissionRunDirector).GetField("_sessionSeed", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                    .SetValue(UnityEngine.Object.FindFirstObjectByType<MissionRunDirector>(), uint.Parse(seed));
             var document = UnityEngine.Object.FindFirstObjectByType<UIDocument>();
             PanelSettings panel = document.panelSettings;
             panel.targetTexture = _uiTarget;
@@ -133,6 +138,12 @@ namespace NeonVoid.Tests.PlayModeTests
             yield return Shoot(camera, "02-board");
             if (!board.TryEnter(hardware)) { Say("entry refused"); Assert.Fail("entry refused"); }
             AreaBuildResult area = board.CurrentArea;
+            if (Environment.GetEnvironmentVariable("NEON_VOID_AUTOPLAY_ARRIVALS") == "0")
+            {
+                foreach (AreaRoomGate gate in area.RoomGates) gate.CancelReserves();
+                area.Runtime.Event?.Withdraw();
+                Say("arrivals and event off");
+            }
             Say($"entered {hardware} {area.Layout.ReceiptLine()} · HP {player.Health.Max:0} · {area.Runtime.Conditions.GateLine()} · boss {area.BossGate.Boss.Health.Max:0}");
             for (int i = 0; i < 30; ++i) yield return null;
             yield return Shoot(camera, "03-area");
@@ -143,6 +154,7 @@ namespace NeonVoid.Tests.PlayModeTests
             float began = Time.time, bossSeen = -1f, lastFight = began, longestQuiet = 0f, lastHealth = player.Health.Current;
             int frames = 0, objectives = -1, strafe = 1;
             string phase = string.Empty;
+            var eventState = RoomEventState.Offered;
             var brain = area.Root.GetComponentInChildren<AreaBossBrain>(true);
             if (brain != null)
                 brain.AttackResolved += t =>
@@ -213,9 +225,30 @@ namespace NeonVoid.Tests.PlayModeTests
                     Say($"boss gate open · kills {_kills} · hp {health:P0}");
                 }
 
+                RoomEvent offer = area.Runtime.Event;
+                if (offer != null && offer.State != eventState)
+                {
+                    eventState = offer.State;
+                    Say($"event {offer.Spec.Name} {eventState} · hp {health:P0}");
+                    if (eventState == RoomEventState.Running) yield return Shoot(camera, "40-event");
+                }
                 Vector3 goal = GoalOf(area, at, out CombatActor device);
+                // Goes to the event when it is the nearer thing to do, and plays it once begun.
+                if (offer != null && offer.State == RoomEventState.Offered && !area.BossGate.IsDefeated &&
+                    (area.BossGate.IsOpen || Vector3.Distance(at, area.Runtime.EventPoints[0]) < Vector3.Distance(at, goal)))
+                {
+                    goal = area.Runtime.EventPoints[0];
+                    device = null;
+                }
+                bool zoned = offer != null && offer.IsRunning && offer.UsesZone;
                 Vector2 move;
-                if (target != null)
+                if (zoned)
+                {
+                    lastFight = Time.time;
+                    Vector3 zone = area.Runtime.EventPoints[offer.ActivePoint];
+                    move = Vector3.Distance(at, zone) < offer.Spec.RadiusUnits * 0.6f ? Vector2.zero : nav.Approach(at, zone, BodyRadius);
+                }
+                else if (target != null)
                 {
                     lastFight = Time.time;
                     Vector3 to = target.transform.position - at; to.y = 0f;
@@ -267,6 +300,8 @@ namespace NeonVoid.Tests.PlayModeTests
                     Hurts(at + new Vector3(move.x, 0f, move.y).normalized * 0.7f))
                     move = Vector2.zero;
 
+                CombatActor original = area.Runtime.EventOriginal;
+                if (original != null && original.isActiveAndEnabled) target = original;
                 CombatActor aimAt = target != null ? target : device;
                 Vector3 aimWorld = aimAt != null ? aimAt.transform.position : at + new Vector3(move.x, 0f, move.y).normalized * 4f;
                 // Someone who has just been hit gets out of the way about one time in two.
@@ -275,6 +310,12 @@ namespace NeonVoid.Tests.PlayModeTests
                 if ((at - stuckAt).sqrMagnitude > 0.04f || move == Vector2.zero) { stuckAt = at; stuckFrames = 0; }
                 else if (++stuckFrames == 600) Say($"STUCK at {at} going to {goal}");
                 Drive(camera, move, aimWorld, dash, frames, fighting: aimAt != null);
+                if (frames % (10 * TickRate) == 0)
+                {
+                    CombatActor boss = area.BossGate.Boss;
+                    Say($"at {at.x:0.0},{at.z:0.0} · hp {player.Health.Current:0} · mp {player.Mana.Current:0} · near {(target != null ? $"{target.name} {nearest:0.0}u" : "none")} · goal {goal.x:0.0},{goal.z:0.0} · move {move.x:0.0},{move.y:0.0}" +
+                        (bossSeen > 0f ? $" · boss {boss.Health.Current:0} at {boss.transform.position.x:0.0},{boss.transform.position.z:0.0}" : string.Empty));
+                }
                 if (frames % (captureEvery * TickRate) == 0) yield return Shoot(camera, $"10-{(int)(Time.time - began):000}s");
                 if (bossSeen > 0f && !_bossBarNoted && Time.time - bossSeen > 3f)
                 {

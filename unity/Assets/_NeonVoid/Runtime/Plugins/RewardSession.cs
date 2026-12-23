@@ -180,7 +180,8 @@ namespace NeonVoid.Plugins
         public int RerollsLeft { get; private set; }
 
         private readonly HashSet<HardwareId> _rerollEvents = new HashSet<HardwareId>();
-        public int TotalRerollsGranted => DesignConstants.InitialRewardRerolls + _rerollEvents.Count;
+        private readonly HashSet<HardwareId> _roomEvents = new HashSet<HardwareId>();
+        public int TotalRerollsGranted => DesignConstants.InitialRewardRerolls + _rerollEvents.Count + _roomEvents.Count;
 
         public bool CanGrantEventReroll(HardwareId hardware) =>
             !IsOpen && HardwareIds.IsArea(hardware) && !_rerollEvents.Contains(hardware);
@@ -189,6 +190,14 @@ namespace NeonVoid.Plugins
         public bool TryGrantEventReroll(HardwareId hardware)
         {
             if (!CanGrantEventReroll(hardware) || !_rerollEvents.Add(hardware)) return false;
+            RerollsLeft++;
+            return true;
+        }
+
+        /// <summary>One more reroll for winning a hardware's room event, once per run, beside the supply's.</summary>
+        public bool TryGrantRoomEventReroll(HardwareId hardware)
+        {
+            if (!HardwareIds.IsArea(hardware) || !_roomEvents.Add(hardware)) return false;
             RerollsLeft++;
             return true;
         }
@@ -211,6 +220,7 @@ namespace NeonVoid.Plugins
         {
             RerollsLeft = DesignConstants.InitialRewardRerolls;
             _rerollEvents.Clear();
+            _roomEvents.Clear();
             ScreensThisMission = 0;
             ClearOutstanding();
         }

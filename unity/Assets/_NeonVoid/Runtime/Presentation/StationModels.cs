@@ -142,7 +142,7 @@ namespace NeonVoid.Presentation
                 return spec.Add(core, "Device core", new Vector3(0f, 0.86f, 0f), ModelMotion.Spin, Vector3.up, 110f);
             });
 
-        public enum Sign { Hold, Sequence, Supply, Challenge, Purification, Extraction }
+        public enum Sign { Hold, Sequence, Supply, Challenge, Purification, Extraction, Event }
 
         public static Color ColorOf(Sign sign) => sign switch
         {
@@ -150,6 +150,7 @@ namespace NeonVoid.Presentation
             Sign.Challenge => new Color(1f, 0.42f, 0.36f),
             Sign.Purification => new Color(0.40f, 0.94f, 1f),
             Sign.Extraction => new Color(0.52f, 1f, 0.72f),
+            Sign.Event => new Color(0.80f, 0.56f, 1f),
             _ => new Color(1f, 0.74f, 0.28f),
         };
 
@@ -167,6 +168,9 @@ namespace NeonVoid.Presentation
                     case Sign.Hold: // a shield to stand behind
                         mesh.Prism(6, 0.10f, 0.34f, -0.40f, -0.05f, c, 0.8f).Prism(6, 0.34f, 0.30f, -0.05f, 0.26f, c, 0.6f)
                             .Band(6, 0.36f, 0.42f, 0.02f, 0.10f, pale, 1f);
+                        break;
+                    case Sign.Event: // a signal broken open
+                        mesh.Crystal(4, 0.20f, 0.34f, pale, 1f).Band(5, 0.40f, 0.46f, -0.04f, 0.04f, c, 0.9f);
                         break;
                     case Sign.Sequence: // linked nodes
                         for (int i = 0; i < 3; ++i)

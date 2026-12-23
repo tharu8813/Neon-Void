@@ -86,6 +86,19 @@ namespace NeonVoid.Missions
             }
         }
 
+        /// <summary>Enemies that arrive later, across every room.</summary>
+        public int ReserveCount
+        {
+            get
+            {
+                int reserves = 0;
+                for (int i = 0; i < RoomGates.Length; ++i)
+                    reserves += RoomGates[i].ReserveCount;
+
+                return reserves;
+            }
+        }
+
         public override string ToString() =>
             $"{Layout.Spec.Hardware}: {Devices.Length} objectives, {EnemyCount} enemies in " +
             $"{RoomGates.Length} rooms, {FloorSlabs} floor + {WallSlabs} wall slabs";
@@ -393,6 +406,13 @@ namespace NeonVoid.Missions
             if (challenge != null)
                 foreach (AreaRoomGate gate in roomGates)
                     if (gate.Contains(challenge.position)) { challengeGate = gate; break; }
+            var eventPoints = new Vector3[layout.EventCells.Count];
+            AreaRoomGate eventGate = null;
+            for (int i = 0; i < eventPoints.Length; ++i)
+                eventPoints[i] = PositionOf(layout, layout.EventCells[i]);
+            if (eventPoints.Length > 0)
+                foreach (AreaRoomGate gate in roomGates)
+                    if (gate.Contains(eventPoints[0])) { eventGate = gate; break; }
             AreaHazard[] hazards = BuildHazards(layout, root.transform);
             int mutated = _mutatedThisBuild;
             _mutationLevel = AreaMutation.NoMutation;
@@ -418,16 +438,23 @@ namespace NeonVoid.Missions
                     r.ConfigureSupply(supply, supplyGate, layout.SelectableSupply,
                         layout.FieldSkillSupply, layout.EffectiveSeed);
                     r.ConfigureChallenge(challenge, challengeGate);
+                    r.ConfigureEvent(eventPoints, eventGate);
+                    r.ConfigureChainWindow(AreaObjectives.ChainWindowTicksFor(layout));
                 });
 
             if (buildTerrain)
+            {
                 BuildSigns(root.transform, runtime, devices, supply, challenge, console, pad);
+                if (runtime.Event != null)
+                    NeonVoid.Presentation.RoomEventVisual.Create(root.transform, runtime);
+            }
 
             Debug.Log(
                 $"Built {layout.Spec.Hardware} from {layout.ReceiptLine()}: " +
                 $"{floorSlabs} floor slab(s), {wallSlabs} wall slab(s), " +
                 $"{devices.Length} objective(s) [{DescribeObjectives(devices)}], " +
                 $"{layout.Enemies.Count} enemy/enemies in {roomGates.Length} gated room(s), " +
+                $"{layout.Reinforcements.Count} more to arrive, " +
                 $"{conditions.GateLine()}" +
                 (mutated > 0 ? $", {mutated} 변이체" : string.Empty),
                 root);
@@ -619,6 +646,22 @@ namespace NeonVoid.Missions
                 occupants.Add(new AreaRoomOccupant(actor, spawn.IsElite));
             }
 
+            // After every enemy the room starts with, so those keep the actor ids they had.
+            var reserves = new Dictionary<int, List<AreaRoomReserve>>();
+            for (int i = 0; i < layout.Reinforcements.Count; ++i)
+            {
+                AreaReinforcementSpawn arrival = layout.Reinforcements[i];
+                var spawn = new AreaEnemySpawn(arrival.Cell, arrival.Archetype, false, arrival.RoomIndex);
+                CombatActor actor = SpawnEnemy(spawn, layout, parent, layout.Enemies.Count + i, navigation, visuals,
+                    purified, difficulty);
+                actor.GetComponent<EnemyAgent>().UseAttackPressure(pressure);
+                actor.gameObject.SetActive(false);
+                if (!reserves.TryGetValue(arrival.RoomIndex, out List<AreaRoomReserve> waiting))
+                    reserves[arrival.RoomIndex] = waiting = new List<AreaRoomReserve>();
+                waiting.Add(new AreaRoomReserve(actor, arrival.Wave));
+            }
+            ReinforcementRhythm rhythm = AreaReinforcements.RhythmFor(layout.Spec.Hardware);
+
             var gates = new List<AreaRoomGate>(perRoom.Count);
             foreach (KeyValuePair<int, List<AreaRoomOccupant>> room in perRoom)
             {
@@ -636,7 +679,15 @@ namespace NeonVoid.Missions
 
                 List<AreaRoomOccupant> occupants = room.Value;
                 gates.Add(AddAsleep<AreaRoomGate>(
-                    $"Room {room.Key} Gate", parent, g => g.Configure(centre, halfX, halfZ, occupants)));
+                    $"Room {room.Key} Gate", parent, g =>
+                    {
+                        g.Configure(centre, halfX, halfZ, occupants);
+                        if (!reserves.TryGetValue(room.Key, out List<AreaRoomReserve> waiting)) return;
+                        bool held = layout.EventCells.Count > 0 && shape.Contains(layout.EventCells[0]);
+                        g.ConfigureReserves(waiting, rhythm.WarningTicks, rhythm.CallAtAlive, held);
+                        g.gameObject.AddComponent<NeonVoid.Presentation.ArrivalVisual>()
+                            .Configure(g, NeonVoid.Presentation.AreaTerrainTheme.For(layout.Spec.Hardware).Accent);
+                    }));
             }
 
             return gates.ToArray();

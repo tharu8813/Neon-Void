@@ -352,10 +352,24 @@ namespace NeonVoid.Missions.Generation
                 AreaCover.Place(grid, rooms, spec.Hardware, bossRoom, fixtures, spawns);
             }
 
+            List<AreaReinforcementSpawn> reinforcements = null;
+            List<AreaCell> eventCells = null;
+            if (spec.GeneratorVersion >= AreaReinforcements.FirstGeneratorVersion)
+            {
+                var fixtures = new HashSet<AreaCell>(taken);
+                if (supply.HasValue) fixtures.Add(supply.Value);
+                if (challenge.HasValue) fixtures.Add(challenge.Value);
+                int[] walk = grid.DistanceField(start);
+                reinforcements = AreaReinforcements.Place(seed, grid, rooms, walk, spec.Hardware, enemies, fixtures, hazards);
+                eventCells = AreaReinforcements.PlaceEvent(seed, grid, rooms, walk, spec.Hardware, bossRoom,
+                    objectiveRooms, supply, challenge, reinforcements, fixtures, hazards);
+            }
+
             refusal = string.Empty;
             return new AreaLayout(
                 spec, seed, attempt, DraftCellSizeUnits, grid, rooms, start, objectives,
-                boss.Centre, purification, extraction, enemies, hazards, supply, challenge);
+                boss.Centre, purification, extraction, enemies, hazards, supply, challenge,
+                reinforcements, eventCells);
         }
 
         /// <summary>
