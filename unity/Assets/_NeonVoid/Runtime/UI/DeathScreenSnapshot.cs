@@ -53,7 +53,7 @@ namespace NeonVoid.UI
         /// [미확정] docs/04 section 2 settles 20~70% of the mission's unsettled permanent XP by
         /// progress, and D-012 has not fixed the curve. Stated as unsettled rather than drawn.
         /// </summary>
-        public const string UnsettledXp = "보존 XP — 20~70% 범위만 확정, 정산 기준 미확정 (D-012)";
+        public const string UnsettledXp = "이번 의뢰에서 정산되지 않은 XP는 아직 백신에 반영되지 않습니다";
 
         /// <summary>
         /// [확정] docs/04 section 3 item 5: 사망 시 출전 소지분은 소실. There is nothing to lose

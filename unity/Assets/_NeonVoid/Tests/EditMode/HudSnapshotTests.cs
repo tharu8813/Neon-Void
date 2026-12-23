@@ -279,8 +279,8 @@ namespace NeonVoid.Tests
                 AreaConditions.Clear(HardwareId.Gpu, HardwareDifficulty.Easy), purified: false);
 
             Assert.AreEqual(HardwareId.Gpu, clear.Hardware);
-            StringAssert.Contains("Easy", clear.ConditionLine);
-            StringAssert.Contains("Clear", clear.ConditionLine);
+            StringAssert.Contains("쉬움", clear.ConditionLine);
+            StringAssert.Contains("이상없음", clear.ConditionLine);
             Assert.IsTrue(clear.IsOpen);
         }
 

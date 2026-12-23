@@ -128,13 +128,11 @@ namespace NeonVoid.UI
                 DwellGate gate = motherboard.PortalDwell(hardware);
                 bool standing = gate != null && gate.IsOccupied && !purified;
                 AreaConditions c = motherboard.Board.For(hardware);
-                string env = c.Environment == EnvironmentKind.Mutation
-                    ? $"{c.Environment} Lv.{c.MutationLevel}" : c.Environment.ToString();
                 string detail = purified ? "정화 완료"
                     : standing ? $"진입 중 {Mathf.RoundToInt(gate.Progress * 100f)}%"
-                    : $"{c.Difficulty} · {env}";
+                    : AreaConditionText.Line(c);
                 Place(root, cam, _portals[i], at.position + new Vector3(0f, 0.6f, 2.0f),
-                    $"{hardware.ToString().ToUpperInvariant()} 포털", detail,
+                    $"{AreaConditionText.Hardware(hardware)} 포털", detail,
                     HardwarePortalVisual.ColorOf(hardware), standing, purified);
             }
         }

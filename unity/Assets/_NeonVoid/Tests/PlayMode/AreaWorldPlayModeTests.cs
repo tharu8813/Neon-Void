@@ -830,7 +830,7 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
-        public IEnumerator AHazardHitsAnActorOnlyOncePerTickWithMultipleColliders()
+        public IEnumerator AHazardHitsAnActorOncePerPulseWithMultipleColliders()
         {
             _arena = PrototypeArena.Build();
             yield return _arena.Tick(1);
@@ -845,7 +845,7 @@ namespace NeonVoid.Tests.PlayModeTests
             marker.transform.SetParent(_arena.PlayerObject.transform, false);
             var hazard = marker.AddComponent<AreaHazard>();
             var shape = new AreaHazardShape(AreaHazardKind.Overheat,
-                AreaHazardShape.MinTelegraphTicks, 3, 0, 3f, 1f, false);
+                AreaHazardShape.MinTelegraphTicks, 5, 0, 3f, 1f, false, damageIntervalTicks: 3);
             hazard.Configure(shape, new[] { _arena.PlayerObject.transform.position }, 0, 1u);
             Physics.SyncTransforms();
 
@@ -858,7 +858,10 @@ namespace NeonVoid.Tests.PlayModeTests
             receiver.OnSimulationTick(shape.TelegraphTicks + 1);
             Assert.AreEqual(1, hazard.HitsDealt, "one actor was damaged once per collider");
             receiver.OnSimulationTick(shape.TelegraphTicks + 2);
-            Assert.AreEqual(2, hazard.HitsDealt, "the next tick must be allowed to hit again");
+            receiver.OnSimulationTick(shape.TelegraphTicks + 3);
+            Assert.AreEqual(1, hazard.HitsDealt, "damage landed between pulses");
+            receiver.OnSimulationTick(shape.TelegraphTicks + 4);
+            Assert.AreEqual(2, hazard.HitsDealt, "the next pulse must be allowed to hit again");
         }
 
         [UnityTest]

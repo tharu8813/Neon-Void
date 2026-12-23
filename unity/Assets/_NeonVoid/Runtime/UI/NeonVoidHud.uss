@@ -812,7 +812,9 @@
     margin-bottom: 8px;
 }
 
+/* Kept in the tree for support captures and tests, not something a player reads. */
 .death__id {
+    display: none;
     font-size: 11px;
     color: rgba(150, 168, 190, 0.7);
     letter-spacing: 1px;
@@ -849,10 +851,11 @@
 
 /* --- 저장 상태 -------------------------------------------------------------- */
 
+/* Clear of the 백신 메뉴 button in the hub and of the 260px area map in a mission. */
 .save-notice {
     position: absolute;
     top: 18px;
-    right: 24px;
+    right: 300px;
     font-size: 12px;
     letter-spacing: 1px;
     color: rgb(190, 205, 225);
@@ -1527,6 +1530,7 @@
 
 /* P9 non-interactive guide; shares the prompt's layout instead of adding an overlay. */
 .onboarding {
+    position: absolute; top: 34px; align-self: center;
     max-width: 86%; width: 540px; padding: 8px 14px;
     background-color: rgba(10,16,28,0.88);
     border-left-width: 2px; border-left-color: rgb(125,234,255);
@@ -1610,7 +1614,7 @@
 .area-minimap__heading { color: rgb(142, 228, 242); -unity-font-style: bold; font-size: 13px; }
 .area-minimap__map { height: 195px; margin-top: 4px; background-color: rgb(9, 18, 30); overflow: hidden; }
 .area-minimap__progress { color: rgb(184, 204, 220); font-size: 11px; white-space: normal; margin-top: 3px; }
-.area-minimap__legend { color: rgb(184, 204, 220); font-size: 11px; -unity-text-align: middle-center; }
+.area-minimap__legend { color: rgb(184, 204, 220); font-size: 11px; white-space: normal; -unity-text-align: middle-center; }
 .area-minimap__marker {
     position: absolute;
     width: 38px;
@@ -1664,8 +1668,7 @@
     font-size: 10px;
     margin: 0;
     padding: 0;
-    -unity-text-outline-width: 1px;
-    -unity-text-outline-color: rgb(12, 18, 28);
+    text-shadow: 1px 1px 1px rgb(12, 18, 28);
 }
 .actor-vitals--warning .actor-vitals__track { border-color: rgb(255, 190, 91); }
 .actor-vitals__hp { background-color: rgb(244, 97, 125); }

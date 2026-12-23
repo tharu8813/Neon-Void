@@ -36,9 +36,7 @@ namespace NeonVoid.UI
         /// the whole difference between one mutation area and another.
         /// </summary>
         public string ConditionLine =>
-            Environment == EnvironmentKind.Mutation
-                ? $"{Difficulty} · {Environment} Lv.{MutationLevel}"
-                : $"{Difficulty} · {Environment}";
+            AreaConditionText.Line(Difficulty, Environment, MutationLevel);
 
         /// <summary>
         /// Whether this row should read as somewhere still worth going. A purified area cannot

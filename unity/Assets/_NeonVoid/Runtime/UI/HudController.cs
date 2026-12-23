@@ -601,7 +601,7 @@ namespace NeonVoid.UI
             return new HudSnapshot(
                 health, healthMax, mana, manaMax, shield, shieldLayers,
                 slot0, slot1, slot2,
-                true, standing.Area.ToString(), done, required,
+                true, AreaConditionText.Hardware(standing.Area), done, required,
                 bossUp,
                 gate != null ? gate.BossName : string.Empty,
                 boss != null ? boss.Health.Current : 0f,
@@ -707,7 +707,7 @@ namespace NeonVoid.UI
                 if (!row.IsOpen)
                     line.AddToClassList(BoardRowDone);
 
-                var hardware = new Label(row.Hardware.ToString());
+                var hardware = new Label(AreaConditionText.Hardware(row.Hardware));
                 hardware.AddToClassList("board-row__hardware");
 
                 var conditions = new Label(
@@ -761,16 +761,11 @@ namespace NeonVoid.UI
                 // is standing in.
                 AreaConditions conditions = motherboard.Board.For(hardware);
                 return HudPrompt.Holding(
-                    $"{hardware} 포털", $"{conditions.Difficulty} · {Describe(conditions)}", gate.Progress);
+                    $"{AreaConditionText.Hardware(hardware)} 포털", AreaConditionText.Line(conditions), gate.Progress);
             }
 
             return HudPrompt.None;
         }
-
-        private static string Describe(in AreaConditions conditions) =>
-            conditions.Environment == EnvironmentKind.Mutation
-                ? $"{conditions.Environment} Lv.{conditions.MutationLevel}"
-                : conditions.Environment.ToString();
 
         private HudPrompt TerminalPrompt()
         {
@@ -1827,7 +1822,7 @@ namespace NeonVoid.UI
             // undecided, so those are not offered - and saying so is the difference between a
             // rule waiting for approval and a list that looks wrong.
             if (learning.CarriedInFromBefore > 0)
-                parts.Add($"이미 학습한 {learning.CarriedInFromBefore}개는 회수 규칙 미확정 (D-002)");
+                parts.Add($"이미 학습한 {learning.CarriedInFromBefore}개는 아직 회수할 수 없습니다");
 
             return string.Join(" · ", parts);
         }
