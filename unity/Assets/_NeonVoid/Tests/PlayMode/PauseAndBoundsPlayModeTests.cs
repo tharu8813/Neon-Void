@@ -119,8 +119,16 @@ namespace NeonVoid.Tests.PlayModeTests
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 .SetValue(router, asset);
             host.SetActive(true);
+            // A batchmode editor never has focus, and by default the Input System then keeps
+            // keyboard events away from the game. Route them here for this test only.
+            var settings = InputSystem.settings;
+            var previousBackground = settings.backgroundBehavior;
+            var previousEditorInput = settings.editorInputBehaviorInPlayMode;
             try
             {
+                settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+                settings.editorInputBehaviorInPlayMode =
+                    InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
                 yield return null;
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Space, Key.Q, Key.F));
                 InputSystem.Update();
@@ -165,6 +173,8 @@ namespace NeonVoid.Tests.PlayModeTests
             }
             finally
             {
+                settings.backgroundBehavior = previousBackground;
+                settings.editorInputBehaviorInPlayMode = previousEditorInput;
                 host.SetActive(false);
                 InputSystem.RemoveDevice(keyboard);
                 Object.Destroy(asset);
