@@ -135,6 +135,7 @@ namespace NeonVoid.UI
             CancelDelete();
             _main.style.display = DisplayStyle.Flex;
             _slots.style.display = DisplayStyle.None;
+            Arrive(_main);
             _startButton?.Focus();
         }
 
@@ -145,6 +146,18 @@ namespace NeonVoid.UI
             _slots.style.display = DisplayStyle.Flex;
             _status.text = string.Empty;
             RefreshCards();
+            Arrive(_slots);
+        }
+
+        /// <summary>
+        /// Lets a page settle into place. The transition is in the style sheet; this only puts the
+        /// page at its starting pose for one frame. It is usable from the first frame.
+        /// </summary>
+        private static void Arrive(VisualElement page)
+        {
+            if (NeonVoid.Presentation.PresentationOptions.ReducedMotion) return;
+            page.AddToClassList("title-page--arriving");
+            page.schedule.Execute(() => page.RemoveFromClassList("title-page--arriving")).StartingIn(30);
         }
 
         private void RefreshCards()

@@ -172,10 +172,10 @@ namespace NeonVoid.Combat.AI
         {
             Name = "잔상 전개",
             Shape = BossPatternShape.Fan,
-            TelegraphTicks = 66,                // [초안] 1.1s
+            TelegraphTicks = 78,                // [초안] 1.3s
             RecoveryTicks = 54,                 // [초안] 0.9s
-            RangeUnits = 10f,                   // [초안]
-            HalfAngleDegrees = 70f,             // [초안] wider than the CPU's fan
+            RangeUnits = 8f,                    // [초안] sized to the room: BossFairnessTests
+            HalfAngleDegrees = 45f,             // [초안] wider than the CPU's fan
             Damage = new DamageRequest
             {
                 Flat = 19f,                     // [초안]
@@ -212,10 +212,10 @@ namespace NeonVoid.Combat.AI
         {
             Name = "캐시 붕괴",
             Shape = BossPatternShape.Ring,
-            TelegraphTicks = 72,                // [초안] 1.2s
+            TelegraphTicks = 84,                // [초안] 1.4s
             RecoveryTicks = 60,                 // [초안] 1.0s
             RangeUnits = 12f,                   // [초안] outer edge
-            InnerRadiusUnits = 3.5f,            // [초안] the safe middle, next to the boss
+            InnerRadiusUnits = 4.5f,            // [초안] the safe middle, next to the boss; sized to the room: BossFairnessTests
             Damage = new DamageRequest
             {
                 Flat = 20f,                     // [초안]
@@ -336,7 +336,7 @@ namespace NeonVoid.Combat.AI
             TelegraphTicks = 60,                // [초안] 1.0s - the quickest gimmick
             RecoveryTicks = 1,
             RangeUnits = 26f,                   // [초안]
-            InnerRadiusUnits = 6f,              // [초안] the safe middle
+            InnerRadiusUnits = 6.5f,            // [초안] the safe middle; sized to the room: BossFairnessTests
             Damage = new DamageRequest
             {
                 Flat = 13f,                     // [초안]
@@ -408,10 +408,10 @@ namespace NeonVoid.Combat.AI
         {
             Name = "압박 회전",
             Shape = BossPatternShape.Fan,
-            TelegraphTicks = 84,                // [초안] 1.4s
+            TelegraphTicks = 90,                // [초안] 1.5s
             RecoveryTicks = 78,                 // [초안] 1.3s - the longest opening in the project
-            RangeUnits = 12f,                   // [초안]
-            HalfAngleDegrees = 80f,             // [초안]
+            RangeUnits = 9f,                    // [초안] sized to the room: BossFairnessTests
+            HalfAngleDegrees = 52f,             // [초안] sized to the room: BossFairnessTests
             Damage = new DamageRequest
             {
                 Flat = 27f,                     // [초안] the heaviest single hit; 장기전 with big swings

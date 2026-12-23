@@ -1,7 +1,7 @@
 {
   "name": "NeonVoid.Runtime",
   "rootNamespace": "NeonVoid",
-  "references": ["Unity.InputSystem"],
+  "references": ["Unity.InputSystem", "Unity.RenderPipelines.Core.Runtime", "Unity.RenderPipelines.Universal.Runtime"],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

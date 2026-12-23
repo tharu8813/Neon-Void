@@ -49,6 +49,7 @@ namespace NeonVoid.Presentation
             _kind = kind;
             _beacon = GetComponent<FloorBeacon>();
             _beacon.Configure(ColorOf(kind), SidesOf(kind), reach);
+            _beacon.ShowHologram(StationModels.Terminal(kind, ColorOf(kind)), 1.15f, 1.5f);
         }
 
         private void Update()

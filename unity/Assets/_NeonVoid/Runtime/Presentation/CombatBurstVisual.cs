@@ -81,6 +81,7 @@ namespace NeonVoid.Presentation
         {
             var pool = For(owner);
             if (pool == null || (to-from).sqrMagnitude <= 1e-6f) return;
+            NeonVfx.Sparks(to, to - from, ColorOf(kind), kind == CombatBurstKind.Chain ? 7 : 3, 7f);
             int segments = kind == CombatBurstKind.Chain ? 8 : 1;
             Slot slot = pool.Acquire(kind, segments+1, false);
             if (slot == null) return;
@@ -106,12 +107,44 @@ namespace NeonVoid.Presentation
             var pool=For(owner);
             if (pool==null) return;
             pool.DrawRing(kind,center,radius);
+            FillRing(kind, center, radius);
+        }
+
+        // The outline above is the honest radius; this is the light inside it.
+        private static void FillRing(CombatBurstKind kind, Vector3 center, float radius)
+        {
+            Color color = ColorOf(kind);
+            switch (kind)
+            {
+                case CombatBurstKind.Explosion:
+                    NeonVfx.Floor(FloorEffect.Shockwave, center, radius, color, 0.42f);
+                    NeonVfx.Floor(FloorEffect.Glow, center, radius, color, 0.30f);
+                    NeonVfx.Sparks(center, Vector3.zero, color, 14, 11f);
+                    NeonVfx.Bits(center, color, 6, 6f);
+                    break;
+                case CombatBurstKind.Heal:
+                    NeonVfx.Floor(FloorEffect.Heal, center, radius * 1.9f, color, 0.75f);
+                    NeonVfx.Rise(center, radius * 1.3f, color, 22);
+                    break;
+                case CombatBurstKind.Shield:
+                    NeonVfx.Floor(FloorEffect.Hex, center, radius * 1.9f, color, 0.65f);
+                    NeonVfx.Rise(center, radius, color, 8, 1.6f);
+                    break;
+                case CombatBurstKind.Cleanse:
+                    NeonVfx.Floor(FloorEffect.Cleanse, center, radius * 2f, color, 0.55f);
+                    NeonVfx.Rise(center, radius, color, 14, 4f);
+                    break;
+                case CombatBurstKind.Cone:
+                    NeonVfx.Floor(FloorEffect.Shockwave, center, radius, color, 0.38f);
+                    break;
+            }
         }
 
         /// <summary>Decorative world-space defeat outlines; not reward or damage radii.</summary>
         public static void Defeat(CombatActor owner, Vector3 center, bool boss)
         {
             if (!PresentationOptions.HitRings) return;
+            NeonVfx.Defeat(center, ColorOf(boss ? CombatBurstKind.BossDefeat : CombatBurstKind.EnemyDefeat), boss ? 2.2f : 1f, boss);
             var pool = For(owner);
             if (pool == null) return;
             if (boss)
@@ -130,6 +163,12 @@ namespace NeonVoid.Presentation
             if (pool==null) return;
             pool.DrawRing(CombatBurstKind.Blink,from,0.65f);
             pool.DrawRing(CombatBurstKind.Blink,to,0.90f);
+            Color blink = ColorOf(CombatBurstKind.Blink);
+            NeonVfx.Floor(FloorEffect.Implode, from, 1.5f, blink, 0.38f);
+            NeonVfx.Floor(FloorEffect.Shockwave, to, 1.9f, blink, 0.36f);
+            NeonVfx.Bits(from, blink, 12, 2.5f);
+            NeonVfx.Sparks(to, Vector3.zero, blink, 14, 9f);
+            NeonPostProcessing.Pulse(0.35f);
         }
 
         public static void Cone(CombatActor owner, Vector3 center, Vector2 facing, float radius, float halfAngle)
@@ -140,8 +179,13 @@ namespace NeonVoid.Presentation
             if (halfAngle>=180f || facing.sqrMagnitude<=1e-8f)
             {
                 pool.DrawRing(CombatBurstKind.Cone,center,radius);
+                FillRing(CombatBurstKind.Cone, center, radius);
                 return;
             }
+            Color coneColor = ColorOf(CombatBurstKind.Cone);
+            NeonVfx.Floor(FloorEffect.Cone, center, radius, coneColor, 0.40f, facing, halfAngle);
+            NeonVfx.Sparks(center, new Vector3(facing.x, 0f, facing.y), coneColor, 16, radius * 3.2f,
+                Mathf.Clamp01(halfAngle / 110f));
 
             Slot slot=pool.Acquire(CombatBurstKind.Cone,ArcSegments+2,true);
             if (slot==null) return;

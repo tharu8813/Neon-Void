@@ -519,7 +519,7 @@ namespace NeonVoid.Tests
         public void ATelegraphSecondsReadsAsTheDocumentsNumbers()
         {
             Assert.AreEqual(
-                1.2f, BossCatalog.CoreOpening().TelegraphSeconds, 0.01f);
+                1.4f, BossCatalog.CoreOpening().TelegraphSeconds, 0.01f);
             Assert.AreEqual(0.9f, BossCatalog.PulseCircuit().TelegraphSeconds, 0.01f);
             Assert.AreEqual(
                 1.5f, BossCatalog.CoreWatcherOverheat().TelegraphSeconds, 0.01f,

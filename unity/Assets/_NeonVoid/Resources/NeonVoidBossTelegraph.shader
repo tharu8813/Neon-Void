@@ -92,6 +92,8 @@ Shader "NeonVoid/BossTelegraph"
                 stripes = max(stripes, gimmick * step(0.76, frac((offset.x - offset.y) * 1.6)));
                 half3 baseColor = lerp(half3(1.0, 0.36, 0.09), half3(0.86, 0.29, 1.0), gimmick);
                 half3 color = lerp(baseColor, half3(1.0, 0.95, 0.78), max(border, stripes * 0.45));
+                // The last fifth of the warning flares, so the moment to move is visible.
+                color *= 1.0 + 0.55 * border + 0.45 * smoothstep(0.8, 1.0, progress);
                 float opacity = max(border * 0.98, 0.18 + progress * 0.42 + stripes * 0.16);
                 return half4(color, opacity);
             }

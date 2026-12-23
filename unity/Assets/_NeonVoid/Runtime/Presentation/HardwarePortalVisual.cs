@@ -19,7 +19,7 @@ namespace NeonVoid.Presentation
         public HardwareId Hardware => _hardware;
         public FloorBeacon Beacon => _beacon;
 
-        public static Color ColorOf(HardwareId hardware) => AreaTerrainTheme.For(hardware).Accent;
+        public static Color ColorOf(HardwareId hardware) => AreaTerrainTheme.For(hardware).Neon;
 
         private static int SidesOf(HardwareId hardware)
         {
@@ -39,6 +39,7 @@ namespace NeonVoid.Presentation
             _hardware = hardware;
             _beacon = GetComponent<FloorBeacon>();
             _beacon.Configure(ColorOf(hardware), SidesOf(hardware), radius, consoleSize: 1.6f);
+            _beacon.ShowHologram(StationModels.Hardware(hardware), 1.05f, 1.45f);
         }
 
         private void Update()

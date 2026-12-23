@@ -475,6 +475,7 @@ namespace NeonVoid.Missions
                 0.5f,
                 (terminalRingRadiusUnits + terminalReachUnits) * 2.5f);
 
+            NeonVoid.Presentation.AreaTerrainVisual.DressDeck(floor, motherboard: false);
             _prototypeRoot.AddComponent<NeonVoid.Presentation.AreaLandmarkVisual>()
                 .ConfigureDeck(false, terminalRingRadiusUnits, floor.transform.localScale.x * 0.5f);
 

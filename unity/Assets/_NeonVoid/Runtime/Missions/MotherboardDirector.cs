@@ -460,6 +460,7 @@ namespace NeonVoid.Missions
                 0.5f,
                 (portalRingRadiusUnits + portalRadiusUnits) * 2.5f);
 
+            NeonVoid.Presentation.AreaTerrainVisual.DressDeck(floor, motherboard: true);
             _prototypeRoot.AddComponent<NeonVoid.Presentation.AreaLandmarkVisual>()
                 .ConfigureDeck(true, portalRingRadiusUnits, floor.transform.localScale.x * 0.5f);
 

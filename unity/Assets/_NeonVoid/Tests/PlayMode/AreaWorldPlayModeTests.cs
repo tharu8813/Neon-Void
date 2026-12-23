@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using NeonVoid.Combat;
+using NeonVoid.Combat.Skills;
 using NeonVoid.Missions;
 using NeonVoid.Missions.Generation;
 using NeonVoid.Plugins;
@@ -115,14 +116,10 @@ namespace NeonVoid.Tests.PlayModeTests
         }
 
         [UnityTest]
-        public IEnumerator GeneratedEnemySilhouettesShareACloneOfTheShippedMaterial()
+        public IEnumerator GeneratedEnemySilhouettesShareOneMaterialAndCarryNoColliders()
         {
-            var template = Resources.Load<Material>("NV_Wall");
-            Assert.IsNotNull(template, "player build must retain the world material");
-            Assert.IsNotNull(template.shader);
-            bool originalEmission = template.IsKeywordEnabled("_EMISSION");
-            Color originalColor = template.GetColor("_BaseColor");
-
+            Shader modelShader = Resources.Load<Shader>("NeonVoidModel");
+            Assert.IsNotNull(modelShader, "player build must retain the model shader");
             _builderObject = new GameObject("Enemy material lifecycle fixture");
             var visual = _builderObject.AddComponent<EnemyHardwareVisual>();
             visual.Configure(HardwareId.Cpu);
@@ -135,33 +132,32 @@ namespace NeonVoid.Tests.PlayModeTests
                 body.transform.SetParent(_builderObject.transform, false);
                 visual.Build(body.transform, role, true);
                 var renderers = body.GetComponentsInChildren<MeshRenderer>();
-                Assert.Greater(renderers.Length, 1);
+                Assert.Greater(renderers.Length, 0);
                 foreach (var renderer in renderers)
                 {
                     Assert.IsNotNull(renderer.sharedMaterial);
                     if (shared == null) shared = renderer.sharedMaterial;
                     Assert.AreSame(shared, renderer.sharedMaterial, "per-part material allocation");
-                    Assert.AreSame(template.shader, renderer.sharedMaterial.shader);
+                    Assert.AreSame(modelShader, renderer.sharedMaterial.shader);
+                    Mesh mesh = renderer.GetComponent<MeshFilter>().sharedMesh;
+                    Assert.AreEqual(mesh.vertexCount, mesh.colors.Length, "the glow lives in the vertex colours");
                 }
             }
-            Assert.AreNotSame(template, shared);
-            Assert.IsTrue(shared.IsKeywordEnabled("_EMISSION"));
-            Assert.AreEqual(originalEmission, template.IsKeywordEnabled("_EMISSION"));
-            Assert.AreEqual(originalColor, template.GetColor("_BaseColor"));
 
-            // A repeated configure may change the theme, but must not orphan the owned material.
+            // Another hardware is another silhouette, not another material.
+            Mesh cpuRanged = EnemyModels.For(HardwareId.Cpu, NeonVoid.Combat.AI.EnemyArchetypeId.Ranged, false).Parts[0].Mesh;
             visual.Configure(HardwareId.Gpu);
             var next = new GameObject("Next silhouette");
             next.transform.SetParent(_builderObject.transform, false);
             visual.Build(next.transform, NeonVoid.Combat.AI.EnemyArchetypeId.Ranged, false);
             Assert.AreSame(shared, next.GetComponentInChildren<MeshRenderer>().sharedMaterial);
+            Assert.AreNotSame(cpuRanged, next.GetComponentInChildren<MeshFilter>().sharedMesh);
             yield return null;
             Assert.IsEmpty(_builderObject.GetComponentsInChildren<Collider>());
             UnityEngine.Object.Destroy(_builderObject);
             yield return null;
             yield return null;
-            Assert.IsTrue(shared == null, "owned area material was not released");
-            Assert.IsTrue(template != null, "shared asset must remain intact");
+            Assert.IsTrue(shared != null, "the model material outlives any one area");
         }
 
         [UnityTest]
@@ -414,6 +410,75 @@ namespace NeonVoid.Tests.PlayModeTests
                 Assert.IsTrue(landmarkMesh == null && landmarkMaterial == null, "landmarks leaked resources");
                 SetUp();
             }
+        }
+
+        /// <summary>Found by the auto-player: outside the walls is empty, and nobody walks back from there.</summary>
+        [UnityTest]
+        public IEnumerator ABlinkNeverLeavesTheMap()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            AreaBuildResult area = BuildArea();
+            yield return _arena.Tick(2);
+            _arena.Caster.Equip(2, PrototypeArena.SkillFrom("skill.packet_blink",
+                new SkillDefinition { SkillId = 1003, BaseCooldownTicks = 1, IsMovementSkill = true },
+                new SkillShape { Kind = SkillEffectKind.Teleport, TeleportMaxDistanceUnits = 6f }, SkillStatusEffect.None));
+            var navigation = new AreaNavigation(area.Layout, AreaOrigin);
+            int landed = 0;
+            for (int room = 0; room < 3; ++room)
+                for (int turn = 0; turn < 12; ++turn)
+                {
+                    Vector3 from = WorldOf(area.Layout.Rooms[room].Centre);
+                    _arena.Driver.TeleportTo(new Vector2(from.x, from.z));
+                    yield return _arena.Tick(2);
+                    // Twice, so the second starts beside whatever stopped the first.
+                    for (int hop = 0; hop < 2; ++hop)
+                    {
+                        Vector3 at = _arena.PlayerObject.transform.position;
+                        Vector3 aim = at + Quaternion.Euler(0f, turn * 30f, 0f) * Vector3.forward * 6f;
+                        if (_arena.Caster.CastSlot(2, new Vector2(aim.x, aim.z)).Succeeded) landed++;
+                        yield return _arena.Tick(2);
+                        Assert.IsTrue(navigation.IsWalkable(_arena.PlayerObject.transform.position),
+                            $"room {room}, {turn * 30} degrees, hop {hop}: landed outside the map");
+                    }
+                }
+            Assert.Greater(landed, 20, "the blinks were refused rather than bounded");
+        }
+
+        [UnityTest]
+        public IEnumerator TheBuiltAreasBossReachesTheHud()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            AreaBuildResult area = BuildArea();
+            yield return _arena.Tick(1);
+            var host = _arena.Track(new GameObject("NV Boss bar HUD"));
+            host.SetActive(false);
+            var hud = host.AddComponent<NeonVoid.UI.HudController>();
+            hud.Configure(_arena.Player, areaRuntime: area.Runtime);
+            Assert.IsFalse(hud.Gather().BossUp);
+            // Read before the next tick: the runtime shuts a gate its flow has not reached.
+            area.BossGate.Open();
+            var shown = hud.Gather();
+            Assert.IsTrue(shown.BossUp, "the boss is in the room and the HUD has no bar for it");
+            Assert.AreEqual(area.BossGate.BossName, shown.BossName);
+            Assert.Greater(shown.BossHealthMax, 0f);
+        }
+
+        [UnityTest]
+        public IEnumerator TheDrawnSceneryAndSignsAreNotSolid()
+        {
+            ConnectSave();
+            _arena = PrototypeArena.Build();
+            AreaBuildResult area = BuildArea();
+            yield return _arena.Tick(1);
+            var scenery = area.Root.GetComponentInChildren<AreaSceneryVisual>();
+            Assert.IsNotNull(scenery);
+            Assert.Greater(scenery.EdgeMesh.vertexCount, 0);
+            Assert.LessOrEqual(scenery.MachineCount, AreaSceneryVisual.MaxMachines);
+            foreach (MeshFilter drawn in area.Root.GetComponentsInChildren<MeshFilter>(true))
+                if (drawn.sharedMesh == scenery.EdgeMesh)
+                    Assert.IsNull(drawn.GetComponent<Collider>(), "a drawn edge became a wall");
         }
 
         [UnityTest]

@@ -542,19 +542,34 @@ namespace NeonVoid.Combat.Skills
             Vector2 direction = offset / distance;
             const float stepUnits = 0.5f;
             const float probeRadius = 0.4f;
+            // "Nothing in the way" is also true of the emptiness outside the walls, and a player
+            // who landed there could never walk back. Over a floor, the landing needs one too.
+            bool needsFloor = HasFloor(self);
 
             for (float travelled = distance; travelled >= stepUnits; travelled -= stepUnits)
             {
                 Vector2 candidateXZ = selfXZ + direction * travelled;
                 var candidate = new Vector3(candidateXZ.x, self.y, candidateXZ.y);
 
-                if (IsBlocked(candidate, probeRadius))
+                if (IsBlocked(candidate, probeRadius) || (needsFloor && !HasFloor(candidate)))
                     continue;
 
                 destination = candidate;
                 return true;
             }
 
+            return false;
+        }
+
+        private static bool HasFloor(Vector3 point)
+        {
+            const float depthUnits = 6f;
+            using var below = CombatPhysicsQuery.Sweep(point, 0.05f, Vector3.down, depthUnits, includeInitialOverlaps: false);
+            for (int i = 0; i < below.Count; ++i)
+            {
+                Collider hit = below.HitAt(i).collider;
+                if (hit != null && hit.GetComponentInParent<CombatActor>() == null) return true;
+            }
             return false;
         }
 

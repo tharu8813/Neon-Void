@@ -341,6 +341,10 @@ namespace NeonVoid.Missions
         /// <summary>This area's boss gate, or null. Read by the HUD, which draws its bar.</summary>
         public AreaBossGate BossGate => bossGate;
 
+        /// <summary>How close counts as standing at the 정화 콘솔 and the 철수 패드.</summary>
+        public float PurificationRadiusUnits => consoleRadiusUnits;
+        public float ExtractionRadiusUnits => padRadiusUnits;
+
         /// <summary>The 정화 dwell, for a progress ring.</summary>
         public DwellGate PurificationDwell => _console;
 

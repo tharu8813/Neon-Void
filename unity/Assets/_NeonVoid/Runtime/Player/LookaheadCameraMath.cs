@@ -66,13 +66,35 @@ namespace NeonVoid.Player
         /// aspect ratio, which is why an ultrawide screen leads further on X for the same
         /// cursor position.
         /// </summary>
-        public static Vector2 ViewportToWorldOffsetXZ(Vector2 viewportPoint, float orthographicSize, float aspect)
+        /// <param name="pitchDegrees">
+        /// How far the camera looks down; 90 is straight down. A tilted camera foreshortens the
+        /// ground on the screen's vertical axis by sin(pitch), so the same cursor height is a
+        /// longer walk on the floor. Still independent of where the camera is.
+        /// </param>
+        public static Vector2 ViewportToWorldOffsetXZ(Vector2 viewportPoint, float orthographicSize, float aspect,
+            float pitchDegrees = 90f)
         {
             float visibleHeight = 2f * orthographicSize;
             float visibleWidth = visibleHeight * aspect;
             return new Vector2(
                 (viewportPoint.x - 0.5f) * visibleWidth,
-                (viewportPoint.y - 0.5f) * visibleHeight);
+                (viewportPoint.y - 0.5f) * visibleHeight / GroundForeshortening(pitchDegrees));
+        }
+
+        /// <summary>sin(pitch), floored so a nearly level camera cannot divide by zero.</summary>
+        public static float GroundForeshortening(float pitchDegrees) =>
+            Mathf.Max(0.2f, Mathf.Sin(Mathf.Clamp(pitchDegrees, 0f, 90f) * Mathf.Deg2Rad));
+
+        /// <summary>
+        /// Where an orthographic camera pitched down by <paramref name="pitchDegrees"/> and
+        /// <paramref name="height"/> above the floor stands so its centre ray meets the floor
+        /// at <paramref name="focusXZ"/>.
+        /// </summary>
+        public static Vector3 CameraPositionFor(Vector2 focusXZ, float height, float pitchDegrees)
+        {
+            float back = height * Mathf.Cos(Mathf.Clamp(pitchDegrees, 0f, 90f) * Mathf.Deg2Rad) /
+                         GroundForeshortening(pitchDegrees);
+            return new Vector3(focusXZ.x, height, focusXZ.y - back);
         }
 
         /// <summary>

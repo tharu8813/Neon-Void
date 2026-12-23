@@ -90,6 +90,7 @@ namespace NeonVoid.UI
         private VisualElement _sessionMenu;
         private Button _sessionEnter, _sessionSettings, _sessionQuit, _sessionReopen, _sessionTitle;
         private UIDocument _document;
+        private readonly HudMotion _motion = new HudMotion();
         private readonly CombatDamageOverlay _damageOverlay = new CombatDamageOverlay();
         private readonly ActorVitalsOverlay _actorVitals = new ActorVitalsOverlay();
         private AreaMinimap _areaMap;
@@ -482,6 +483,7 @@ namespace NeonVoid.UI
             _damageOverlay.Render(root, covered);
             _actorVitals.Render(_actorVitalsLayer, player, covered);
             _areaMap?.Render(motherboard?.CurrentArea, player != null ? player.transform : null, covered);
+            _motion.Tick(root?.Q("hud"), Time.unscaledDeltaTime);
         }
 
         public static void ApplyAccessibility(VisualElement root)
@@ -856,8 +858,10 @@ namespace NeonVoid.UI
             return built != null ? built.Runtime : null;
         }
 
+        // Asks the runtime for the gate it was given. Searching the parents found the test
+        // fixture's gate and never the builder's, so no boss in the shipped scene had a bar.
         private static AreaBossGate BossGateOf(HardwareAreaRuntime runtime) =>
-            runtime != null ? runtime.GetComponentInParent<AreaBossGate>(true) : null;
+            runtime != null ? runtime.BossGate : null;
 
         private void Draw(in HudSnapshot snapshot)
         {
@@ -2000,10 +2004,10 @@ namespace NeonVoid.UI
                     panel.Add(Line("reward-slot__fallback",
                         $"{PluginCardTexts.LabelOf(card.RolledGrade)} 후보 부족 · 하위 등급 대체"));
 
-                panel.Add(Line("reward-slot__effect", "기본 효과: " + text.Effect));
+                panel.Add(Line("reward-slot__effect", text.Effect));
                 var values = new VisualElement();
                 values.AddToClassList("reward-slot__values");
-                values.Add(Line("reward-slot__values-heading", preview.Owned ? "현재 → 강화 후 (미리보기)" : "획득 시 수치 (미리보기)"));
+                values.Add(Line("reward-slot__values-heading", preview.Owned ? "현재 → 강화 후" : "획득 시 수치"));
                 foreach (string row in preview.Lines())
                     values.Add(Line("reward-slot__value", row));
                 panel.Add(values);

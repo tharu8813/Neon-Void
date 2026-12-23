@@ -27,6 +27,8 @@ namespace NeonVoid.Presentation
         private Renderer _consoleRenderer;
         private float _time;
         private bool _acquired;
+        private NeonModelAnimator _hologram;
+        private bool _wasHighlighted;
 
         public bool Highlighted { get; private set; }
         public bool Disabled { get; private set; }
@@ -38,6 +40,19 @@ namespace NeonVoid.Presentation
             _radius = radius;
             Build(Mathf.Max(3, emblemSides), consoleSize);
             DrawCircle(_ring, _radius, 0.04f);
+        }
+
+        /// <summary>Floats a model over the console, so a place is recognised by shape and not only by ring colour.</summary>
+        public void ShowHologram(ModelSpec spec, float scale, float heightUnits = 1.35f)
+        {
+            if (_hologram == null)
+            {
+                var host = new GameObject("Hologram");
+                host.transform.SetParent(transform, false);
+                host.transform.localPosition = new Vector3(0f, heightUnits, 0f);
+                _hologram = NeonModelAnimator.Attach(host, spec, scale, 0f, hologram: true);
+            }
+            NeonVfx.AddGlow(transform, _radius * 0.95f, _color);
         }
 
         /// <summary>Called every frame by whoever knows the rules.</summary>
@@ -122,6 +137,11 @@ namespace NeonVoid.Presentation
                 _block.SetColor("_Color", body);
                 _consoleRenderer.SetPropertyBlock(_block);
             }
+            if (_hologram != null)
+                _hologram.SetGlow(Disabled ? new Color(0.30f, 0.33f, 0.40f) : Highlighted ? new Color(1.35f, 1.35f, 1.35f) : Color.white);
+            if (Highlighted && !_wasHighlighted)
+                NeonVfx.Floor(FloorEffect.Shockwave, transform.position, _radius * 1.15f, tint * 0.8f, 0.45f);
+            _wasHighlighted = Highlighted;
             if (_ring == null)
                 return;
 
@@ -183,6 +203,7 @@ namespace NeonVoid.Presentation
 
         private void OnDestroy()
         {
+            NeonVfx.RemoveGlow(transform);
             if (!_acquired)
                 return;
             if (--_users <= 0 && _sharedMaterial != null)

@@ -316,14 +316,21 @@ namespace NeonVoid.Missions
                 terrainVisual.Configure(layout.Spec.Hardware, worldOrigin, layout.CellSizeUnits, wallHeightUnits);
                 floorSlabs = BuildFloor(layout, root.transform, terrainVisual.FloorMaterial);
                 wallSlabs = BuildWalls(layout, root.transform, terrainVisual.WallMaterial);
+                float drawnWall = Mathf.Min(wallHeightUnits, NeonVoid.Presentation.AreaTerrainVisual.DrawnWallHeightUnits);
                 root.AddComponent<NeonVoid.Presentation.AreaLandmarkVisual>()
-                    .Configure(layout, worldOrigin, wallHeightUnits);
+                    .Configure(layout, worldOrigin, drawnWall);
+                var scenery = new GameObject("Scenery");
+                scenery.transform.SetParent(root.transform, worldPositionStays: false);
+                scenery.AddComponent<NeonVoid.Presentation.AreaSceneryVisual>()
+                    .Configure(layout, worldOrigin, drawnWall);
             }
 
             // [초안] docs/01 section 2's own objectives for this hardware, in its own 핵심 동사.
             // Every area used to build CPU's 과열 밸브, three identical destructibles, whatever
             // hardware it was - which is the copy-pasted map CLAUDE.md forbids.
             HardwareId hardware = layout.Spec.Hardware;
+            var enemyVisuals = root.AddComponent<NeonVoid.Presentation.EnemyHardwareVisual>();
+            enemyVisuals.Configure(hardware);
             AreaObjectiveSpec[] objectiveSpecs = AreaObjectives.For(hardware, layout.Objectives.Count);
             var devices = new AreaObjectiveDevice[layout.Objectives.Count];
             for (int i = 0; i < devices.Length; ++i)
@@ -336,6 +343,8 @@ namespace NeonVoid.Missions
                     CombatActor actor = SpawnBody(
                         objectiveDevicePrefab, prototypeDeviceStats, PrimitiveType.Cube,
                         spec.Name, layout, cell, root.transform);
+                    if (objectiveDevicePrefab == null)
+                        enemyVisuals.BuildDevice(actor.gameObject, prototypeBodyWidthUnits * 0.5f);
 
                     devices[i] = AddAsleep<AreaObjectiveDevice>(
                         $"Objective {i + 1}", root.transform, d => d.Configure(actor, spec.Name));
@@ -358,6 +367,8 @@ namespace NeonVoid.Missions
                 BossNameFor(layout.Spec.Hardware), layout, layout.Boss, root.transform);
 
             GiveTheBossItsPatterns(layout.Spec.Hardware, bossActor, player);
+            if (bossPrefab == null)
+                enemyVisuals.BuildBoss(bossActor.gameObject, prototypeBodyWidthUnits * 0.5f);
 
             // The gate goes on its own object: it deactivates what it holds, and a gate that
             // deactivated itself could not be told to open again.
@@ -369,8 +380,6 @@ namespace NeonVoid.Missions
             Transform pad = Marker("철수 패드", layout, layout.Extraction, root.transform);
 
             var navigation = new AreaNavigation(layout, worldOrigin);
-            var enemyVisuals = root.AddComponent<NeonVoid.Presentation.EnemyHardwareVisual>();
-            enemyVisuals.Configure(hardware);
             AreaRoomGate[] roomGates = BuildEnemies(layout, root.transform, navigation, enemyVisuals, purified, conditions.Difficulty);
             Transform supply = layout.SupplyCell.HasValue
                 ? SpawnStation("복구 보급소", layout, layout.SupplyCell.Value, root.transform) : null;
@@ -411,6 +420,9 @@ namespace NeonVoid.Missions
                     r.ConfigureChallenge(challenge, challengeGate);
                 });
 
+            if (buildTerrain)
+                BuildSigns(root.transform, runtime, devices, supply, challenge, console, pad);
+
             Debug.Log(
                 $"Built {layout.Spec.Hardware} from {layout.ReceiptLine()}: " +
                 $"{floorSlabs} floor slab(s), {wallSlabs} wall slab(s), " +
@@ -423,6 +435,29 @@ namespace NeonVoid.Missions
             return new AreaBuildResult(
                 root, layout, runtime, devices, bossGate, console, pad, roomGates, floorSlabs, wallSlabs,
                 mutated, worldOrigin);
+        }
+
+        /// <summary>Signs over every place that has to be stood on. Presentation only.</summary>
+        private static void BuildSigns(Transform root, HardwareAreaRuntime runtime, AreaObjectiveDevice[] devices,
+            Transform supply, Transform challenge, Transform console, Transform pad)
+        {
+            foreach (AreaObjectiveDevice device in devices)
+                if (device != null && device.Station != null)
+                    NeonVoid.Presentation.AreaStationVisual.Create(root, device.Station,
+                        device.Kind == AreaObjectiveKind.Sequence
+                            ? NeonVoid.Presentation.StationModels.Sign.Sequence
+                            : NeonVoid.Presentation.StationModels.Sign.Hold,
+                        AreaObjectives.DraftHoldRadiusUnits, runtime, device);
+            if (supply != null)
+                NeonVoid.Presentation.AreaStationVisual.Create(root, supply,
+                    NeonVoid.Presentation.StationModels.Sign.Supply, HardwareAreaRuntime.DraftSupplyReachUnits, runtime);
+            if (challenge != null)
+                NeonVoid.Presentation.AreaStationVisual.Create(root, challenge,
+                    NeonVoid.Presentation.StationModels.Sign.Challenge, HardwareAreaRuntime.DraftSupplyReachUnits, runtime);
+            NeonVoid.Presentation.AreaStationVisual.Create(root, console,
+                NeonVoid.Presentation.StationModels.Sign.Purification, runtime.PurificationRadiusUnits, runtime);
+            NeonVoid.Presentation.AreaStationVisual.Create(root, pad,
+                NeonVoid.Presentation.StationModels.Sign.Extraction, runtime.ExtractionRadiusUnits, runtime);
         }
 
         /// <summary>

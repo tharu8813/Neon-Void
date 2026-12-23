@@ -447,7 +447,8 @@ namespace NeonVoid.Tests
                 for (uint seed = 1; seed <= 40; seed++)
                 {
                     var old = Generate(new AreaSpec(hardware, seed, 3, generatorVersion: 3));
-                    var spec = new AreaSpec(hardware, seed, 3);
+                    // v9: the last terrain without room cover, which AreaCoverTests owns.
+                    var spec = new AreaSpec(hardware, seed, 3, generatorVersion: 9);
                     var current = Generate(spec);
                     var replay = Generate(spec);
                     Assert.AreEqual(current.ReceiptLine(), replay.ReceiptLine());

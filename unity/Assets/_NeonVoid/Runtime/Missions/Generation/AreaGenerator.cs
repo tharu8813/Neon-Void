@@ -340,6 +340,18 @@ namespace NeonVoid.Missions.Generation
                 }
             }
 
+            // Last, and from no random stream: an older key rebuilds exactly the map it named.
+            if (spec.GeneratorVersion >= 10)
+            {
+                var fixtures = new HashSet<AreaCell>(taken);
+                fixtures.UnionWith(hazards);
+                if (supply.HasValue) fixtures.Add(supply.Value);
+                if (challenge.HasValue) fixtures.Add(challenge.Value);
+                var spawns = new HashSet<AreaCell>();
+                foreach (AreaEnemySpawn enemy in enemies) spawns.Add(enemy.Cell);
+                AreaCover.Place(grid, rooms, spec.Hardware, bossRoom, fixtures, spawns);
+            }
+
             refusal = string.Empty;
             return new AreaLayout(
                 spec, seed, attempt, DraftCellSizeUnits, grid, rooms, start, objectives,

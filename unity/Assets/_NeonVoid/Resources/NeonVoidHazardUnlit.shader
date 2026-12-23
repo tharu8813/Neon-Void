@@ -67,10 +67,11 @@ Shader "NeonVoid/HazardFloor"
                     return half4(color, edge * max(rim * 0.98, fill * 0.38));
                 }
 
-                float stripes = step(0.7, frac((p.x + p.y) * 7.0));
+                float stripes = step(0.7, frac((p.x + p.y) * 7.0 - _Time.y * 0.9));
                 float border = smoothstep(0.78, 0.85, radius);
                 half3 active = lerp(half3(0.94, 0.12, 0.20),
                                    half3(1.0, 0.88, 0.78), max(stripes * 0.7, border));
+                active *= 1.0 + 0.45 * border;
                 return half4(active, edge * max(0.58 + stripes * 0.20, border * 0.98));
             }
             ENDHLSL

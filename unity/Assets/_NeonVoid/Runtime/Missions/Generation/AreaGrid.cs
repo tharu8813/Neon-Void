@@ -128,6 +128,20 @@ namespace NeonVoid.Missions.Generation
             WalkableCount++;
         }
 
+        /// <summary>Closes one cell again. Closing a closed cell is not counted twice.</summary>
+        public void Fill(AreaCell cell)
+        {
+            if (!InBounds(cell))
+                throw new ArgumentOutOfRangeException(nameof(cell), cell, "A cell outside the grid cannot be filled.");
+
+            int index = Index(cell);
+            if (!_walkable[index])
+                return;
+
+            _walkable[index] = false;
+            WalkableCount--;
+        }
+
         /// <summary>Opens a whole room. The room must be inside the grid.</summary>
         public void CarveRoom(in AreaRoom room)
         {
