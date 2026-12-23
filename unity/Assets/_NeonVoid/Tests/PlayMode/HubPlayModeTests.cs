@@ -1171,6 +1171,10 @@ namespace NeonVoid.Tests.PlayModeTests
             Assert.AreEqual(NeonVoid.UI.DeathScreenPhase.Settled, hud.GatherDeath().Phase);
             Assert.IsTrue(_arena.Player.IsAlive);
             Assert.IsTrue(_arena.PlayerObject.GetComponent<CharacterController>().enabled);
+            // Escape under the result card used to open a menu nobody could see, which then
+            // swallowed the card's only button.
+            hud.ToggleSettings();
+            Assert.IsFalse(hud.SettingsOpen, "the menu opened underneath the death card");
             hud.ContinueAfterDeath();
             Assert.IsFalse(hud.GatherDeath().Shown);
             hud.ContinueAfterDeath();

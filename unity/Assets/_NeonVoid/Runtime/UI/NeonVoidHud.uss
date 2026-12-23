@@ -1833,7 +1833,7 @@
 .combat-action { left: 50%; bottom: 22px; width: 372px; translate: -50% 0; padding: 8px 10px; }
 .combat-action .skills { flex-direction: row; justify-content: center; }
 .combat-action .skill {
-    width: 112px; height: 92px; flex-grow: 0; flex-shrink: 0; margin: 0 3px; padding: 6px 4px 8px;
+    width: 112px; height: 100px; flex-grow: 0; flex-shrink: 0; margin: 0 3px; padding: 6px 4px 8px;
     align-items: center; justify-content: space-between; overflow: hidden;
     background-color: rgba(15, 27, 50, 0.94); border-radius: 6px;
     border-width: 1px; border-bottom-width: 3px; border-color: rgba(98, 130, 180, 0.45);
@@ -1843,6 +1843,7 @@
 .combat-action .skill__key { font-size: 26px; margin-bottom: 0; color: rgb(142, 160, 192); }
 .combat-action .skill--ready .skill__key { color: rgb(190, 255, 246); }
 .combat-skill-name { font-size: 13px; -unity-font-style: bold; }
+.combat-action .skill Label { padding: 0; margin-top: 0; margin-bottom: 0; }
 .skill__shade { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background-color: rgba(2, 5, 13, 0.62); }
 .combat-action .bar--skill { display: none; }
 .combat-action .combat-caption { -unity-text-align: middle-center; font-size: 12px; margin-top: 6px; margin-bottom: 3px; }
@@ -1911,4 +1912,22 @@
 
 .accessibility-high-contrast .combat-card, .accessibility-high-contrast .onboarding, .accessibility-high-contrast .prompt, .accessibility-high-contrast .board, .accessibility-high-contrast .boss { background-color: rgb(4, 8, 16); }
 .accessibility-large-text .combat-skill-name, .accessibility-large-text .combat-action .combat-caption { font-size: 15px; }
-.accessibility-large-text .combat-action .skill { height: 104px; }
+.accessibility-large-text .combat-action .skill { height: 116px; }
+
+/* Unity 기본 컨트롤(회색 스크롤바·드롭다운·입력칸·슬라이더)을 게임 톤으로 맞춘다. */
+.unity-scroller--vertical { width: 10px; min-width: 10px; margin-left: 4px; border-width: 0; background-color: rgba(0, 0, 0, 0); }
+.unity-scroller--vertical > .unity-repeat-button { display: none; }
+.unity-scroller--vertical .unity-scroller__slider { margin: 0; width: 10px; min-width: 10px; }
+.unity-scroller--vertical .unity-base-slider__tracker { border-width: 0; border-radius: 4px; background-color: rgba(90, 130, 170, 0.16); }
+.unity-scroller--vertical .unity-base-slider__dragger { left: 2px; width: 6px; border-width: 0; border-radius: 3px; background-color: rgb(74, 128, 158); }
+.unity-scroller--vertical .unity-base-slider__dragger:hover { background-color: rgb(120, 214, 236); }
+.unity-base-popup-field__input, .unity-base-text-field__input {
+    min-height: 30px; color: rgb(214, 232, 246); background-color: rgb(16, 28, 44);
+    border-width: 1px; border-color: rgb(58, 92, 122); border-radius: 4px;
+}
+.unity-base-popup-field__input:hover, .unity-base-text-field__input:hover { border-color: rgb(110, 206, 232); }
+.unity-base-popup-field__arrow { -unity-background-image-tint-color: rgb(120, 214, 236); }
+.settings__card .unity-base-slider__tracker { border-width: 0; border-radius: 3px; background-color: rgb(40, 62, 86); }
+.settings__card .unity-slider--horizontal .unity-base-slider__dragger { border-width: 0; border-radius: 4px; background-color: rgb(120, 226, 246); }
+.growth-budget .unity-progress-bar__background { border-width: 0; border-radius: 3px; background-color: rgb(16, 28, 44); }
+.growth-budget .unity-progress-bar__title { color: rgb(214, 232, 246); }

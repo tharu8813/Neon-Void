@@ -945,7 +945,9 @@ namespace NeonVoid.UI
         {
             if (SettingsOpen)
                 CloseSettings();
-            else
+            // The result card covers the menu, and an open menu refuses the card's button: the
+            // player would press "허브로 돌아가기" and see nothing happen.
+            else if (!GatherDeath().Shown)
                 OpenSettings();
         }
 
