@@ -90,6 +90,53 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void AbandonedTempOnlyCanBeDeletedWithoutBlockingNewGame()
+        {
+            var layout = SaveSlotLayout.Under(Root, "slot-1");
+            _files.Plant(layout.TempPath, "abandoned write");
+            var peek = SaveSlotCatalog.Peek(_files, Root, "slot-1");
+            Assert.That(peek.State, Is.EqualTo(SaveSlotPeekState.Empty));
+            Assert.That(peek.CanStart, Is.True);
+            Assert.That(peek.CanDelete, Is.True);
+            SaveSlotCatalog.Delete(_files, Root, "slot-1");
+            Assert.That(SaveSlotCatalog.Peek(_files, Root, "slot-1").CanDelete, Is.False);
+        }
+
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void FailedRemovalOfBadCopyPreservesRecoverableCopyAndCanRetry(bool damagedSnapshot, bool silent)
+        {
+            var layout = Created("slot-1").Layout;
+            _files.Plant(layout.BackupPath, _files.Peek(layout.SnapshotPath));
+            if (damagedSnapshot) _files.BreakChecksum(layout.SnapshotPath);
+            string bad = damagedSnapshot ? layout.SnapshotPath : layout.BackupPath;
+            string good = damagedSnapshot ? layout.BackupPath : layout.SnapshotPath;
+            string original = _files.Peek(good);
+            var faults = silent ? _files.DeleteIgnored : _files.DeleteDenied;
+            faults.Add(bad);
+            Assert.Throws<SaveIoException>(() => SaveSlotCatalog.Delete(_files, Root, "slot-1"));
+            Assert.That(_files.Peek(good), Is.EqualTo(original));
+            Assert.That(SaveSlotCatalog.Peek(_files, Root, "slot-1").CanStart, Is.True);
+            faults.Clear();
+            SaveSlotCatalog.Delete(_files, Root, "slot-1");
+            Assert.That(SaveSlotCatalog.Peek(_files, Root, "slot-1").CanDelete, Is.False);
+        }
+
+        [Test]
+        public void UnreadableSlotCanBeDeletedExplicitly()
+        {
+            var layout = SaveSlotLayout.Under(Root, "slot-1");
+            _files.Plant(layout.SnapshotPath, "not JSON");
+            var peek = SaveSlotCatalog.Peek(_files, Root, "slot-1");
+            Assert.That(peek.CanStart, Is.False);
+            Assert.That(peek.CanDelete, Is.True);
+            SaveSlotCatalog.Delete(_files, Root, "slot-1");
+            Assert.That(SaveSlotCatalog.Peek(_files, Root, "slot-1").State, Is.EqualTo(SaveSlotPeekState.Empty));
+        }
+
+        [Test]
         public void ACreatedSlotShowsItsVaccineAndContinues()
         {
             SaveStore store = Created("slot-1");

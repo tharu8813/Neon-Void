@@ -56,12 +56,12 @@ Shader "NeonVoid/CombatSurface"
                         float bands=step(0.68,frac((input.local.y+input.local.z)*5.0));
                         core=max(core,bands*0.5*phase);
                     }
-                    return half4(lerp(color,half3(0.94,1.0,1.0),core*0.82),0.96);
+                    return half4(lerp(color*1.35,half3(1.25,1.3,1.3),core*0.82),0.96);
                 }
                 if (kind < 3.5)
                 {
                     float taper=1.0-smoothstep(0.40,0.50,abs(input.local.z));
-                    return half4(lerp(color,half3(0.9,1,1),taper*0.82),
+                    return half4(lerp(color,half3(0.9,1,1),taper*0.82)*1.5,
                         phase*(0.40+taper*0.58));
                 }
                 float2 p=input.local.xz*2.0;
@@ -72,13 +72,13 @@ Shader "NeonVoid/CombatSurface"
                     float band=smoothstep(0.55,0.65,d)*(1.0-smoothstep(0.82,0.9,d));
                     float center=1.0-smoothstep(0.18,0.34,d);
                     color=lerp(color,half3(0.55,0.94,1),phase*0.65);
-                    return half4(lerp(color,half3(0.95,0.9,1),max(band,center)*0.75),0.95);
+                    return half4(lerp(color,half3(0.95,0.9,1),max(band,center)*0.75)*1.3,0.95);
                 }
                 // Field: full radius outline and subdued fill, pulse follows the damage tick.
                 float rim=smoothstep(0.86,0.96,d);
                 float wave=1.0-smoothstep(0.045,0.11,abs(d-(1.0-phase)));
                 float grid=step(0.86,frac((p.x+p.y)*5.0));
-                return half4(lerp(color,half3(0.73,0.94,1),max(rim,wave*phase)*0.68),
+                return half4(lerp(color,half3(0.73,0.94,1),max(rim,wave*phase)*0.68)*1.25,
                     max(rim*0.8,0.10+grid*0.06+wave*phase*0.22));
             }
             ENDHLSL

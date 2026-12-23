@@ -61,20 +61,32 @@ namespace NeonVoid.Tests
         [Test]
         public void TheCausesAddUpToTheAreasBudgetExactly()
         {
-            // GDD v1 section 5.4 prints the table and its total: 16×24 + 32×3 + 40×3 + 120 = 720.
+            // G3 retunes the original GDD while preserving its total:
+            // 24×16 + 48×2 + 40×3 + 120 = 720.
             // The area is paid cause by cause, so if the two ever disagree an area clears out for
             // more or less than its own budget and the whole pacing table is off.
             Assert.AreEqual(
                 MissionXpBudget.DraftFirstAreaXp, MissionXpBudget.DraftBudgetBreakdownAtNominalSize,
                 "the breakdown and the budget disagree");
 
-            Assert.AreEqual(16L, MissionXpBudget.DraftXpPerNormalKill);
-            Assert.AreEqual(24, MissionXpBudget.DraftNormalKillsPerArea);
-            Assert.AreEqual(32L, MissionXpBudget.DraftXpPerEliteKill);
-            Assert.AreEqual(3, MissionXpBudget.DraftElitesPerArea);
+            Assert.AreEqual(24L, MissionXpBudget.DraftXpPerNormalKill);
+            Assert.AreEqual(16, MissionXpBudget.DraftNormalKillsPerArea);
+            Assert.AreEqual(48L, MissionXpBudget.DraftXpPerEliteKill);
+            Assert.AreEqual(2, MissionXpBudget.DraftElitesPerArea);
             Assert.AreEqual(40L, MissionXpBudget.DraftXpPerObjective);
             Assert.AreEqual(3, MissionXpBudget.DraftObjectivesInBudget);
             Assert.AreEqual(120L, MissionXpBudget.DraftXpPerBoss);
+        }
+
+        [Test]
+        public void FirstLevelNeedsOnlyFiveNormalKillsOrThreeKillsAndAnObjective()
+        {
+            LevelCurve curve = ProgressionCurves.DraftMissionLevels;
+            long kill = MissionXpBudget.XpForNormalKill(0);
+            Assert.AreEqual(1, curve.LevelFor(4 * kill));
+            Assert.AreEqual(2, curve.LevelFor(5 * kill));
+            Assert.AreEqual(2, curve.LevelFor(3 * kill + MissionXpBudget.XpForObjective(0)));
+            Assert.AreEqual(5, curve.LevelFor(MissionXpBudget.DraftBudgetBreakdownAtNominalSize));
         }
 
         [Test]

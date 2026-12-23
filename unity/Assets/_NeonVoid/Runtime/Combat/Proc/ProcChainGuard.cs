@@ -34,6 +34,9 @@ namespace NeonVoid.Combat.Proc
 
         // (effectId, targetActorId) -> tick the effect last fired there.
         private readonly Dictionary<long, long> _lastFiredTick = new Dictionary<long, long>();
+        private readonly List<long> _expiredCooldownKeys = new List<long>();
+
+        public int TrackedCooldownCount => _lastFiredTick.Count;
 
         public ProcChainGuard(int maxChainDepth = DefaultMaxChainDepth)
         {
@@ -106,8 +109,36 @@ namespace NeonVoid.Combat.Proc
                 _lastFiredTick[CooldownKey(effectId, targetActorId)] = tick;
         }
 
+        /// <summary>Prunes expired reservations at a completed simulation tick. Only call
+        /// when no older events remain queued, future offers use nondecreasing ticks, and
+        /// registered cooldown durations remain fixed for the rest of this run.</summary>
+        public int PruneExpiredCooldowns(long completedTick)
+        {
+            _expiredCooldownKeys.Clear();
+            foreach (var entry in _lastFiredTick)
+            {
+                int effectId = (int)(entry.Key >> 32);
+                int cooldown = RuleFor(effectId).InternalCooldownTicks;
+                // Avoid subtraction overflow even for synthetic extreme tick values.
+                long last = entry.Value;
+                if (completedTick >= last &&
+                    (cooldown == 0 || (last <= long.MaxValue - cooldown && completedTick >= last + cooldown)))
+                    _expiredCooldownKeys.Add(entry.Key);
+            }
+
+            int removed = _expiredCooldownKeys.Count;
+            for (int i = 0; i < removed; i++)
+                _lastFiredTick.Remove(_expiredCooldownKeys[i]);
+            _expiredCooldownKeys.Clear();
+            return removed;
+        }
+
         /// <summary>Clears cooldown state. Used when a run ends, never mid-run.</summary>
-        public void ResetCooldowns() => _lastFiredTick.Clear();
+        public void ResetCooldowns()
+        {
+            _lastFiredTick.Clear();
+            _expiredCooldownKeys.Clear();
+        }
 
         private static long CooldownKey(int effectId, int targetActorId) =>
             ((long)effectId << 32) ^ (uint)targetActorId;

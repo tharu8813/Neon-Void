@@ -53,7 +53,7 @@ namespace NeonVoid.UI
         /// [미확정] docs/04 section 2 settles 20~70% of the mission's unsettled permanent XP by
         /// progress, and D-012 has not fixed the curve. Stated as unsettled rather than drawn.
         /// </summary>
-        public const string UnsettledXp = "보존 XP — 20~70% 범위만 확정, 정산 기준 미확정 (D-012)";
+        public const string UnsettledXp = "이번 의뢰에서 정산되지 않은 XP는 아직 백신에 반영되지 않습니다";
 
         /// <summary>
         /// [확정] docs/04 section 3 item 5: 사망 시 출전 소지분은 소실. There is nothing to lose
@@ -254,7 +254,8 @@ namespace NeonVoid.UI
             bool commitConnected,
             bool vaccineAlive,
             int clonesRemaining,
-            int deathCount)
+            int deathCount,
+            bool numbersAvailable = true)
         {
             switch (phase)
             {
@@ -265,6 +266,20 @@ namespace NeonVoid.UI
                     return Failed(id, failureReason);
 
                 case RunDeathPhase.Committed:
+                    if (!numbersAvailable)
+                    {
+                        // The ledger still knows the outcome, even if a later IO failure
+                        // halted the store. Do not invent a clone count or last-chance warning.
+                        return new DeathScreenSnapshot(
+                            vaccineAlive ? DeathScreenPhase.Settled : DeathScreenPhase.Destroyed,
+                            title: vaccineAlive ? "사망" : "최종 파기",
+                            status: "사망 정산 완료 · 저장 정보 확인 불가",
+                            detail: "저장 상태를 확인할 수 없어 복제 및 누적 사망 수치를 표시하지 않습니다.",
+                            nextStep: "저장 상태를 확인한 뒤 계속하세요.",
+                            deathId: id.ToString(), numbersKnown: false, clonesRemaining: 0,
+                            deathCount: 0, lastChance: false,
+                            unsettled: vaccineAlive ? new[] { UnsettledXp } : Nothing);
+                    }
                     return vaccineAlive
                         ? SettledDeath(id, clonesRemaining, deathCount)
                         : FinalDestruction(id, deathCount);

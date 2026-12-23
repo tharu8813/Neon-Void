@@ -92,3 +92,18 @@
     width: auto;
     align-self: stretch;
 }
+
+/* Keep deletion aligned on all slot cards, including empty ones. */
+.title-delete:disabled { opacity: 0.42; color: rgb(145, 157, 176); }
+.title-card-column .title-delete { flex-shrink: 0; }
+.title-status { white-space: normal; max-width: 94%; -unity-text-align: middle-center; }
+
+/* 등장 연출: 시작 자세만 여기서 정하고, 풀리면 제자리로 미끄러진다. */
+.title-brand { transition-property: letter-spacing, opacity; transition-duration: 0.55s; transition-timing-function: ease-out; }
+.title-subtitle, .title-hint, .title-section, .title-mode { transition-property: opacity, translate; transition-duration: 0.4s; transition-delay: 0.12s; transition-timing-function: ease-out; }
+.title-card-column { transition-property: opacity, translate; transition-duration: 0.34s; transition-timing-function: ease-out; }
+.title-page--arriving .title-brand { letter-spacing: 46px; opacity: 0; transition-duration: 0s; }
+.title-page--arriving .title-subtitle, .title-page--arriving .title-hint, .title-page--arriving .title-section, .title-page--arriving .title-mode { opacity: 0; translate: 0 14px; transition-duration: 0s; transition-delay: 0s; }
+.title-page--arriving .title-card-column { opacity: 0; translate: 0 34px; transition-duration: 0s; }
+.title-card { border-radius: 8px; }
+.title-button, .title-button--primary { border-radius: 5px; }

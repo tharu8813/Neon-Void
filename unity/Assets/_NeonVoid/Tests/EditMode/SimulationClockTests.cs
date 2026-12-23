@@ -48,6 +48,24 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void CancelledReservationTailDoesNotAdvanceTimeOrCreateDebt()
+        {
+            var clock = new SimulationClock();
+            double delta = SimulationClock.TickDeltaSeconds;
+            Assert.AreEqual(4, clock.Advance(delta * 4.25));
+            clock.CancelUnstartedTicks(3);
+            Assert.AreEqual(1L, clock.TickIndex);
+            Assert.AreEqual(0L, clock.DroppedTicks);
+            Assert.AreEqual(0.25, clock.InterpolationAlpha, 0.00001);
+            Assert.AreEqual(0, clock.Advance(0));
+            Assert.AreEqual(1, clock.Advance(delta));
+            Assert.AreEqual(2L, clock.TickIndex);
+            Assert.Throws<ArgumentOutOfRangeException>(() => clock.CancelUnstartedTicks(2));
+            Assert.Throws<ArgumentOutOfRangeException>(() => clock.CancelUnstartedTicks(-1));
+            Assert.AreEqual(2L, clock.TickIndex);
+        }
+
+        [Test]
         public void AccumulatorCarriesRemainderBetweenFramesInsteadOfLosingIt()
         {
             var clock = new SimulationClock();

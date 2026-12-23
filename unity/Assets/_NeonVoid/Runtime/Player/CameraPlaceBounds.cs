@@ -38,6 +38,8 @@ namespace NeonVoid.Player
             foreach (Renderer renderer in renderers)
             {
                 if (renderer is LineRenderer) continue;
+                // Machinery under the void is not somewhere the player can be.
+                if (renderer.GetComponentInParent<NeonVoid.Presentation.AreaSceneryVisual>() != null) continue;
                 if (!any) { bounds = renderer.bounds; any = true; }
                 else bounds.Encapsulate(renderer.bounds);
             }

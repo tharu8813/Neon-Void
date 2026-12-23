@@ -51,6 +51,8 @@ namespace NeonVoid.Plugins
     public sealed class PluginLoadout
     {
         private readonly List<PluginDefinition> _carried = new List<PluginDefinition>();
+        private readonly Dictionary<int, int> _activeEffectIndices = new Dictionary<int, int>();
+        private bool _activeEffectIndexDirty = true;
 
         /// <summary>
         /// Cards the vaccine owns that are switched off for the moment. [확정] docs/00 section 7
@@ -118,6 +120,7 @@ namespace NeonVoid.Plugins
 
                 _suppressed.Add(_carried[i]);
                 _carried.RemoveAt(i);
+                _activeEffectIndexDirty = true;
                 return true;
             }
 
@@ -136,10 +139,37 @@ namespace NeonVoid.Plugins
                 _carried.Add(_suppressed[i]);
 
             _suppressed.Clear();
+            if (restored > 0) _activeEffectIndexDirty = true;
             return restored;
         }
 
         public PluginDefinition At(int index) => _carried[index];
+
+        /// <summary>Finds the first active card with this effect id, matching the original
+        /// carry-order scan. Rebuild only after the active list changes shape.</summary>
+        public bool TryFindActiveEffect(int effectId, out PluginDefinition definition)
+        {
+            if (_activeEffectIndexDirty)
+            {
+                _activeEffectIndices.Clear();
+                for (int i = 0; i < _carried.Count; i++)
+                {
+                    int id = _carried[i].EffectId;
+                    if (!_activeEffectIndices.ContainsKey(id))
+                        _activeEffectIndices.Add(id, i);
+                }
+                _activeEffectIndexDirty = false;
+            }
+
+            if (_activeEffectIndices.TryGetValue(effectId, out int index))
+            {
+                // Read the current card, not a cached copy of its old level.
+                definition = _carried[index];
+                return true;
+            }
+            definition = default;
+            return false;
+        }
 
         public IReadOnlyList<PluginDefinition> Carried => _carried;
 
@@ -222,6 +252,7 @@ namespace NeonVoid.Plugins
             carried.Passive = definition.Passive.Rolled(rewardRng);
             carried.Level = PluginLevels.Clamp(definition.ProposalId, definition.Level);
             _carried.Add(carried);
+            _activeEffectIndexDirty = true;
 
             GrantTheRareBonus(carried, rewardRng);
             return PluginGrantVerdict.Granted;
@@ -267,6 +298,8 @@ namespace NeonVoid.Plugins
             }
 
             list[index] = PluginLevels.LevelledUp(card);
+            if (ReferenceEquals(list, _carried) && list[index].EffectId != card.EffectId)
+                _activeEffectIndexDirty = true;
             reason = $"{card.ProposalId} → Lv.{list[index].Level}";
             LastRareBonus = string.Empty;
             return PluginGrantVerdict.LevelledUp;
@@ -327,6 +360,7 @@ namespace NeonVoid.Plugins
 
             bonus.Passive = bonus.Passive.Rolled(rewardRng);
             _carried.Add(bonus);
+            _activeEffectIndexDirty = true;
             LastRareBonus = bonus.ProposalId;
         }
 
@@ -600,6 +634,8 @@ namespace NeonVoid.Plugins
         public void Clear()
         {
             _carried.Clear();
+            _activeEffectIndices.Clear();
+            _activeEffectIndexDirty = false;
             _suppressed.Clear();
             _learned.Clear();
         }

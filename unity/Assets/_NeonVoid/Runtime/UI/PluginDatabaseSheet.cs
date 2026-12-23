@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using NeonVoid.Plugins;
 using NeonVoid.Progression.Save;
 
@@ -41,6 +43,18 @@ namespace NeonVoid.UI
         /// <summary>Saved level, not a speculative in-run merged level.</summary>
         public int Level { get; }
         public string LevelLabel => IsKnownHere ? $"Lv.{Level}" : "레벨 확인 불가";
+        public string GradeLabel => IsKnownHere ? PluginCardTexts.LabelOf(Rarity) : "알 수 없음";
+        public string LevelProgressLabel
+        {
+            get
+            {
+                if (!IsKnownHere) return "성장 정보 확인 불가";
+                int max = PluginLevels.MaxLevelFor(ProposalId);
+                string factor = PluginLevels.MultiplierFor(ProposalId, Level).ToString("0.##", CultureInfo.InvariantCulture);
+                return $"저장 Lv.{Level} / 현재 상한 {max} · 성장 계수 ×{factor}" +
+                    (Level >= max ? " · 최대 레벨" : "");
+            }
+        }
         public string RiskLabel => Holding == PluginHolding.Archive
             ? "복제 시 보존 · 최종 파기 시 소실" : "다음 의뢰 사망 시 소실";
         public string PreviewRisk => Holding == PluginHolding.Archive
@@ -133,6 +147,47 @@ namespace NeonVoid.UI
         public int VisibleCount(PluginHolding? filter)
         {
             return filter.HasValue ? CountIn(filter.Value) : Rows.Count;
+        }
+
+        /// <summary>Read-only filtered instances, never merged or copied into ownership.</summary>
+        public List<PluginDatabaseRow> Filtered(PluginHolding? holding, string query, int grade, int sort)
+        {
+            query = (query ?? "").Trim();
+            var found = new List<PluginDatabaseRow>();
+            foreach (var row in Rows)
+            {
+                if (holding.HasValue && row.Holding != holding.Value) continue;
+                if (grade == 5 && row.IsKnownHere) continue;
+                if (grade >= 1 && grade <= 4 && (!row.IsKnownHere || (int)row.Rarity != grade - 1)) continue;
+                if (query.Length > 0 && !Contains(row.Name, query) && !Contains(row.Effect, query) &&
+                    !Contains(row.DocumentKey, query) && !Contains(row.InstanceId, query) &&
+                    !Contains(row.ProposalId, query) && !Contains(row.GradeLabel, query)) continue;
+                found.Add(row);
+            }
+            if (sort != 0) found.Sort((a,b) =>
+            {
+                int order = sort == 1 ? (b.IsKnownHere ? (int)b.Rarity : -1).CompareTo(a.IsKnownHere ? (int)a.Rarity : -1) :
+                    sort == 2 ? (b.IsKnownHere ? b.Level : 0).CompareTo(a.IsKnownHere ? a.Level : 0) :
+                    StringComparer.Ordinal.Compare(a.Name,b.Name);
+                return order != 0 ? order : StringComparer.Ordinal.Compare(a.InstanceId,b.InstanceId);
+            });
+            return found;
+        }
+
+        private static bool Contains(string value, string query) =>
+            (value ?? "").IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+
+        public (int archive, int loadout) CountDefinition(string proposalId)
+        {
+            int archive = 0, loadout = 0;
+            if (!string.IsNullOrEmpty(proposalId))
+                foreach (var row in Rows)
+                    if (row.IsKnownHere && row.ProposalId == proposalId)
+                    {
+                        if (row.Holding == PluginHolding.Archive) archive++;
+                        else loadout++;
+                    }
+            return (archive, loadout);
         }
 
         private int CountIn(PluginHolding holding)

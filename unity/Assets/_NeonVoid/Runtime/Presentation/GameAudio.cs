@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using NeonVoid.Combat;
+using NeonVoid.Combat.AI;
 using NeonVoid.Core;
 using NeonVoid.Combat.Projectiles;
 using NeonVoid.Combat.Skills;
@@ -115,6 +116,7 @@ namespace NeonVoid.Presentation
         private void OnEnable()
         {
             Subscribe(player);
+            CombatActor.AnyDamageTaken += OnHostileDefeat;
 
             if (_driver != null)
                 _driver.DashStarted += OnDashStarted;
@@ -161,6 +163,7 @@ namespace NeonVoid.Presentation
         private void OnDisable()
         {
             Subscribe(null);
+            CombatActor.AnyDamageTaken -= OnHostileDefeat;
 
             if (_driver != null)
                 _driver.DashStarted -= OnDashStarted;
@@ -205,14 +208,25 @@ namespace NeonVoid.Presentation
 
         private void OnHit(HitReport hit)
         {
-            if (hit.Landed) Play(hit.IsCritical ? AudioCue.CriticalHit : AudioCue.Hit);
+            if (PrototypeAudioCues.TryForHit(hit, out AudioCue cue)) Play(cue);
+        }
+
+        private void OnHostileDefeat(CombatActor actor, DamageOutcome outcome)
+        {
+            // This is a defeated hostile cue, not player kill attribution. The actual
+            // damage event also covers proc/status damage without a HitReport.
+            if (!outcome.Killed || outcome.Nullified || outcome.HealthRemoved <= 0f ||
+                _subscribed == null || !_subscribed.IsAlive || actor == null ||
+                actor.TeamId == _subscribed.TeamId ||
+                actor.gameObject.scene != _subscribed.gameObject.scene)
+                return;
+            Play(actor.GetComponent<AreaBossBrain>() != null ? AudioCue.BossDefeat : AudioCue.EnemyDefeat);
         }
 
         private void OnPlayerHurt(CombatActor actor, DamageOutcome outcome)
         {
             // Reads a resolved outcome. Nothing here can change it.
-            if (outcome.HealthRemoved > 0f)
-                Play(AudioCue.PlayerHurt);
+            if (PrototypeAudioCues.TryForPlayerDamage(outcome, out AudioCue cue)) Play(cue);
         }
 
         /// <summary>Re-reads 음량 from 전역 설정. Called at startup and after 설정 changes it.</summary>
@@ -257,8 +271,7 @@ namespace NeonVoid.Presentation
             if (SameAs(settings.Document.Mix(), Mix))
                 return true;
 
-            settings.Document.SetMix(Mix);
-            return settings.Save(out detail);
+            return settings.SaveMix(Mix, out detail);
         }
 
         /// <summary>Changes the mix and writes it in one step.</summary>

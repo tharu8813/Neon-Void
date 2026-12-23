@@ -47,3 +47,6 @@ Unity Test Framework가 종료를 관리하므로 -quit을 붙이지 않는다. 
 ## 후속 검증
 
 동일 SHA, 장치, Unity 버전 및 그래픽 설정에서 3회 이상 실행하고 원시 JSON을 보존한다. 정식 Windows Development/Release 빌드의 실시간 프레임, CPU/GPU 병목, GC 및 VRAM은 별도 프로파일링한다. 프레임 목표 및 허용 한계는 측정 근거와 D-011/D-014 승인 이후 확정한다.
+
+### Repeated world lifecycle regression (G7)
+The ordinary PlayMode suite includes `HubPlayModeTests.RepeatedAreaFailureAndRetryRetiresEffectsAndReusesPools`: four actual generated-area failure/return/retry cycles, 24 ordinary shots and four boomerangs/fields/laser visuals per cycle, plus a queued on-hit proc. It asserts stable receiver/registry baselines and pool object counts after each return. It is intentionally a short structural regression, not a long-duration memory profile or a substitute for the opt-in 100/500/1000-enemy stress reports. Native results for this candidate are pending.

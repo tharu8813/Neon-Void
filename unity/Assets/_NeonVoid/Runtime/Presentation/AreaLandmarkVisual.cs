@@ -30,14 +30,17 @@ namespace NeonVoid.Presentation
 
             Mesh walls = AreaLandmarkMesh.Build(layout, wallHeight, cells);
             Mesh inlays = AreaLandmarkMesh.BuildRoomDetails(layout);
+            Mesh corridors = AreaLandmarkMesh.BuildCorridorDetails(layout);
             _mesh = new Mesh { name = "Hardware wall landmarks and room inlays (runtime)" };
             _mesh.CombineMeshes(new[]
             {
                 new CombineInstance { mesh = walls },
                 new CombineInstance { mesh = inlays },
+                new CombineInstance { mesh = corridors },
             }, mergeSubMeshes: true, useMatrices: false);
             Destroy(walls);
             Destroy(inlays);
+            Destroy(corridors);
             _material = new Material(shader) { name = "Hardware landmark material (runtime)" };
             _host = new GameObject("Hardware wall landmarks");
             _host.transform.SetParent(transform, false);

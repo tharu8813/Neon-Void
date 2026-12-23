@@ -88,6 +88,44 @@ namespace NeonVoid.EditorTools
                     extra,converted,omitted,a.Trigger!=PluginTriggerKind.None||b.Trigger!=PluginTriggerKind.None||
                     a.Firing.FiresBursts||b.Firing.FiresBursts);
             }
+            // Compare pair interaction at equal card levels and the same target. A
+            // primary-projectile residual is not the total effect of a synergy build.
+            var synergy=new StringBuilder("hardware,purified_before,first,first_level,second,second_level,base_dps,first_dps,second_dps,pair_dps,additive_prediction_dps,interaction_dps,pair_vs_base,pair_interval_ticks,boss_ttk_seconds,conversion_excluded,random_or_conditional_excluded,triggered_or_burst_excluded,extra_shots_excluded\n");
+            foreach(var hardware in HardwareIds.All)
+            foreach(int stage in new[]{0,HardwareIds.All.Length-1})
+            {
+                var target=AreaWorldBuilder.GeneratedBossStats(hardware,stage);
+                var reference=EffectBalanceAnalysis.FixedMain(basis,target,Array.Empty<PluginDefinition>());
+                // Cache singles by card and endpoint level rather than recomputing them per pair.
+                var variants=new PluginDefinition[cards.Count,2];
+                var singles=new FixedMainProfile[cards.Count,2];
+                for(int i=0;i<cards.Count;i++)
+                for(int endpoint=0;endpoint<2;endpoint++)
+                {
+                    var card=cards[i];
+                    variants[i,endpoint]=PluginLevels.At(card,endpoint==0?1:PluginLevels.MaxLevelFor(card.ProposalId));
+                    singles[i,endpoint]=EffectBalanceAnalysis.FixedMain(basis,target,new[]{variants[i,endpoint]});
+                }
+                for(int i=0;i<cards.Count;i++)
+                for(int j=i+1;j<cards.Count;j++)
+                for(int x=0;x<2;x++)
+                for(int y=0;y<2;y++)
+                {
+                    var a=variants[i,x]; var b=variants[j,y];
+                    if(x==1 && a.Level==variants[i,0].Level || y==1 && b.Level==variants[j,0].Level) continue;
+                    var first=singles[i,x]; var second=singles[j,y];
+                    var pair=EffectBalanceAnalysis.FixedMain(basis,target,new[]{a,b});
+                    bool ok=pair.Comparable && first.Comparable && second.Comparable;
+                    Row(synergy,hardware,stage,a.ProposalId,a.Level,b.ProposalId,b.Level,N(reference.Dps),
+                        first.Comparable?N(first.Dps):"",second.Comparable?N(second.Dps):"",
+                        ok?N(pair.Dps):"",ok?N(first.Dps+second.Dps-reference.Dps):"",
+                        ok?N(EffectBalanceAnalysis.PairInteraction(reference,first,second,pair)):"",
+                        ok&&reference.Dps>0?N(pair.Dps/reference.Dps):"",ok?pair.IntervalTicks.ToString():"",
+                        ok?N(BalanceAnalysis.SecondsToKill(target.MaxHealth,pair.Dps)):"",
+                        pair.Converted,pair.RandomOrConditional,pair.Triggered,pair.ExtraShots);
+                }
+            }
+
             // Actual asset data, sorted by stable key, rather than a second skill table.
             var assets=new List<SkillAsset>();
             var ids=new HashSet<int>();
@@ -164,6 +202,7 @@ namespace NeonVoid.EditorTools
             }
             File.WriteAllText(Path.Combine(output,"plugin-effects.csv"),plugin.ToString());
             File.WriteAllText(Path.Combine(output,"plugin-pairs.csv"),pairs.ToString());
+            File.WriteAllText(Path.Combine(output,"plugin-synergy.csv"),synergy.ToString());
             File.WriteAllText(Path.Combine(output,"skills.csv"),skills.ToString());
             File.WriteAllText(Path.Combine(output,"skill-sets.csv"),sets.ToString());
             File.WriteAllText(Path.Combine(output,"sustain.csv"),sustain.ToString());

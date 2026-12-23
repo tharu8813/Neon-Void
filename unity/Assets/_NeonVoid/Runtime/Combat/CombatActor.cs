@@ -30,7 +30,7 @@ namespace NeonVoid.Combat
         // the domain reload between play sessions.
         private static ActorIdAllocator _allocator = new ActorIdAllocator();
         private static readonly Dictionary<int, CombatActor> ActiveActors = new Dictionary<int, CombatActor>();
-        private static readonly Dictionary<int, CombatActor[]> HostilesByTeam = new Dictionary<int, CombatActor[]>();
+        private static readonly Dictionary<int, IReadOnlyList<CombatActor>> HostilesByTeam = new Dictionary<int, IReadOnlyList<CombatActor>>();
         public static long ActiveRosterRevision { get; private set; }
 
         private static void InvalidateRoster()
@@ -49,22 +49,28 @@ namespace NeonVoid.Combat
             return false;
         }
 
-        /// <summary>Build one sorted hostile snapshot per team and roster revision.
-        /// Callers own their destination; no mutable shared collection escapes.</summary>
-        public static void CopyActiveHostiles(int team, List<CombatActor> destination)
+        /// <summary>Read-only membership shared by all consumers of a team until the
+        /// roster changes. Actor positions and health remain live; dead actors stay registered.</summary>
+        public static IReadOnlyList<CombatActor> ActiveHostileSnapshot(int team)
         {
-            if (!HostilesByTeam.TryGetValue(team, out CombatActor[] snapshot))
+            if (!HostilesByTeam.TryGetValue(team, out var snapshot))
             {
                 var candidates = new List<CombatActor>();
                 foreach (var actor in ActiveActors.Values)
                     if (actor != null && actor.isActiveAndEnabled && actor.TeamId != team)
                         candidates.Add(actor);
                 candidates.Sort((a,b) => a.ActorId.CompareTo(b.ActorId));
-                snapshot = candidates.ToArray();
+                snapshot = candidates.AsReadOnly();
                 HostilesByTeam.Add(team, snapshot);
             }
+            return snapshot;
+        }
+
+        /// <summary>Independent copy for callers that need mutable membership.</summary>
+        public static void CopyActiveHostiles(int team, List<CombatActor> destination)
+        {
             destination.Clear();
-            destination.AddRange(snapshot);
+            destination.AddRange(ActiveHostileSnapshot(team));
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -75,7 +81,8 @@ namespace NeonVoid.Combat
             HostilesByTeam.Clear();
             ActiveRosterRevision = 0;
             _runCombatSeed = DefaultRunCombatSeed;
-            AnyDamageTaken = null;
+            AllDamageTaken.Clear();
+            AllHealthRestored.Clear();
         }
 
         /// <summary>Used until a mission supplies the run's own combat seed.</summary>
@@ -129,6 +136,7 @@ namespace NeonVoid.Combat
         private readonly List<StatusPeriodicEvent> _periodicEvents = new List<StatusPeriodicEvent>();
         private float _passiveMoveSpeedFraction;
         private bool _statsDirty = true;
+        private long _resolvedStatusRevision = -1;
 
         public int ActorId { get; private set; }
         public int TeamId => teamId;
@@ -162,7 +170,7 @@ namespace NeonVoid.Combat
         {
             get
             {
-                if (_statsDirty)
+                if (_statsDirty || _resolvedStatusRevision != _status.Revision)
                     RecomputeStats();
                 return _stats;
             }
@@ -212,19 +220,42 @@ namespace NeonVoid.Combat
         }
 
         /// <summary>Raised once, after health reaches zero.</summary>
-        public event Action<CombatActor> Died;
+        public event Action<CombatActor> Died
+        {
+            add => _died.Add(value);
+            remove => _died.Remove(value);
+        }
 
         /// <summary>
         /// Raised when a dead actor is put back on its feet. The body listens, to undo whatever
         /// it did to look dead.
         /// </summary>
-        public event Action<CombatActor> Revived;
+        public event Action<CombatActor> Revived
+        {
+            add => _revived.Add(value);
+            remove => _revived.Remove(value);
+        }
 
         /// <summary>Raised for every landed hit, for HUD and VFX. Read-only information.</summary>
-        public event Action<CombatActor, DamageOutcome> DamageTaken;
+        public event Action<CombatActor, DamageOutcome> DamageTaken
+        {
+            add => _damageTaken.Add(value);
+            remove => _damageTaken.Remove(value);
+        }
 
         /// <summary>Presentation observation of all actors, including dynamically spawned ones.</summary>
-        public static event Action<CombatActor, DamageOutcome> AnyDamageTaken;
+        public static event Action<CombatActor, DamageOutcome> AnyDamageTaken
+        {
+            add => AllDamageTaken.Add(value);
+            remove => AllDamageTaken.Remove(value);
+        }
+
+        /// <summary>Actual positive HP restored, not the requested amount or a revive.</summary>
+        public static event Action<CombatActor, float> AnyHealthRestored
+        {
+            add => AllHealthRestored.Add(value);
+            remove => AllHealthRestored.Remove(value);
+        }
 
         /// <summary>
         /// Raised on the <b>attacker</b> when one of its hits lands, which is what plugin
@@ -236,7 +267,67 @@ namespace NeonVoid.Combat
         /// a contact attack - and that classification is what the triggers match on.
         /// </para>
         /// </summary>
-        public event Action<HitReport> HitLanded;
+        public event Action<HitReport> HitLanded
+        {
+            add => _hitLanded.Add(value);
+            remove => _hitLanded.Remove(value);
+        }
+
+        // Main-thread event dispatch. Rebuild the immutable invocation snapshot
+        // only on subscription changes; damage/heal dispatch does not allocate
+        // an invocation array or capture a closure for each hit. A subscriber
+        // changing subscriptions during notification affects the next dispatch.
+        private sealed class Observers<T> where T : Delegate
+        {
+            private Delegate _combined;
+            public Delegate[] Snapshot { get; private set; } = Array.Empty<Delegate>();
+
+            public void Add(T handler)
+            {
+                _combined = Delegate.Combine(_combined, handler);
+                Snapshot = _combined?.GetInvocationList() ?? Array.Empty<Delegate>();
+            }
+
+            public void Remove(T handler)
+            {
+                _combined = Delegate.Remove(_combined, handler);
+                Snapshot = _combined?.GetInvocationList() ?? Array.Empty<Delegate>();
+            }
+
+            public void Clear()
+            {
+                _combined = null;
+                Snapshot = Array.Empty<Delegate>();
+            }
+        }
+
+        private readonly Observers<Action<CombatActor>> _died = new Observers<Action<CombatActor>>();
+        private readonly Observers<Action<CombatActor>> _revived = new Observers<Action<CombatActor>>();
+        private readonly Observers<Action<CombatActor, DamageOutcome>> _damageTaken =
+            new Observers<Action<CombatActor, DamageOutcome>>();
+        private readonly Observers<Action<HitReport>> _hitLanded = new Observers<Action<HitReport>>();
+        private static readonly Observers<Action<CombatActor, DamageOutcome>> AllDamageTaken =
+            new Observers<Action<CombatActor, DamageOutcome>>();
+        private static readonly Observers<Action<CombatActor, float>> AllHealthRestored =
+            new Observers<Action<CombatActor, float>>();
+
+        private void Publish<T>(Observers<Action<T>> observers, T value)
+        {
+            foreach (var listener in observers.Snapshot)
+            {
+                try { ((Action<T>)listener)(value); }
+                catch (Exception error) { Debug.LogException(error, this); }
+            }
+        }
+
+        private void Publish<T1, T2>(Observers<Action<T1, T2>> observers, T1 first, T2 second)
+        {
+            foreach (var listener in observers.Snapshot)
+            {
+                try { ((Action<T1, T2>)listener)(first, second); }
+                catch (Exception error) { Debug.LogException(error, this); }
+            }
+        }
 
         int ISimulationTickReceiver.TickOrder => SimulationRunner.Order.Actors;
 
@@ -312,11 +403,13 @@ namespace NeonVoid.Combat
             if (!IsAlive)
                 return;
 
-            // An expiry changes what the stat snapshot should say, so the next read recomputes.
+            // A shield's final tick is inclusive under the approved policy. Expire
+            // even when nobody attacks so the HUD and the next hit see the same layers.
+            Shields.Expire(tickIndex);
+
+            // Status revision invalidates the snapshot, including direct cleanses.
             _periodicEvents.Clear();
-            IReadOnlyList<StatusEffectId> expired = _status.Tick(_periodicEvents);
-            if (expired != null && expired.Count > 0)
-                _statsDirty = true;
+            _status.Tick(_periodicEvents);
 
             ApplyPeriodicStatusEvents();
 
@@ -343,6 +436,7 @@ namespace NeonVoid.Combat
 
             _stats = CombatStatResolution.Resolve(
                 _baseStats, null, _temporaryModifiers, _caps, out int rejected);
+            _resolvedStatusRevision = _status.Revision;
             _statsDirty = false;
 
             if (rejected > 0)
@@ -373,11 +467,11 @@ namespace NeonVoid.Combat
                 _lifestealPolicy, critRolled, isOnHitEvent,
                 Shields, _runner != null ? _runner.TickIndex : 0L);
 
-            DamageTaken?.Invoke(this, outcome);
-            AnyDamageTaken?.Invoke(this, outcome);
+            Publish(_damageTaken, this, outcome);
+            Publish(AllDamageTaken, this, outcome);
 
             if (outcome.Killed)
-                Died?.Invoke(this);
+                Publish(_died, this);
 
             return outcome;
         }
@@ -411,7 +505,7 @@ namespace NeonVoid.Combat
         /// remembering to check.
         /// </para>
         /// </summary>
-        public void NotifyHitLanded(in HitReport report) => HitLanded?.Invoke(report);
+        public void NotifyHitLanded(in HitReport report) => Publish(_hitLanded, report);
 
         /// <summary>
         /// Builds and raises the report for a hit this actor just delivered, so the four places
@@ -515,7 +609,13 @@ namespace NeonVoid.Combat
         }
 
         /// <summary>Heals this actor, e.g. from its own lifesteal.</summary>
-        public float Heal(float amount) => IsAlive ? _health.Heal(amount) : 0f;
+        public float Heal(float amount)
+        {
+            if (!IsAlive) return 0f;
+            float restored = _health.Heal(amount);
+            if (restored > 0f) Publish(AllHealthRestored, this, restored);
+            return restored;
+        }
 
         /// <summary>
         /// Applies a status effect, honouring this actor's tenacity. Control effects are
@@ -524,14 +624,8 @@ namespace NeonVoid.Combat
         public StatusApplyOutcome ApplyStatus(
             StatusEffectId id, float magnitude, float controlResistancePercent = 0f, int durationTicksOverride = -1)
         {
-            StatusApplyOutcome outcome = _status.Apply(
+            return _status.Apply(
                 id, magnitude, Stats.TenacityPercent, controlResistancePercent, durationTicksOverride);
-
-            // A status that changed anything may change the stat snapshot, so the next read of
-            // it recomputes from the base. Marking unconditionally is deliberate: deciding here
-            // which statuses are "only" control effects would put that knowledge in two places.
-            _statsDirty = true;
-            return outcome;
         }
 
         /// <summary>
@@ -597,10 +691,36 @@ namespace NeonVoid.Combat
             _health = HealthPool.Full(_baseStats.MaxHealth);
             _mana = ManaPool.ForStats(_baseStats);
             _status.Clear();
+            Shields.Clear();
+            // A synchronous revive from a periodic hit must not inherit the old life’s queued events.
+            _periodicEvents.Clear();
             _statsDirty = true;
 
-            Revived?.Invoke(this);
+            Publish(_revived, this);
             return true;
+        }
+
+        /// <summary>Retire mission status effects when the run ends, including periodic
+        /// events already collected for this tick. Does not change health, mana, skills or RNG.</summary>
+        public void ClearMissionStatusEffects()
+        {
+            _status.Clear();
+            Shields.Clear();
+            _periodicEvents.Clear();
+            _statsDirty = true;
+        }
+
+        /// <summary>Clear transient combat state on accepted new mission, without changing
+        /// permanent stats, equipped skills, health/mana amounts or the actor's identity.</summary>
+        public void ResetMissionTransients()
+        {
+            ClearMissionStatusEffects();
+            _skills.ResetCooldowns();
+            unchecked
+            {
+                uint mixed = _runCombatSeed ^ ((uint)ActorId * 2654435761u);
+                _combatRng = new DeterministicRng(mixed);
+            }
         }
 
         /// <summary>True when this actor may damage the other one.</summary>

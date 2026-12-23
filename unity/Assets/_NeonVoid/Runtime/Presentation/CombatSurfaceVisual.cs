@@ -35,6 +35,9 @@ namespace NeonVoid.Presentation
             _properties.Clear();
             _properties.SetColor(ColorId,ColorFor(kind));
             SetPhase(0f);
+            if (kind == CombatSurfaceKind.PlayerShot || kind == CombatSurfaceKind.HostileShot ||
+                kind == CombatSurfaceKind.HomingShot || kind == CombatSurfaceKind.Boomerang)
+                NeonVfx.TrackShot(_renderer.transform, Mathf.Min(radius, 0.45f), ColorFor(kind));
         }
 
         public static CombatSurfaceVisual Bind(GameObject host, CombatSurfaceKind kind, float radius)

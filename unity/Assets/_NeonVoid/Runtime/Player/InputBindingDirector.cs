@@ -194,8 +194,7 @@ namespace NeonVoid.Player
             for (int i = 0; i < changed.Count; ++i)
                 pairs.Add(new KeyValuePair<string, string>(changed[i].BindingId, changed[i].CurrentPath));
 
-            _settings.Document.SetOverrides(pairs);
-            return _settings.Save(out detail);
+            return _settings.SaveOverrides(pairs, out detail);
         }
 
         private KeyBindingTable ReadSheet()

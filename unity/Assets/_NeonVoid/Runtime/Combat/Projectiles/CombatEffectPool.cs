@@ -16,6 +16,45 @@ namespace NeonVoid.Combat.Projectiles
         private readonly Stack<PersistentDamageField> _fields=new Stack<PersistentDamageField>();
         public int RetainedBoomerangs=>_discs.Count;
         public int RetainedFields=>_fields.Count;
+
+        /// <summary>Retire the runner-owned transient combat objects at a world boundary.
+        /// Called outside combat receiver execution by the area/hub directors. Idle pool
+        /// entries stay retained; normal despawn paths release callbacks and tick registrations.
+        /// Also discard externally disabled objects that never returned to their pool.
+        /// No scene-wide search or per-frame allocation.</summary>
+        public static void ClearActiveForTransition(SimulationRunner runner)
+        {
+            if (runner == null) return;
+            var shots = runner.GetComponent<ProjectilePool>();
+            var effects = runner.GetComponent<CombatEffectPool>();
+            var beams = runner.GetComponent<LaserVisualPool>();
+            Retire(runner, (CombatProjectile shot) => shots != null && shots.IsRetained(shot),
+                shot => shot.CancelForTransition());
+            Retire(runner, (BoomerangProjectile disc) => effects != null && effects._discs.Contains(disc),
+                disc => disc.CancelForTransition());
+            Retire(runner, (PersistentDamageField field) => effects != null && effects._fields.Contains(field),
+                field => field.CancelForTransition());
+            Retire(runner, (LaserBeam beam) => beams != null && beams.IsRetained(beam),
+                beam => beam.CancelForTransition());
+        }
+
+        private static void Retire<T>(SimulationRunner runner, System.Predicate<T> retained,
+            System.Action<T> cancel) where T : MonoBehaviour
+        {
+            foreach (T effect in runner.GetComponentsInChildren<T>(includeInactive: true))
+            {
+                if (effect == null || retained(effect)) continue;
+                if (effect.isActiveAndEnabled)
+                    cancel(effect);
+                else
+                {
+                    // OnDisable already released gameplay references/registrations.
+                    // Never rent an externally disabled receiver back to the simulation.
+                    effect.gameObject.SetActive(false);
+                    Destroy(effect.gameObject);
+                }
+            }
+        }
         private static CombatEffectPool For(SimulationRunner runner)
         {
             if(runner==null) return null;

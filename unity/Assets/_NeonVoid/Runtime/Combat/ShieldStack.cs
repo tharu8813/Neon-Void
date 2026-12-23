@@ -122,13 +122,17 @@ namespace NeonVoid.Combat
             if (string.IsNullOrWhiteSpace(sourceId))
                 throw new ArgumentException("A shield needs a source, or no refresh rule can apply.", nameof(sourceId));
 
-            if (float.IsNaN(amount) || amount <= 0f)
+            if (float.IsNaN(amount) || float.IsInfinity(amount) || amount <= 0f)
                 throw new ArgumentOutOfRangeException(nameof(amount), amount, "A shield of nothing absorbs nothing.");
 
-            long expires = lifetimeTicks > 0 ? nowTick + lifetimeTicks : ShieldLayer.Never;
+            long expires = lifetimeTicks > 0
+                ? (nowTick > long.MaxValue - lifetimeTicks ? long.MaxValue : nowTick + lifetimeTicks)
+                : ShieldLayer.Never;
 
-            int existing = IndexOfSource(sourceId);
-            if (existing < 0 || _policy.Refresh == ShieldRefreshRule.Separate)
+            Expire(nowTick);
+            // Independent layers do not require searching for an existing source.
+            int existing = _policy.Refresh == ShieldRefreshRule.Separate ? -1 : IndexOfSource(sourceId);
+            if (existing < 0)
             {
                 _layers.Add(new ShieldLayer(sourceId, amount, nowTick, expires));
                 return;
@@ -164,16 +168,17 @@ namespace NeonVoid.Combat
         /// </summary>
         public int Expire(long nowTick)
         {
-            int dropped = 0;
-            for (int i = _layers.Count - 1; i >= 0; --i)
+            int write = 0;
+            int count = _layers.Count;
+            for (int read = 0; read < count; ++read)
             {
-                if (!HasExpired(_layers[i], nowTick))
-                    continue;
-
-                _layers.RemoveAt(i);
-                ++dropped;
+                ShieldLayer layer = _layers[read];
+                if (HasExpired(layer, nowTick)) continue;
+                if (write != read) _layers[write] = layer;
+                write++;
             }
-
+            int dropped = count - write;
+            if (dropped > 0) _layers.RemoveRange(write, dropped);
             return dropped;
         }
 
@@ -186,6 +191,7 @@ namespace NeonVoid.Combat
             if (float.IsNaN(damage) || damage <= 0f)
                 return new ShieldAbsorption(0f, 0f, 0);
 
+            Expire(nowTick);
             if (_layers.Count == 0)
                 return new ShieldAbsorption(0f, damage, 0);
 

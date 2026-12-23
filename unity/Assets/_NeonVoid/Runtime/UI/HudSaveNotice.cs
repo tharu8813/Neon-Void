@@ -38,7 +38,7 @@ namespace NeonVoid.UI
 
         /// <summary>The line for a save in the given state.</summary>
         /// <summary>What the HUD says while the session is written to a 샌드박스 path.</summary>
-        public const string SandboxText = "샌드박스 저장 · 복제 소모 없음";
+        public const string SandboxText = "샌드박스 저장 · 실제 백신과 분리";
 
         public static HudSaveNotice For(SaveCommitReadiness readiness)
         {

@@ -49,10 +49,10 @@ namespace NeonVoid.Combat.AI
         {
             Name = "붉은 부채꼴 코어 열기",
             Shape = BossPatternShape.Fan,
-            TelegraphTicks = 72,                // [초안] 1.2s
+            TelegraphTicks = 84,                // [초안] 1.4s
             RecoveryTicks = 54,                 // [초안] 0.9s
-            RangeUnits = 9f,                    // [초안]
-            HalfAngleDegrees = 55f,             // [초안]
+            RangeUnits = 7.5f,                  // [초안] sized to the room: BossFairnessTests
+            HalfAngleDegrees = 40f,             // [초안] sized to the room: BossFairnessTests
             Damage = new DamageRequest
             {
                 Flat = 18f,                     // [초안]
@@ -93,9 +93,9 @@ namespace NeonVoid.Combat.AI
         {
             Name = "코어 펄스",
             Shape = BossPatternShape.Ring,
-            TelegraphTicks = 60,                // [초안] 1.0s
+            TelegraphTicks = 72,                // [초안] 1.2s
             RecoveryTicks = 66,                 // [초안] 1.1s - the longest, it leaves the boss open
-            RangeUnits = 7f,                    // [초안] outside this is safe
+            RangeUnits = 4.8f,                    // [초안] outside this is safe; sized to the room: BossFairnessTests
             InnerRadiusUnits = 0f,              // a solid disc: this one is "get away"
             Damage = new DamageRequest
             {

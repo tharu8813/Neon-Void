@@ -53,3 +53,12 @@ P9 최종 통합 도구: [실행 절차 및 실기기 체크리스트](FINAL_QA.
 P9 마지막 소스 점검: 이전 세대의 신규 run 정산 및 성공 철수 후 신규 정화/사망 차단, 최종 파기 투자 목록 제거. 기존 save schema 유지. 남은 출시 게이트는 실제 Unity/Windows 검증, 정책 및 권리 승인이다. 소스 점검만으로 완성 판정하지 않는다.
 
 P9 실기기 인계: [FINAL_QA.md](FINAL_QA.md)의 기본 통합 명령은 별도 CLI 없이 이미 활성화한 Unity Editor를 직접 사용한다. #109/#110은 저장소 검증만 성공했고 실제 Unity 작업 및 리뷰는 완료되지 않았다. 다음 진행은 실기기 증거와 사용자 정책/권리 결정이 필요하다.
+
+
+## 네이티브 QA 결과 (2026-11-30)
+
+검증한 `d2b3b8917f21943de54e646279bd3b1d1d1180de`의 자동 단계는 통과했다. Unity 6000.3.24f1에서 EditMode 1,430건과 옵트인 포함 PlayMode 322건이 통과했고, 8개 전투 시나리오와 Windows x64 내부 QA 패키지의 무결성을 검증했다. Windows 실기기에서는 시작·허브·조준·자동사격, 샌드박스 재시작 및 환경설정 일부를 확인했다. D-014는 단일 PC에서 측정한 허브·설정 화면 결과만 확보했다. [통합 QA 기록 및 증거 경로](INTEGRATION_QA.md).
+
+출시 판정은 보류다. 실제 키보드 조작과 5개 구역 전투, 보스 예고, 정화·철수, 영구 성장·DB, 4회 사망 및 파일시스템 장애 복구를 Windows 플레이어에서 확인해야 한다. 전투 부하 성능과 대상 기기 반복 측정, 위 정책 결정, 재배포 권리·서명 검토가 남아 있다.
+
+**Evidence scope:** imported historical QA record from PR #162. This is not a result for the current gameplay-polish candidate; raw local artifacts were not retrieved in this session.

@@ -22,6 +22,45 @@ namespace NeonVoid.Tests
             RandomStream.Mission, RandomStream.Combat, RandomStream.Reward,
         };
 
+        [Test]
+        public void LevelNotificationFailureDoesNotLoseTheNextObserverOrDuplicateXp()
+        {
+            var errors = new List<Exception>();
+            var run = new MissionRunState(new LevelCurve(100L, 0L), errors.Add);
+            Assert.IsTrue(run.TryBegin(new RunIdentity(1L, 1u), 0L));
+            var ranges = new List<string>();
+            run.MissionLevelAdvanced += (previous, reached) => throw new InvalidOperationException("level observer");
+            run.MissionLevelAdvanced += (previous, reached) => ranges.Add($"{previous}-{reached}:{run.MissionXp}");
+            Assert.IsTrue(run.TryAwardMissionXp(350L, out int gained));
+            Assert.AreEqual(3, gained);
+            Assert.AreEqual(4, run.MissionLevel);
+            Assert.IsTrue(run.TryAwardMissionXp(0L));
+            CollectionAssert.AreEqual(new[] { "1-4:350" }, ranges);
+            Assert.AreEqual(1, errors.Count);
+            Assert.AreEqual("level observer", errors[0].Message);
+        }
+
+        [Test]
+        public void MissionLevelAdvancePublishesCommittedRangeExactlyOnce()
+        {
+            var run = new MissionRunState(new LevelCurve(100, 30));
+            Assert.IsTrue(run.TryBegin(new RunIdentity(42, 123), 0));
+            var ranges = new List<string>();
+            run.MissionLevelAdvanced += (previous, reached) =>
+            {
+                Assert.AreEqual(reached, run.MissionLevel);
+                ranges.Add($"{previous}-{reached}");
+            };
+            Assert.IsTrue(run.TryAwardMissionXp(99));
+            Assert.IsEmpty(ranges);
+            Assert.IsTrue(run.TryAwardMissionXp(294));
+            CollectionAssert.AreEqual(new[] { "1-4" }, ranges);
+            Assert.IsTrue(run.TryAwardMissionXp(0));
+            Assert.IsTrue(run.TryFail());
+            Assert.IsFalse(run.TryAwardMissionXp(100));
+            Assert.AreEqual(1, ranges.Count);
+        }
+
         // --- identity and streams ----------------------------------------------------------
 
         [Test]

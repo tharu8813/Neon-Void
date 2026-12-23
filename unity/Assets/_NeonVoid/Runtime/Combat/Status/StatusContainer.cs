@@ -85,6 +85,9 @@ namespace NeonVoid.Combat.Status
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         }
 
+        /// <summary>Changes when the active effects or their magnitudes/stacks change, not when a timer merely advances.</summary>
+        public long Revision { get; private set; }
+
         /// <summary>Running instances, in application order.</summary>
         public IReadOnlyList<StatusInstance> Instances => _instances;
 
@@ -148,7 +151,7 @@ namespace NeonVoid.Combat.Status
             if (float.IsNaN(magnitude) || float.IsInfinity(magnitude))
                 magnitude = 0f;
 
-            int index = IndexOf(id);
+            int index = definition.StackPolicy == StatusStackPolicy.IndependentStacks ? -1 : IndexOf(id);
 
             switch (definition.StackPolicy)
             {
@@ -228,17 +231,17 @@ namespace NeonVoid.Combat.Status
         /// healing increase that no number in the data accounts for.
         /// </para>
         /// <para>
-        /// Both lists come back in application order. Removal needs a second pass rather than
-        /// a backwards walk, which is a small price for events that arrive in the order the
-        /// effects were applied rather than the reverse.
+        /// Both lists come back in application order. Stable compaction keeps surviving
+        /// instances in that order without repeated list shifts.
         /// </para>
         /// </summary>
         public IReadOnlyList<StatusEffectId> Tick(List<StatusPeriodicEvent> periodicEvents)
         {
             List<StatusEffectId> expired = null;
-            List<int> removeAt = null;
+            int write = 0;
+            int count = _instances.Count;
 
-            for (int i = 0; i < _instances.Count; ++i)
+            for (int i = 0; i < count; ++i)
             {
                 StatusInstance instance = _instances[i];
                 instance.RemainingTicks--;
@@ -246,7 +249,6 @@ namespace NeonVoid.Combat.Status
                 if (instance.RemainingTicks <= 0)
                 {
                     (expired ??= new List<StatusEffectId>()).Add(instance.Id);
-                    (removeAt ??= new List<int>()).Add(i);
                     continue;
                 }
 
@@ -260,12 +262,14 @@ namespace NeonVoid.Combat.Status
                     }
                 }
 
-                _instances[i] = instance;
+                _instances[write++] = instance;
             }
 
-            if (removeAt != null)
-                for (int i = removeAt.Count - 1; i >= 0; --i)
-                    _instances.RemoveAt(removeAt[i]);
+            if (write < count)
+            {
+                _instances.RemoveRange(write, count - write);
+                Revision++;
+            }
 
             return expired ?? (IReadOnlyList<StatusEffectId>)Array.Empty<StatusEffectId>();
         }
@@ -279,18 +283,30 @@ namespace NeonVoid.Combat.Status
         /// <summary>Removes every instance of an effect, e.g. on a cleanse.</summary>
         public int Remove(StatusEffectId id)
         {
-            int removed = 0;
-            for (int i = _instances.Count - 1; i >= 0; --i)
+            int count = _instances.Count;
+            int write = 0;
+            for (int i = 0; i < count; ++i)
             {
-                if (_instances[i].Id != id)
-                    continue;
-                _instances.RemoveAt(i);
-                removed++;
+                StatusInstance instance = _instances[i];
+                if (instance.Id == id) continue;
+                if (write != i) _instances[write] = instance;
+                write++;
+            }
+            int removed = count - write;
+            if (removed > 0)
+            {
+                _instances.RemoveRange(write, removed);
+                Revision++;
             }
             return removed;
         }
 
-        public void Clear() => _instances.Clear();
+        public void Clear()
+        {
+            if (_instances.Count == 0) return;
+            _instances.Clear();
+            Revision++;
+        }
 
         private int IndexOf(StatusEffectId id)
         {
@@ -310,6 +326,7 @@ namespace NeonVoid.Combat.Status
                 MagnitudePerStack = magnitude,
                 TicksUntilNextEvent = IntervalOf(id),
             });
+            Revision++;
             return StatusApplyOutcome.Applied;
         }
 
@@ -322,6 +339,8 @@ namespace NeonVoid.Combat.Status
             // zeroing it would make the same reapplication fire every tick. Leaving it alone
             // is the only behaviour where the rate is the rate.
             StatusInstance instance = _instances[index];
+            if (instance.Stacks != stacks || instance.MagnitudePerStack != magnitude)
+                Revision++;
             instance.RemainingTicks = duration;
             instance.Stacks = stacks;
             instance.MagnitudePerStack = magnitude;

@@ -85,6 +85,27 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void SearchRarityOwnershipAndSortKeepIndividualInstances()
+        {
+            string rare = Instance("R02", "rare");
+            string upgraded = PluginInstanceId.Mint(PluginDocumentKeys.KeyFor("R02"), "up", 3).Value;
+            string common = Instance("G02", "common");
+            var sheet = PluginDatabaseSheet.Build(Owning(new[]{rare, common, "legacy"}, new[]{upgraded}), true, "");
+            var found = sheet.Filtered(null, " r02 ", 2, 2);
+            Assert.AreEqual(2, found.Count);
+            Assert.AreEqual(upgraded, found[0].InstanceId);
+            Assert.AreEqual(rare, found[1].InstanceId);
+            Assert.AreEqual(1, sheet.Filtered(PluginHolding.Archive, "R02", 2, 0).Count);
+            Assert.AreEqual(1, sheet.Filtered(null, "", 1, 0).Count);
+            Assert.AreEqual("legacy", sheet.Filtered(null, "", 5, 0)[0].InstanceId);
+            Assert.AreEqual((1, 1), sheet.CountDefinition("R02"));
+            Assert.AreEqual((0, 0), sheet.CountDefinition(""));
+            StringAssert.Contains("×2", found[0].LevelProgressLabel);
+            StringAssert.Contains("최대 레벨", found[0].LevelProgressLabel);
+            Assert.AreEqual(4, sheet.Rows.Count);
+        }
+
+        [Test]
         public void ARowKnowsWhereItWouldGo()
         {
             // [확정] docs/04 3.4: it is a move, so every row has exactly one destination and the

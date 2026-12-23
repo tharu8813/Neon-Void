@@ -43,7 +43,7 @@ namespace NeonVoid.Presentation
 
         private void Update()
         {
-            if (_active && Time.unscaledTime >= _until)
+            if (_active && (PresentationOptions.ReducedMotion || Time.unscaledTime >= _until))
                 Release();
         }
 
@@ -59,6 +59,7 @@ namespace NeonVoid.Presentation
         private void Release()
         {
             _active = false;
+            _until = 0f;
             Time.timeScale = 1f;
         }
     }

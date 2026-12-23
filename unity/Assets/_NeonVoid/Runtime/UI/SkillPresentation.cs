@@ -13,6 +13,47 @@ namespace NeonVoid.UI
         private static string N(float n) => n.ToString("0.##", CultureInfo.InvariantCulture);
         private static string Time(int ticks) => N(ticks / 60f) + "초";
 
+        public static string RoleName(SkillEffectKind kind) => kind switch
+        {
+            SkillEffectKind.ConeDamage => "광역 공격",
+            SkillEffectKind.PersistentField => "지속 공격",
+            SkillEffectKind.SingleTarget => "단일 공격",
+            SkillEffectKind.Teleport => "이동",
+            SkillEffectKind.SelfHeal => "회복",
+            SkillEffectKind.SelfShield => "보호막",
+            SkillEffectKind.CleanseControl => "제어 해제",
+            _ => "기타",
+        };
+
+        public static bool Matches(SkillAsset asset, string query, int category)
+        {
+            if (asset == null) return false;
+            var kind = asset.Shape.Kind;
+            bool match = category switch
+            {
+                0 => true,
+                1 => kind == SkillEffectKind.ConeDamage || kind == SkillEffectKind.PersistentField ||
+                    kind == SkillEffectKind.SingleTarget,
+                2 => asset.Definition.IsMovementSkill,
+                3 => kind == SkillEffectKind.SelfHeal || kind == SkillEffectKind.SelfShield ||
+                    kind == SkillEffectKind.CleanseControl,
+                _ => false,
+            };
+            if (!match) return false;
+            query = (query ?? "").Trim();
+            return query.Length == 0 || asset.DisplayName.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                asset.DocumentKey.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                RoleName(kind).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        public static string Summary(SkillAsset asset, in CombatStats stats)
+        {
+            if (asset == null) return "";
+            var d = asset.Definition;
+            int cd = CooldownMath.EffectiveCooldownTicks(d.BaseCooldownTicks, stats.SkillHaste);
+            return $"{RoleName(asset.Shape.Kind)} · MP {N(d.ManaCost)} · {Time(cd)}";
+        }
+
         public static IReadOnlyList<string> Describe(SkillAsset asset, in CombatStats stats)
         {
             if (asset == null) return Array.Empty<string>();

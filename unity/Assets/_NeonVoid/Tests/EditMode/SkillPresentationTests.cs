@@ -32,6 +32,30 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void BrowserFilterCombinesRoleAndSearchAndSummaryUsesEffectiveCooldown()
+        {
+            var asset = ScriptableObject.CreateInstance<SkillAsset>();
+            try
+            {
+                asset.Configure("skill.arc_test", "Arc Pulse", new SkillDefinition
+                {
+                    SkillId = 42, ManaCost = 12, BaseCooldownTicks = 120,
+                    Damage = new DamageRequest { Flat = 10, Type = DamageType.Magic }
+                }, new SkillShape { Kind = SkillEffectKind.ConeDamage, RadiusUnits = 3, ConeHalfAngleDegrees = 45 },
+                    SkillStatusEffect.None);
+                Assert.IsTrue(SkillPresentation.Matches(asset, " ARC ", 1));
+                Assert.IsTrue(SkillPresentation.Matches(asset, "광역", 0));
+                Assert.IsFalse(SkillPresentation.Matches(asset, "ARC", 3));
+                Assert.IsFalse(SkillPresentation.Matches(asset, "missing", 0));
+                Assert.IsFalse(SkillPresentation.Matches(null, "", 0));
+                var stats = CombatStats.StartingVaccine();
+                stats.SkillHaste = 100;
+                Assert.AreEqual("광역 공격 · MP 12 · 1초", SkillPresentation.Summary(asset, stats));
+            }
+            finally { Object.DestroyImmediate(asset); }
+        }
+
+        [Test]
         public void ConeOutlineContainsCasterAndCorrectEndpoints()
         {
             var shape=new SkillShape {Kind=SkillEffectKind.ConeDamage,RadiusUnits=4,ConeHalfAngleDegrees=45};

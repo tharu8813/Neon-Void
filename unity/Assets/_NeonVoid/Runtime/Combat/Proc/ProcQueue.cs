@@ -7,6 +7,9 @@ namespace NeonVoid.Combat.Proc
     public sealed class ProcDrainReport
     {
         public int Resolved { get; internal set; }
+        /// <summary>Dequeued work whose resolver reported that no effect ran.</summary>
+        public int Skipped { get; internal set; }
+        public int Processed => Resolved + Skipped;
         public int BlockedByCycle { get; internal set; }
         public int BlockedByOccurrenceLimit { get; internal set; }
         public int BlockedByRepeatOnSameTarget { get; internal set; }
@@ -37,7 +40,7 @@ namespace NeonVoid.Combat.Proc
         public bool CompletedWithinBudget => !BudgetExhausted && BlockedByDepthBudget == 0;
 
         public override string ToString() =>
-            $"resolved={Resolved} blocked={TotalBlocked} (cycle={BlockedByCycle}, " +
+            $"resolved={Resolved} skipped={Skipped} blocked={TotalBlocked} (cycle={BlockedByCycle}, " +
             $"sameTarget={BlockedByRepeatOnSameTarget}, limit={BlockedByOccurrenceLimit}, " +
             $"icd={BlockedByInternalCooldown}, depth={BlockedByDepthBudget}) " +
             $"budgetExhausted={BudgetExhausted} abandoned={Abandoned.Count}";
@@ -66,6 +69,7 @@ namespace NeonVoid.Combat.Proc
         private readonly ProcChainGuard _guard;
         private readonly int _maxEventsPerDrain;
         private long _nextEventId = 1;
+        private bool _draining;
 
         // Refusals are tallied by the queue itself rather than by callers. Asking handlers to
         // report their own refusals would make under-reporting the default failure mode, and a
@@ -80,6 +84,8 @@ namespace NeonVoid.Combat.Proc
         }
 
         public int PendingCount => _pending.Count;
+        /// <summary>Refusals must be reported even when no event made it into the queue.</summary>
+        public bool HasPendingReport => _pending.Count > 0 || _tally.TotalBlocked > 0;
 
         /// <summary>Ids already handed out, so a replay can assert it produced the same events.</summary>
         public long IssuedEventCount => _nextEventId - 1;
@@ -129,13 +135,35 @@ namespace NeonVoid.Combat.Proc
             if (handler == null)
                 throw new ArgumentNullException(nameof(handler));
 
+            return DrainChecked((evt, queue) => { handler(evt, queue); return true; });
+        }
+
+        /// <summary>Distinguishes dequeued work from a completed effect. Both consume the
+        /// existing processing budget, so skipped events cannot bypass the resource limit.</summary>
+        public ProcDrainReport DrainChecked(Func<ProcEvent, ProcQueue, bool> handler)
+        {
+            if (handler == null)
+                throw new ArgumentNullException(nameof(handler));
+
+            // A resolver may enqueue, but must not start another drain with its
+            // own budget or consume the outer drain's refusal tallies.
+            if (_draining)
+                throw new InvalidOperationException("Nested proc queue drain.");
+            _draining = true;
+            try { return DrainCore(handler); }
+            finally { _draining = false; }
+        }
+
+        private ProcDrainReport DrainCore(Func<ProcEvent, ProcQueue, bool> handler)
+        {
             int resolved = 0;
+            int skipped = 0;
             bool budgetExhausted = false;
             IReadOnlyList<ProcEvent> abandoned = Array.Empty<ProcEvent>();
 
             while (_pending.Count > 0)
             {
-                if (resolved >= _maxEventsPerDrain)
+                if (resolved + skipped >= _maxEventsPerDrain)
                 {
                     budgetExhausted = true;
                     abandoned = new List<ProcEvent>(_pending);
@@ -144,15 +172,16 @@ namespace NeonVoid.Combat.Proc
                 }
 
                 ProcEvent current = _pending.Dequeue();
-                resolved++;
                 // Handlers may enqueue follow-ups here; refusals they hit are tallied by
                 // TryEnqueue, so they land in this same report without the handler's help.
-                handler(current, this);
+                if (handler(current, this)) resolved++;
+                else skipped++;
             }
 
             var report = new ProcDrainReport
             {
                 Resolved = resolved,
+                Skipped = skipped,
                 BlockedByCycle = _tally.BlockedByCycle,
                 BlockedByOccurrenceLimit = _tally.BlockedByOccurrenceLimit,
                 BlockedByRepeatOnSameTarget = _tally.BlockedByRepeatOnSameTarget,

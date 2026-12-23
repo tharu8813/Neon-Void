@@ -36,6 +36,43 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void CorridorDetailsAreDeterministicBoundedAndNeverPaintBlockedOrReservedCells()
+        {
+            foreach (HardwareId hardware in HardwareIds.All)
+            foreach (int size in new[] { 60, 100, 160 })
+            {
+                Assert.IsTrue(AreaGenerator.TryGenerate(new AreaSpec(hardware, 11u, 3).AtSize(size),
+                    out AreaLayout layout, out string failure), failure);
+                int before = layout.Grid.WalkableCount;
+                string receipt = layout.ReceiptLine();
+                var reserved = new HashSet<AreaCell>(layout.Hazards)
+                    { layout.Start, layout.Boss, layout.Purification, layout.Extraction };
+                foreach (var objective in layout.Objectives) reserved.Add(objective);
+                Mesh a = AreaLandmarkMesh.BuildCorridorDetails(layout);
+                Mesh b = AreaLandmarkMesh.BuildCorridorDetails(layout);
+                try
+                {
+                    Assert.Greater(a.vertexCount, 0, hardware.ToString());
+                    Assert.LessOrEqual(a.vertexCount, AreaLandmarkMesh.MaxCorridorVertices);
+                    CollectionAssert.AreEqual(a.vertices, b.vertices);
+                    CollectionAssert.AreEqual(a.triangles, b.triangles);
+                    Assert.AreEqual(a.vertexCount, a.colors.Length);
+                    foreach (Vector3 v in a.vertices)
+                    {
+                        var cell = new AreaCell(Mathf.FloorToInt(v.x / layout.CellSizeUnits),
+                            Mathf.FloorToInt(v.z / layout.CellSizeUnits));
+                        Assert.IsTrue(layout.Grid.IsWalkable(cell), cell.ToString());
+                        Assert.IsFalse(reserved.Contains(cell), cell.ToString());
+                        Assert.That(v.y, Is.InRange(0.001f, 0.02f));
+                    }
+                    Assert.AreEqual(before, layout.Grid.WalkableCount);
+                    Assert.AreEqual(receipt, layout.ReceiptLine());
+                }
+                finally { Object.DestroyImmediate(a); Object.DestroyImmediate(b); }
+            }
+        }
+
+        [Test]
         public void AllFiveMeshesStayWithinWallCapAndVertexBudget()
         {
             var vertexCounts = new HashSet<int>();

@@ -27,6 +27,32 @@ namespace NeonVoid.Presentation
 
         private void Awake() => _brain = GetComponent<AreaBossBrain>();
 
+        private void OnEnable()
+        {
+            if (_brain == null) _brain = GetComponent<AreaBossBrain>();
+            if (_brain != null) _brain.AttackResolved += OnResolved;
+        }
+
+        /// <summary>The warned shape goes off in light, over exactly the captured origin and range.</summary>
+        private static void OnResolved(BossTelegraph hit)
+        {
+            BossPattern p = hit.Pattern;
+            Color color = hit.IsGimmick ? new Color(0.86f, 0.40f, 1f) : new Color(1f, 0.46f, 0.16f);
+            var at = new Vector3(hit.OriginXZ.x, 0.4f, hit.OriginXZ.y);
+            if (p.Shape == BossPatternShape.Fan && !p.SafeInsideShape)
+                NeonVfx.Floor(FloorEffect.Cone, at, p.RangeUnits, color, 0.45f, hit.FacingXZ, p.HalfAngleDegrees);
+            else if (p.Shape == BossPatternShape.Line && !p.SafeInsideShape)
+            {
+                var forward = new Vector3(hit.FacingXZ.x, 0f, hit.FacingXZ.y).normalized;
+                for (float d = 0.5f; d < p.RangeUnits; d += Mathf.Max(1f, p.HalfWidthUnits))
+                    NeonVfx.Sparks(at + forward * d, Vector3.zero, color, 5, 7f);
+            }
+            else
+                NeonVfx.Floor(FloorEffect.Shockwave, at, p.RangeUnits, color, 0.5f);
+            NeonVfx.Sparks(at, new Vector3(hit.FacingXZ.x, 0f, hit.FacingXZ.y), color, 18, 14f);
+            if (ScreenShake.Main != null) ScreenShake.Main.Kick(hit.IsGimmick ? 5f : 9f);
+        }
+
         private void LateUpdate() => Refresh();
 
         /// <summary>Read only the brain's captured telegraphs, not its live position or target.</summary>
@@ -115,6 +141,7 @@ namespace NeonVoid.Presentation
 
         private void OnDisable()
         {
+            if (_brain != null) _brain.AttackResolved -= OnResolved;
             Hide(_attack);
             Hide(_gimmick);
         }

@@ -24,6 +24,7 @@ namespace NeonVoid.Core
         public const double TickDeltaSeconds = 1.0 / DesignConstants.SimulationTicksPerSecond;
 
         private double _accumulatorSeconds;
+        private int _lastReservation;
 
         public SimulationClock(int maxTicksPerAdvance = 8)
         {
@@ -33,7 +34,7 @@ namespace NeonVoid.Core
             MaxTicksPerAdvance = maxTicksPerAdvance;
         }
 
-        /// <summary>Ticks executed since construction. The simulation's only time axis.</summary>
+        /// <summary>Ticks reserved since construction, excluding cancelled unstarted ticks.</summary>
         public long TickIndex { get; private set; }
 
         /// <summary>Upper bound on ticks a single <see cref="Advance"/> may run.</summary>
@@ -78,7 +79,20 @@ namespace NeonVoid.Core
             }
 
             TickIndex += ticks;
+            _lastReservation = ticks;
             return ticks;
+        }
+
+        /// <summary>Discard the unstarted tail of the latest reservation before
+        /// the next Advance, without creating catch-up debt or counting an
+        /// intentional pause as overload. Only the dispatch owner knows which
+        /// ticks actually started.</summary>
+        public void CancelUnstartedTicks(int count)
+        {
+            if (count < 0 || count > _lastReservation)
+                throw new ArgumentOutOfRangeException(nameof(count));
+            TickIndex -= count;
+            _lastReservation -= count;
         }
     }
 }

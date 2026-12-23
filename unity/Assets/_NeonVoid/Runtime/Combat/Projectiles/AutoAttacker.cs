@@ -2,6 +2,7 @@ using NeonVoid.Presentation;
 using System.Collections.Generic;
 using NeonVoid.Combat.Stats;
 using NeonVoid.Core;
+using NeonVoid.Player;
 using UnityEngine;
 
 namespace NeonVoid.Combat.Projectiles
@@ -51,6 +52,8 @@ namespace NeonVoid.Combat.Projectiles
         [SerializeField, Min(1)] private int burstShotGapTicks = 3;
 
         private CombatActor _actor;
+        private PlayerSimulationDriver _motion;
+        private PlayerInputRouter _input;
         private SimulationRunner _runner;
         private int _ticksUntilNextShot;
 
@@ -249,10 +252,31 @@ namespace NeonVoid.Combat.Projectiles
         /// <summary>Whether the basic attack is being held for a 귀환.</summary>
         public bool WaitingForBoomerang => _boomerangsInFlight > 0;
 
-        private void Awake() => _actor = GetComponent<CombatActor>();
+        /// <summary>Call after retiring outstanding effects at a mission boundary.
+        /// Does not change the forms, passive bonuses or loadout of the basic attack.</summary>
+        public void ResetMissionAttackState()
+        {
+            _pendingBurstShots.Clear();
+            _ticksUntilNextBurstShot = 0;
+            _ticksUntilNextShot = 0;
+            _boomerangsInFlight = 0;
+        }
+
+        private void Awake()
+        {
+            _actor = GetComponent<CombatActor>();
+            _motion = GetComponent<PlayerSimulationDriver>();
+        }
+
+        private Vector3 CurrentAim()
+        {
+            // Prototype and non-player attackers without routed input retain their authored facing.
+            return _motion != null && _motion.TryGetCombatAim(out Vector3 aim) ? aim : transform.forward;
+        }
 
         private void OnEnable()
         {
+            _input = GetComponent<PlayerInputRouter>();
             _runner = _runner != null ? _runner : FindFirstObjectByType<SimulationRunner>();
             if (_runner == null)
             {
@@ -271,6 +295,12 @@ namespace NeonVoid.Combat.Projectiles
         void ISimulationTickReceiver.OnSimulationTick(long tickIndex)
         {
             if (_actor == null || !_actor.IsAlive)
+                return;
+
+            // A modal owns the player's combat controls. Keep earned burst shots and
+            // their timers intact; do not spawn new attacks while the menu is open.
+            if ((_input != null && _input.CombatInputSuspended) ||
+                (_motion != null && _motion.CombatInputSuspended))
                 return;
 
             // 정지 (Stun) denies every combat action, firing included. A queued burst is held,
@@ -295,7 +325,7 @@ namespace NeonVoid.Combat.Projectiles
             if (_boomerangsInFlight > 0)
                 return;
 
-            Vector3 direction = transform.forward;
+            Vector3 direction = CurrentAim();
             direction.y = 0f;
             if (direction.sqrMagnitude < 1e-4f)
                 return;
@@ -473,7 +503,7 @@ namespace NeonVoid.Combat.Projectiles
             if (_ticksUntilNextBurstShot > 0 && --_ticksUntilNextBurstShot > 0)
                 return;
 
-            Vector3 direction = transform.forward;
+            Vector3 direction = CurrentAim();
             direction.y = 0f;
             if (direction.sqrMagnitude < 1e-4f)
                 return;

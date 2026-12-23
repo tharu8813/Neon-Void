@@ -29,40 +29,57 @@
         <ui:Label name="promptSubject" class="prompt__subject" text="" />
         <ui:Label name="promptDetail" class="prompt__detail" text="" />
         <ui:ProgressBar name="promptBar" class="bar bar--prompt hidden" low-value="0" high-value="1" value="0" />
+        <ui:VisualElement name="supplyChoices" class="supply-choices hidden">
+          <ui:Button name="supplyHeal" class="reward-slot__take" text="체력 25% 복구" />
+          <ui:Button name="supplyReroll" class="reward-slot__take" text="리롤 +1" />
+        </ui:VisualElement>
+        <ui:VisualElement name="supplySkillPanel" class="supply-skill-panel hidden">
+          <ui:Label name="supplySkillName" class="prompt__detail" />
+          <ui:VisualElement class="supply-choices">
+            <ui:Button name="supplySkill0" class="reward-slot__take" />
+            <ui:Button name="supplySkill1" class="reward-slot__take" />
+            <ui:Button name="supplySkill2" class="reward-slot__take" />
+          </ui:VisualElement>
+        </ui:VisualElement>
       </ui:VisualElement>
     </ui:VisualElement>
 
     <ui:VisualElement name="hudBottom" class="hud__bottom" picking-mode="Ignore">
 
       <ui:VisualElement name="vitalsPanel" class="vitals combat-card" picking-mode="Ignore">
-        <ui:Label class="combat-heading" text="VACCINE / 생존 상태" picking-mode="Ignore" />
         <ui:VisualElement name="statusList" class="combat-status-list" picking-mode="Ignore" />
         <ui:VisualElement name="shieldRow" class="vitals__shield hidden" picking-mode="Ignore">
           <ui:Label name="shieldLabel" class="vitals__shield-label" text="보호막" />
           <ui:Label name="shieldValue" class="vitals__shield-value" text="0" />
         </ui:VisualElement>
-        <ui:Label class="combat-caption" text="HP / 체력" picking-mode="Ignore" />
-        <ui:ProgressBar name="healthBar" class="bar bar--health" low-value="0" high-value="1" value="1" />
-        <ui:Label class="combat-caption" text="MP / 마나" picking-mode="Ignore" />
-        <ui:ProgressBar name="manaBar" class="bar bar--mana" low-value="0" high-value="1" value="1" />
+        <ui:VisualElement class="vitals__row" picking-mode="Ignore">
+          <ui:Label class="vitals__tag vitals__tag--health" text="체력" picking-mode="Ignore" />
+          <ui:ProgressBar name="healthBar" class="bar bar--health" low-value="0" high-value="1" value="1" />
+        </ui:VisualElement>
+        <ui:VisualElement class="vitals__row" picking-mode="Ignore">
+          <ui:Label class="vitals__tag vitals__tag--mana" text="마나" picking-mode="Ignore" />
+          <ui:ProgressBar name="manaBar" class="bar bar--mana" low-value="0" high-value="1" value="1" />
+        </ui:VisualElement>
       </ui:VisualElement>
 
       <ui:VisualElement name="actionPanel" class="combat-action combat-card" picking-mode="Ignore">
-        <ui:Label class="combat-heading" text="ACTIVE / 스킬" picking-mode="Ignore" />
         <ui:VisualElement name="skillsPanel" class="skills" picking-mode="Ignore">
         <ui:VisualElement name="skillSlot0" class="skill" picking-mode="Ignore">
+          <ui:VisualElement name="skillShade0" class="skill__shade" picking-mode="Ignore" />
           <ui:Label name="skillKey0" class="skill__key" text="Q" />
           <ui:Label name="skillName0" class="combat-skill-name" text="미장착" picking-mode="Ignore" />
           <ui:Label name="skillState0" class="combat-skill-state" text="" picking-mode="Ignore" />
           <ui:ProgressBar name="skillBar0" class="bar bar--skill" low-value="0" high-value="1" value="1" />
         </ui:VisualElement>
         <ui:VisualElement name="skillSlot1" class="skill" picking-mode="Ignore">
+          <ui:VisualElement name="skillShade1" class="skill__shade" picking-mode="Ignore" />
           <ui:Label name="skillKey1" class="skill__key" text="E" />
           <ui:Label name="skillName1" class="combat-skill-name" text="미장착" picking-mode="Ignore" />
           <ui:Label name="skillState1" class="combat-skill-state" text="" picking-mode="Ignore" />
           <ui:ProgressBar name="skillBar1" class="bar bar--skill" low-value="0" high-value="1" value="1" />
         </ui:VisualElement>
         <ui:VisualElement name="skillSlot2" class="skill" picking-mode="Ignore">
+          <ui:VisualElement name="skillShade2" class="skill__shade" picking-mode="Ignore" />
           <ui:Label name="skillKey2" class="skill__key" text="R" />
           <ui:Label name="skillName2" class="combat-skill-name" text="미장착" picking-mode="Ignore" />
           <ui:Label name="skillState2" class="combat-skill-state" text="" picking-mode="Ignore" />
@@ -74,14 +91,12 @@
       </ui:VisualElement>
 
       <ui:VisualElement name="missionPanel" class="combat-mission combat-card hidden" picking-mode="Ignore">
-        <ui:Label class="combat-heading" text="MISSION / 의뢰" picking-mode="Ignore" />
         <ui:Label name="missionLevel" class="combat-mission-level" text="" picking-mode="Ignore" />
         <ui:ProgressBar name="missionXp" class="bar bar--mission" low-value="0" high-value="1" value="0" picking-mode="Ignore" />
         <ui:Label name="pluginCount" class="combat-caption" text="" picking-mode="Ignore" />
       </ui:VisualElement>
 
       <ui:VisualElement name="areaPanel" class="area combat-card hidden" picking-mode="Ignore">
-        <ui:Label class="combat-heading" text="SECTOR / 구역" picking-mode="Ignore" />
         <ui:Label name="areaName" class="area__name" text="CPU" />
         <ui:Label name="areaObjectives" class="area__objectives" text="0 / 3" />
         <ui:VisualElement name="purificationGauge" class="area__gauge hidden" picking-mode="Ignore">
@@ -106,6 +121,13 @@
         <ui:VisualElement class="terminal-toolbar">
           <ui:Label name="growthPoints" class="growth__points" text="" picking-mode="Ignore" />
           <ui:Button name="growthRedistribute" class="growth__redistribute" text="무료 재분배" />
+          <ui:Button name="growthResetCancel" class="settings__button hidden" text="취소" />
+        </ui:VisualElement>
+        <ui:ProgressBar name="growthBudget" low-value="0" high-value="1" class="growth-budget" picking-mode="Ignore" />
+        <ui:VisualElement class="terminal-toolbar">
+          <ui:DropdownField name="growthQuantity" label="투자 단위" class="skill-filter" />
+          <ui:DropdownField name="growthFilter" label="필터" class="skill-filter" />
+          <ui:Label name="growthSummary" class="growth-row__remaining" picking-mode="Ignore" />
         </ui:VisualElement>
         <ui:Label name="growthUnavailable" class="growth__unavailable hidden" text="" picking-mode="Ignore" />
         <ui:ScrollView name="growthRows" class="growth__rows terminal-growth-rows" />
@@ -122,9 +144,18 @@
         </ui:VisualElement>
         <ui:Label name="skillSubtitle" class="skills-screen__subtitle" text="" picking-mode="Ignore" />
         <ui:VisualElement name="skillSlotRow" class="skills-screen__slots" />
+        <ui:VisualElement class="terminal-toolbar skill-toolbar">
+          <ui:TextField name="skillSearch" label="검색" class="terminal-search" />
+          <ui:DropdownField name="skillFilter" label="역할" class="skill-filter" />
+          <ui:Label name="skillCount" class="skill-row__detail" picking-mode="Ignore" />
+        </ui:VisualElement>
         <ui:VisualElement class="terminal-skill-body">
           <ui:ScrollView name="skillPool" class="terminal-browser" />
           <ui:ScrollView name="skillPreview" class="terminal-preview" />
+        </ui:VisualElement>
+        <ui:VisualElement class="skill-confirm-row">
+          <ui:Label name="skillChange" class="skill-change" picking-mode="Ignore" />
+          <ui:Button name="skillEquipSelected" class="reward-slot__take skill-confirm-button" text="선택 없음" />
         </ui:VisualElement>
         <ui:Label name="skillMessage" class="terminal-feedback hidden" text="" picking-mode="Ignore" />
       </ui:VisualElement>
@@ -134,7 +165,7 @@
       <ui:VisualElement name="rewardCard" class="reward__card reward__card--selection">
         <ui:Label name="rewardTitle" class="reward__title" text="보상 플러그인" picking-mode="Ignore" />
         <ui:Label name="rewardSubtitle" class="reward__subtitle" text="" picking-mode="Ignore" />
-        <ui:ScrollView name="rewardScroll" class="reward-selection-scroll">
+        <ui:ScrollView name="rewardScroll" vertical-scroller-visibility="Hidden" horizontal-scroller-visibility="Hidden" class="reward-selection-scroll">
           <ui:VisualElement name="rewardSlots" class="reward__slots" />
         </ui:ScrollView>
         <ui:Label name="rewardRefusal" class="reward__refusal hidden" text="" picking-mode="Ignore" />
@@ -170,10 +201,24 @@
         <ui:VisualElement class="terminal-toolbar">
           <ui:VisualElement name="databaseFilters" class="database-filters" />
           <ui:TextField name="databaseSearch" class="terminal-search" label="검색" />
+          <ui:DropdownField name="databaseRarity" label="등급" class="skill-filter" />
+          <ui:DropdownField name="databaseSort" label="정렬" class="skill-filter" />
+          <ui:Label name="databaseResults" class="database-destination" picking-mode="Ignore" />
         </ui:VisualElement>
-        <ui:ScrollView name="databaseScroll" class="terminal-database-rows">
-          <ui:VisualElement name="databaseSlots" class="learn__slots" />
-        </ui:ScrollView>
+        <ui:VisualElement class="terminal-skill-body">
+          <ui:VisualElement class="database-browser">
+            <ui:ScrollView name="databaseScroll" class="terminal-database-rows">
+              <ui:VisualElement name="databaseSlots" class="learn__slots" />
+            </ui:ScrollView>
+            <ui:VisualElement class="database-pages">
+              <ui:Button name="databasePrev" text="이전" />
+              <ui:Label name="databasePageLabel" text="1 / 1" picking-mode="Ignore" />
+              <ui:Button name="databaseNext" text="다음" />
+            </ui:VisualElement>
+          </ui:VisualElement>
+          <ui:ScrollView name="databaseDetail" class="terminal-preview" />
+        </ui:VisualElement>
+        <ui:Button name="databaseMove" class="reward-slot__take skill-confirm-button" text="선택 없음" />
         <ui:Label name="databaseNote" class="reward__refusal hidden" text="" picking-mode="Ignore" />
         <ui:VisualElement name="databaseFooter" class="reward__footer">
           <ui:Label name="databaseCounts" class="reward__rerolls" text="" picking-mode="Ignore" />

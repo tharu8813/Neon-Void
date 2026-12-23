@@ -59,6 +59,11 @@ namespace NeonVoid.Presentation
         public static bool LargeText => _current.largeText;
         public static bool HighContrast => _current.highContrast;
         public static float DamageNumberRise => ReducedMotion ? 0f : 40f;
+        /// <summary>Bloom, vignette and colour grading. The lowest effect level turns them off.</summary>
+        public static bool PostProcessing => _current.effects > 0;
+        /// <summary>0..1 share of decorative particles. Warnings and hit volumes never depend on it.</summary>
+        public static float ParticleDensity => ReducedMotion || _current.effects == 0 ? 0f :
+            _current.effects == 1 ? 0.5f : 1f;
         public static bool Landmarks => _current.quality > 0;
         public static int BurstLimit => ReducedMotion ? 8 : _current.effects == 0 ? 8 : _current.effects == 1 ? 16 : 24;
 

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using NeonVoid.Combat.Stats;
+using UnityEngine;
 
 namespace NeonVoid.Plugins
 {
@@ -50,14 +51,14 @@ namespace NeonVoid.Plugins
                 string Format(float x) => (percent?x*100f:x).ToString("0.##",CultureInfo.InvariantCulture)+(percent?"%":"");
                 rows.Add(label+"  "+(compare?Format(a)+" → ":"")+Format(b));
             }
-            Value("기본 이동속도 가산",Current.Passive.MoveSpeedFraction,Next.Passive.MoveSpeedFraction,true);
-            Value("기본 공격속도 가산",Current.Passive.AttackSpeedFraction,Next.Passive.AttackSpeedFraction,true);
-            Value("기본 탄환속도 가산",Current.Passive.ProjectileSpeedFraction,Next.Passive.ProjectileSpeedFraction,true);
-            Value("탄환 반경 가산",Current.Passive.ProjectileSizeFraction,Next.Passive.ProjectileSizeFraction,true);
+            Value("이동속도",Current.Passive.MoveSpeedFraction,Next.Passive.MoveSpeedFraction,true);
+            Value("공격속도",Current.Passive.AttackSpeedFraction,Next.Passive.AttackSpeedFraction,true);
+            Value("탄환속도",Current.Passive.ProjectileSpeedFraction,Next.Passive.ProjectileSpeedFraction,true);
+            Value("탄환 크기",Current.Passive.ProjectileSizeFraction,Next.Passive.ProjectileSizeFraction,true);
             if(Next.Passive.RandomStatCount>0)
             {
                 rows.Add("무작위 능력치 "+Next.Passive.RandomStatCount+"종 · 획득 시 결정");
-                Value("각 기본 능력치 가산",Current.Passive.RandomStatFraction,Next.Passive.RandomStatFraction,true);
+                Value("각 능력치",Current.Passive.RandomStatFraction,Next.Passive.RandomStatFraction,true);
             }
             var mods=Next.Passive.StatModifiers;
             var old=Current.Passive.StatModifiers;
@@ -66,16 +67,17 @@ namespace NeonVoid.Plugins
                 {
                     var m=mods[i];
                     var prior=old!=null && i<old.Length?old[i]:default;
-                    Value(StatName(m.Stat)+" 고정 가산",prior.Flat,m.Flat);
-                    Value(StatName(m.Stat)+" 기본값 가산",prior.FractionOfBase,m.FractionOfBase,true);
+                    Value(StatName(m.Stat)+"",prior.Flat,m.Flat);
+                    Value(StatName(m.Stat)+"",prior.FractionOfBase,m.FractionOfBase,true);
                 }
             string prefix=Next.Effect==PluginEffectKind.HealOwner?"회복":"피해";
             Value(prefix+" 기본값",Current.Damage.Flat,Next.Damage.Flat);
             Value(prefix+" AD 계수",Current.Damage.AdRatio,Next.Damage.AdRatio,true);
             Value(prefix+" AP 계수",Current.Damage.ApRatio,Next.Damage.ApRatio,true);
             Value("보호막 수치",Current.Shield.Amount,Next.Shield.Amount);
-            Value("상태 효과 강도 (데이터값)",Current.StatusMagnitude,Next.StatusMagnitude);
-            Value("범위 (유닛)",Current.RadiusUnits,Next.RadiusUnits);
+            // Speed effects author a fraction, defence and stack effects a plain amount.
+            Value("효과 강도",Current.StatusMagnitude,Next.StatusMagnitude,Mathf.Abs(Next.StatusMagnitude)<1f);
+            Value("범위",Current.RadiusUnits,Next.RadiusUnits);
             Value("추가 탄환 수",Current.Firing.ExtraShotsPerVolley,Next.Firing.ExtraShotsPerVolley);
             Value("기본 발사체 수",Current.Firing.MainShotCount,Next.Firing.MainShotCount);
             Value("추가 연사 수",Current.Firing.BurstShots,Next.Firing.BurstShots);

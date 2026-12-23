@@ -48,8 +48,11 @@ namespace NeonVoid.Progression.Save
             {
                 _files.EnsureDirectory(_directory);
                 _files.Delete(temp);
-                _files.WriteAllText(temp,JsonUtility.ToJson(next));
-                if(Parse(_files.ReadAllText(temp))==null) throw new InvalidOperationException("임시 설정 검증 실패");
+                string expected=JsonUtility.ToJson(next);
+                _files.WriteAllText(temp,expected);
+                string readBack=_files.ReadAllText(temp);
+                if(Parse(readBack)==null || !string.Equals(readBack,expected,StringComparison.Ordinal))
+                    throw new InvalidOperationException("임시 설정 검증 실패");
                 _files.Replace(temp,Path,Path+".bak");
                 Current=next;
                 return true;

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using NeonVoid.Progression;
+using NeonVoid.Presentation;
 using NeonVoid.Progression.Save;
 using NUnit.Framework;
 
@@ -33,6 +34,35 @@ namespace NeonVoid.Tests
             new[] { new KeyValuePair<string, string>("dash-binding", "<Keyboard>/leftShift") };
 
         // --- where it lives -------------------------------------------------------------------
+
+        [Test]
+        public void FailedCandidateDoesNotLeakIntoAnotherSettingsTransaction()
+        {
+            var store = Store();
+            store.Open();
+            Assert.IsTrue(store.Save(out _));
+            int revision = store.Document.revision;
+            string original = _files.ReadAllText(_layout.Path);
+            var rejectedMix = AudioMix.Default.WithPercent(AudioBus.Music, 13);
+            _files.ReplaceFails = true;
+            Assert.IsFalse(store.SaveMix(rejectedMix, out _));
+            Assert.IsFalse(store.SaveOverrides(OneOverride, out _));
+            Assert.AreEqual(revision, store.Document.revision);
+            Assert.AreEqual(100, store.Document.Mix().PercentOf(AudioBus.Music));
+            Assert.IsEmpty(store.Document.Overrides());
+            Assert.AreEqual(original, _files.ReadAllText(_layout.Path));
+            _files.ReplaceFails = false;
+            Assert.IsTrue(store.SaveOverrides(OneOverride, out string detail), detail);
+            var reopened = Store();
+            Assert.AreEqual(GlobalSettingsVerdict.Loaded, reopened.Open());
+            Assert.AreEqual(100, reopened.Document.Mix().PercentOf(AudioBus.Music));
+            Assert.AreEqual(1, reopened.Document.Overrides().Count);
+            Assert.IsTrue(store.SaveMix(rejectedMix, out detail), detail);
+            Assert.AreEqual(GlobalSettingsVerdict.Loaded, reopened.Open());
+            Assert.AreEqual(13, reopened.Document.Mix().PercentOf(AudioBus.Music));
+            Assert.AreEqual(1, reopened.Document.Overrides().Count);
+            Assert.AreEqual(revision + 2, reopened.Document.revision);
+        }
 
         [Test]
         public void TheSettingsFileSitsBesideTheSlotsAndInsideNone()

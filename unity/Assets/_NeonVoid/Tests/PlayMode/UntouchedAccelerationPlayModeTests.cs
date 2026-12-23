@@ -1,6 +1,7 @@
 using System.Collections;
 using NeonVoid.Combat;
 using NeonVoid.Combat.Stats;
+using NeonVoid.Combat.Status;
 using NeonVoid.Plugins;
 using NUnit.Framework;
 using UnityEngine;
@@ -75,6 +76,34 @@ namespace NeonVoid.Tests.PlayModeTests
                 1f, _arena.Player.MoveSpeedMultiplier, 0.001f,
                 "피해를 받으면 비활성화 - the player kept the speed after being hit");
             Assert.Less(_arena.Player.MoveSpeedMultiplier, fast);
+        }
+
+        [UnityTest]
+        public IEnumerator NullifiedAndZeroDamageKeepSpeedButShieldAbsorptionDisablesIt()
+        {
+            yield return ArenaWithOnlyUntouchedAcceleration();
+            var player = _arena.Player;
+            float fast = player.MoveSpeedMultiplier;
+            Assert.Greater(fast, 1f);
+            var hit = new DamageRequest { Flat = 0f, Type = DamageType.True };
+            var zero = player.ReceiveDamage(hit, CombatStats.StartingVaccine());
+            Assert.AreEqual(0f, zero.HealthRemoved);
+            Assert.AreEqual(fast, player.MoveSpeedMultiplier, 0.001f);
+
+            player.Shields.Grant("untouched-test", 10f, _arena.Runner.TickIndex, 0);
+            player.ApplyStatus(StatusEffectId.Invulnerable, 1f, durationTicksOverride: 2);
+            hit.Flat = 3f;
+            var blocked = player.ReceiveDamage(hit, CombatStats.StartingVaccine());
+            Assert.IsTrue(blocked.Nullified);
+            Assert.AreEqual(10f, player.Shields.Total, 0.001f);
+            Assert.AreEqual(fast, player.MoveSpeedMultiplier, 0.001f);
+            yield return _arena.Tick(4);
+            Assert.IsFalse(player.Status.Has(StatusEffectId.Invulnerable));
+
+            var absorbed = player.ReceiveDamage(hit, CombatStats.StartingVaccine());
+            Assert.AreEqual(3f, absorbed.ShieldAbsorbed, 0.001f);
+            Assert.AreEqual(0f, absorbed.HealthRemoved);
+            Assert.AreEqual(1f, player.MoveSpeedMultiplier, 0.001f);
         }
 
         [UnityTest]

@@ -340,15 +340,14 @@ namespace NeonVoid.Progression.Save
         {
             Detail = string.Empty;
 
-            if (!_files.Exists(Layout.Path))
-            {
-                Document = GlobalSettingsDocument.Fresh();
-                Verdict = GlobalSettingsVerdict.Created;
-                return Verdict;
-            }
-
             try
             {
+                if (!_files.Exists(Layout.Path))
+                {
+                    Document = GlobalSettingsDocument.Fresh();
+                    Verdict = GlobalSettingsVerdict.Created;
+                    return Verdict;
+                }
                 string text = _files.ReadAllText(Layout.Path);
                 GlobalSettingsDocument parsed = Parse(text, out string why);
                 if (parsed == null)
@@ -376,26 +375,35 @@ namespace NeonVoid.Progression.Save
         /// Writes the current document. Returns false with a reason rather than throwing, so a
         /// settings screen can say that a change did not stick instead of showing it as taken.
         /// </summary>
-        public bool Save(out string detail)
+        public bool Save(out string detail) => SaveCandidate(Document, out detail);
+
+        // UI callers stage changes on a separate document. A refused write must
+        // not leak into a later, unrelated settings transaction.
+        public bool SaveMix(in AudioMix mix, out string detail)
+        {
+            var candidate = Document.Clone();
+            candidate.SetMix(mix);
+            return SaveCandidate(candidate, out detail);
+        }
+
+        public bool SaveOverrides(IReadOnlyList<KeyValuePair<string, string>> overrides, out string detail)
+        {
+            var candidate = Document.Clone();
+            candidate.SetOverrides(overrides);
+            return SaveCandidate(candidate, out detail);
+        }
+
+        private bool SaveCandidate(GlobalSettingsDocument candidate, out string detail)
         {
             detail = string.Empty;
-
+            GlobalSettingsDocument next;
             try
             {
-                Document.Validate();
-            }
-            catch (Exception e)
-            {
-                detail = e.Message;
-                return false;
-            }
+                candidate.Validate();
+                next = candidate.Clone();
+                next.revision = checked(Document.revision + 1);
+                string text = Stamp(next);
 
-            GlobalSettingsDocument next = Document.Clone();
-            next.revision = Document.revision + 1;
-            string text = Stamp(next);
-
-            try
-            {
                 _files.EnsureDirectory(Layout.Directory);
                 _files.Delete(Layout.TempPath);
                 _files.WriteAllText(Layout.TempPath, text);
@@ -409,6 +417,9 @@ namespace NeonVoid.Progression.Save
                     detail = $"the written file did not verify: {why}";
                     return false;
                 }
+
+                if (!string.Equals(readBack, text, StringComparison.Ordinal))
+                    throw new InvalidOperationException("the written settings differ from the requested candidate");
 
                 _files.Replace(Layout.TempPath, Layout.Path, Layout.BackupPath);
             }

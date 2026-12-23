@@ -53,6 +53,7 @@ namespace NeonVoid.Missions
         public const int DesignStartingMissionLevel = 1;
 
         private readonly LevelCurve _missionLevels;
+        private readonly Action<Exception> _notificationError;
 
         public MissionRunState()
             : this(ProgressionCurves.DraftMissionLevels)
@@ -63,12 +64,13 @@ namespace NeonVoid.Missions
         /// Takes its curve, so the [초안] numbers of docs/04 section 1 can be retuned - or a
         /// test can use a curve it can state in one line - without this type knowing any of them.
         /// </summary>
-        public MissionRunState(LevelCurve missionLevels)
+        public MissionRunState(LevelCurve missionLevels, Action<Exception> notificationError = null)
         {
             if (!missionLevels.IsValid)
                 throw new ArgumentException("A mission needs a constructed level curve.", nameof(missionLevels));
 
             _missionLevels = missionLevels;
+            _notificationError = notificationError;
         }
 
         public RunIdentity Identity { get; private set; }
@@ -87,6 +89,9 @@ namespace NeonVoid.Missions
         /// permanent score.
         /// </summary>
         public int MissionLevel { get; private set; } = DesignStartingMissionLevel;
+
+        /// <summary>Previous and reached temporary level, after XP and level are updated.</summary>
+        public event Action<int, int> MissionLevelAdvanced;
 
         /// <summary>Cumulative mission XP in this mission. Dies with it.</summary>
         public long MissionXp { get; private set; }
@@ -150,8 +155,12 @@ namespace NeonVoid.Missions
 
             MissionXp += amount;
             int reached = _missionLevels.AdvanceFrom(MissionLevel, MissionXp);
-            levelsGained = reached - MissionLevel;
+            int previous = MissionLevel;
+            levelsGained = reached - previous;
             MissionLevel = reached;
+            if (levelsGained > 0)
+                MissionFlow.Notify(MissionLevelAdvanced,
+                    listener => ((Action<int, int>)listener)(previous, reached), _notificationError);
             return true;
         }
 

@@ -15,6 +15,9 @@ class LocalVerificationTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.sha = "a" * 40
+        settings = self.root / "unity/ProjectSettings"
+        settings.mkdir(parents=True)
+        (settings / "ProjectVersion.txt").write_text("m_EditorVersion: 6000.3.24f1\n")
 
     def git(self, root, *args):
         return self.sha if args[0] == "rev-parse" else ""
@@ -70,7 +73,8 @@ class LocalVerificationTests(unittest.TestCase):
         self.assertNotIn("-nographics", command)
         self.assertIn("-runTests", command)
         Path(command[command.index("-testResults") + 1]).write_bytes(report(["Passed"]))
-        Path(command[command.index("-logFile") + 1]).write_text("synthetic Editor log")
+        Path(command[command.index("-logFile") + 1]).write_text(
+            "Initialize engine version: 6000.3.24f1 (fixture)\n")
         return subprocess.CompletedProcess(command, 0)
 
     def test_editor_only_runs_both_native_suites(self):
@@ -82,6 +86,7 @@ class LocalVerificationTests(unittest.TestCase):
         for mode in ("EditMode", "PlayMode"):
             record = self.summary()["modes"][mode]
             self.assertIn("editor_log_sha256", record)
+            self.assertEqual("6000.3.24f1", record["actual_editor_version"])
             self.assertNotIn("junit_sha256", record)
         self.assertEqual(editor.call_args_list[1].args[0][
             editor.call_args_list[1].args[0].index("-testPlatform") + 1], "PlayMode")
@@ -94,6 +99,18 @@ class LocalVerificationTests(unittest.TestCase):
                 "run_unity_local.subprocess.run", side_effect=incomplete):
             self.assertFalse(run_verification(self.root, editor=Path("Unity.exe")))
         self.assertIn("log missing", self.summary()["modes"]["PlayMode"]["error"])
+
+    def test_editor_wrong_missing_or_conflicting_startup_version_cannot_pass(self):
+        from run_unity_local import verify_editor_version
+        log = self.root / "engine.log"
+        good = "Initialize engine version: 6000.3.24f1 (fixture)\n"
+        for contents in ("unrelated log", "Initialize engine version: 6000.6.10f1 (fixture)\n",
+                         good + "Initialize engine version: 6000.6.10f1 (fixture)\n"):
+            log.write_text(contents)
+            with self.subTest(contents=contents), self.assertRaisesRegex(ValueError, "version mismatch"):
+                verify_editor_version(log, "6000.3.24f1")
+        log.write_text(good + good)
+        self.assertEqual("6000.3.24f1", verify_editor_version(log, "6000.3.24f1"))
 
     def test_runner_selection_is_exclusive(self):
         with self.assertRaisesRegex(ValueError, "exactly one"):

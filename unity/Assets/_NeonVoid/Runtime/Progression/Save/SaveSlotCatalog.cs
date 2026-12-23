@@ -37,13 +37,18 @@ namespace NeonVoid.Progression.Save
         public readonly SaveDocument Document;
 
         public readonly string Detail;
+        public readonly bool HasAbandonedTemp;
 
-        public SaveSlotPeek(string slotId, SaveSlotPeekState state, SaveDocument document, string detail)
+        public bool CanDelete => State != SaveSlotPeekState.Empty || HasAbandonedTemp;
+
+        public SaveSlotPeek(string slotId, SaveSlotPeekState state, SaveDocument document, string detail,
+            bool hasAbandonedTemp = false)
         {
             SlotId = slotId;
             State = state;
             Document = document;
             Detail = detail ?? string.Empty;
+            HasAbandonedTemp = hasAbandonedTemp;
         }
 
         /// <summary>
@@ -81,11 +86,20 @@ namespace NeonVoid.Progression.Save
                 throw new ArgumentException("Unknown save slot.", nameof(slotId));
 
             SaveSlotLayout layout = SaveSlotLayout.Under(root, slotId);
-            files.Delete(layout.TempPath);
-            // Keep the sole recoverable copy until the final operation.
+            // Keep the sole recoverable copy until the final operation. Check every
+            // deletion before advancing, so an incomplete cleanup cannot be reported
+            // as success or remove the good copy while an unwanted backup remains.
             bool usesBackup = Peek(files, root, slotId).State == SaveSlotPeekState.NeedsRecovery;
-            files.Delete(usesBackup ? layout.SnapshotPath : layout.BackupPath);
-            files.Delete(usesBackup ? layout.BackupPath : layout.SnapshotPath);
+            DeleteVerified(files, layout.TempPath);
+            DeleteVerified(files, usesBackup ? layout.SnapshotPath : layout.BackupPath);
+            DeleteVerified(files, usesBackup ? layout.BackupPath : layout.SnapshotPath);
+        }
+
+        private static void DeleteVerified(ISaveFileSystem files, string path)
+        {
+            files.Delete(path);
+            if (files.Exists(path))
+                throw new SaveIoException($"Delete did not remove '{path}'.");
         }
 
         public static SaveSlotPeek Peek(ISaveFileSystem files, string root, string slotId)
@@ -99,7 +113,8 @@ namespace NeonVoid.Progression.Save
                 bool hasSnapshot = files.Exists(layout.SnapshotPath);
                 bool hasBackup = files.Exists(layout.BackupPath);
                 if (!hasSnapshot && !hasBackup)
-                    return new SaveSlotPeek(slotId, SaveSlotPeekState.Empty, null, "빈 슬롯");
+                    return new SaveSlotPeek(slotId, SaveSlotPeekState.Empty, null, "빈 슬롯",
+                        hasAbandonedTemp: files.Exists(layout.TempPath));
 
                 SaveParseResult snapshot = hasSnapshot
                     ? SaveSerialization.Verify(files.ReadAllText(layout.SnapshotPath))

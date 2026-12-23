@@ -93,6 +93,9 @@ namespace NeonVoid.Combat.AI
         /// <summary>Raised when the fight changes phase, for an announcement.</summary>
         public event Action<BossPhase> PhaseChanged;
 
+        /// <summary>Presentation consumers release their subscriptions when this brain leaves play.</summary>
+        public event Action<AreaBossBrain> Deactivated;
+
         /// <summary>The fight's clock, or null before it is given one.</summary>
         public BossPatternCycle Cycle => _cycle;
 
@@ -163,6 +166,7 @@ namespace NeonVoid.Combat.AI
             _hostileRevision = -1;
             if (_runner != null)
                 _runner.Unregister(this);
+            Deactivated?.Invoke(this);
         }
 
         /// <summary>Compatibility hook: refresh the shared roster on the next use.</summary>
@@ -200,7 +204,7 @@ namespace NeonVoid.Combat.AI
             // Fed in rather than read by the cycle, which has no Unity types to read it with.
             if (_cycle.ReportHealthFraction(boss.Health.Max > 0f ? boss.Health.Current / boss.Health.Max : 1f))
             {
-                Debug.Log($"{name}: {_cycle.Phase}. 오버클럭 중 속도 증가, 대신 냉각 창.", this);
+                Debug.Log($"{name}: {_cycle.PhaseProfile.Name}. 공격 주기 변화, 이후 반격 기회.", this);
                 PhaseChanged?.Invoke(_cycle.Phase);
             }
 
@@ -259,19 +263,32 @@ namespace NeonVoid.Combat.AI
         }
 
         /// <summary>
-        /// Captures where a shape stands and which way it points. A ring is given no facing: it
-        /// has none, and pretending otherwise would let a bug in the aiming change a ring's
-        /// coverage without anything looking wrong.
+        /// Captures where a shape stands and which way it points. Rings have no facing.
+        /// Targeted ground rings capture a position once; other rings stay boss-centred.
         /// </summary>
         private BossTelegraph AimPattern(in BossPattern pattern, bool isGimmick)
         {
             Vector3 position = transform.position;
             var origin = new Vector2(position.x, position.z);
 
-            if (pattern.Shape == BossPatternShape.Ring)
-                return new BossTelegraph(pattern, origin, Vector2.zero, 0f, isGimmick);
-
             CombatActor aimAt = ValidHostile(target) ? target : NearestHostile(origin);
+            if (pattern.Shape == BossPatternShape.Ring)
+            {
+                // Only snapshot a valid target within acquisition range. A distant player
+                // must not receive targeted ground attacks elsewhere in the area.
+                if (pattern.TargetGround && aimAt != null)
+                {
+                    Vector3 at = aimAt.transform.position;
+                    Vector2 captured = new Vector2(at.x, at.z);
+                    if ((captured - origin).sqrMagnitude <= aimRangeUnits * aimRangeUnits)
+                        origin = captured;
+                }
+
+                // The stored telegraph is both the visual anchor and resolution volume.
+                return new BossTelegraph(pattern, origin, Vector2.zero, 0f, isGimmick);
+            }
+
+
             Vector2 facing;
             if (aimAt != null)
             {

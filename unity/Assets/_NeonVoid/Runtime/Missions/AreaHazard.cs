@@ -32,7 +32,7 @@ namespace NeonVoid.Missions
     /// <para>
     /// <b>It damages on the tick, not on a trigger.</b> A trigger would fire at the physics
     /// rate and hurt more on a faster machine, which is the whole reason this project has a
-    /// fixed tick. The sweep is an overlap at the hazard's own position, once per active tick.
+    /// fixed tick. The sweep is an overlap at the hazard's own position, once per damage pulse.
     /// </para>
     /// <para>
     /// <b>It does not hurt the thing that owns the room.</b> Enemies stand in these rooms and
@@ -140,7 +140,7 @@ namespace NeonVoid.Missions
             if (!_configured || _shape.IsNone)
                 return;
 
-            if (Phase == AreaHazardPhase.Active)
+            if (Phase == AreaHazardPhase.Active && _ticksInPhase % _shape.DamageIntervalTicks == 0)
                 Burn();
 
             if (++_ticksInPhase < LengthOf(Phase))
@@ -232,7 +232,7 @@ namespace NeonVoid.Missions
         }
 
         /// <summary>
-        /// Damage, once per active tick, to the player's team only.
+        /// Damage, once per pulse, to the player's team only.
         /// <para>
         /// True damage: a hazard is the room, not an attacker, and letting 방어 reduce it would
         /// make the same patch survivable on one build and lethal on another for reasons the

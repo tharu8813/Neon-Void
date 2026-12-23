@@ -34,6 +34,8 @@ namespace NeonVoid.Combat
         private Vector3 _livingScale;
         private Material _livingMaterial;
         private bool _remembered;
+        private Collider[] _parkedColliders;
+        private bool[] _wasEnabled;
 
         private void Awake() => _actor = GetComponent<CombatActor>();
 
@@ -44,6 +46,13 @@ namespace NeonVoid.Combat
 
             _actor.Died += OnDied;
             _actor.Revived += OnRevived;
+
+            // A disabled reaction can miss a death or revive. Reconcile once when
+            // it returns, including objects temporarily inactive during recovery.
+            if (_actor.IsAlive)
+                OnRevived(_actor);
+            else
+                OnDied(_actor);
         }
 
         private void OnDisable()
@@ -59,7 +68,9 @@ namespace NeonVoid.Combat
         {
             // Died is documented as raised once, but a body may only be parked once in any
             // case: a second pass would squash an already squashed corpse.
-            if (_reacted)
+            // A synchronous save acknowledgement can revive the actor before a later
+            // Died subscriber runs. Never park a living actor on that stale notification.
+            if (_reacted || actor.IsAlive)
                 return;
             _reacted = true;
 
@@ -82,9 +93,14 @@ namespace NeonVoid.Combat
             if (!_reacted)
                 return;
 
-            TakePartInPhysicsAgain();
+            // Restore the living transform before turning on collision.
             LookAliveAgain();
+            TakePartInPhysicsAgain();
             _reacted = false;
+            // The next life may have a different scale/material. Capture its own
+            // living appearance on its next death, not the first life's snapshot.
+            _remembered = false;
+            _livingMaterial = null;
         }
 
         private void Remember()
@@ -101,15 +117,21 @@ namespace NeonVoid.Combat
 
         private void TakePartInPhysicsAgain()
         {
-            Collider[] colliders = GetComponentsInChildren<Collider>(includeInactive: true);
-            for (int i = 0; i < colliders.Length; ++i)
-                colliders[i].enabled = true;
-
-            // Last, and after the colliders: a CharacterController that is enabled while its
-            // own collider is off spends a frame able to walk through the world.
-            var controller = GetComponent<CharacterController>();
-            if (controller != null)
-                controller.enabled = true;
+            if (_parkedColliders == null) return;
+            for (int i = 0; i < _parkedColliders.Length; ++i)
+            {
+                Collider collider = _parkedColliders[i];
+                if (collider != null && !(collider is CharacterController))
+                    collider.enabled = _wasEnabled[i];
+            }
+            for (int i = 0; i < _parkedColliders.Length; ++i)
+            {
+                Collider collider = _parkedColliders[i];
+                if (collider != null && collider is CharacterController)
+                    collider.enabled = _wasEnabled[i];
+            }
+            _parkedColliders = null;
+            _wasEnabled = null;
         }
 
         private void LookAliveAgain()
@@ -123,9 +145,7 @@ namespace NeonVoid.Combat
             transform.position = position;
             transform.localScale = _livingScale;
 
-            if (_livingMaterial == null)
-                return;
-
+            // Null is also a legitimate original shared material.
             var renderer = GetComponent<Renderer>();
             if (renderer != null)
                 renderer.sharedMaterial = _livingMaterial;
@@ -137,13 +157,13 @@ namespace NeonVoid.Combat
         /// </summary>
         private void StopTakingPartInPhysics()
         {
-            var controller = GetComponent<CharacterController>();
-            if (controller != null)
-                controller.enabled = false;
-
-            Collider[] colliders = GetComponentsInChildren<Collider>(includeInactive: true);
-            for (int i = 0; i < colliders.Length; ++i)
-                colliders[i].enabled = false;
+            _parkedColliders = GetComponentsInChildren<Collider>(includeInactive: true);
+            _wasEnabled = new bool[_parkedColliders.Length];
+            for (int i = 0; i < _parkedColliders.Length; ++i)
+            {
+                _wasEnabled[i] = _parkedColliders[i].enabled;
+                _parkedColliders[i].enabled = false;
+            }
         }
 
         private void LookDead()

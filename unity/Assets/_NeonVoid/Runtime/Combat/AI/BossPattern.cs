@@ -80,6 +80,9 @@ namespace NeonVoid.Combat.AI
             "Fan and Line only - a Ring already says it with InnerRadiusUnits.")]
         public bool SafeInsideShape;
 
+        [Tooltip("Capture the target's ground position at warning start instead of the boss. Solid rings only.")]
+        public bool TargetGround;
+
         [Tooltip("What it deals, resolved through the normal damage pipeline.")]
         public DamageRequest Damage;
 
@@ -147,6 +150,9 @@ namespace NeonVoid.Combat.AI
 
             if (float.IsNaN(RangeUnits) || RangeUnits <= 0f)
                 throw new InvalidOperationException($"{Name}: a pattern with no reach hits nothing.");
+
+            if (TargetGround && (Shape != BossPatternShape.Ring || InnerRadiusUnits != 0f || SafeInsideShape))
+                throw new InvalidOperationException($"{Name}: targeted ground attacks must be solid discs.");
 
             switch (Shape)
             {

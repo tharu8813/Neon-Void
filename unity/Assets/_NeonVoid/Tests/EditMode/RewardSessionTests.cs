@@ -220,6 +220,133 @@ namespace NeonVoid.Tests
         // --- 리롤 --------------------------------------------------------------------------------
 
         [Test]
+        public void EarnedRewardsQueueWithoutReplacingAndDealOnlyWhenVisible()
+        {
+            var session = Session(out var loadout);
+            session.Enqueue(Run, Normal(), Seed, 2);
+            var first = session.Screen;
+            session.Enqueue(Run, Normal(), Seed, 3);
+            session.Enqueue(Run, Normal(), Seed);
+            Assert.AreSame(first, session.Screen);
+            Assert.AreEqual(2, session.RewardLevel);
+            Assert.AreEqual(2, session.PendingCount);
+            Assert.AreEqual(1, session.ScreensThisMission);
+            Assert.IsFalse(session.Pick(-1).Ok);
+            Assert.AreSame(first, session.Screen);
+            Assert.IsTrue(session.Pick(0).Ok);
+            Assert.Greater(loadout.Count, 0);
+            Assert.AreEqual(3, session.RewardLevel);
+            Assert.AreEqual(1, session.PendingCount);
+            Assert.AreEqual(2, session.ScreensThisMission);
+            session.Dismiss();
+            Assert.AreEqual(0, session.RewardLevel);
+            Assert.IsTrue(session.IsOpen);
+            Assert.AreEqual(3, session.ScreensThisMission);
+            session.Dismiss();
+            Assert.IsFalse(session.IsOpen);
+            Assert.AreEqual(0, session.PendingCount);
+        }
+
+        [Test]
+        public void StaleOfferCannotPickOrRerollTheNextQueuedReward()
+        {
+            var session = Session(out var loadout);
+            session.Enqueue(Run, Normal(), Seed, 2);
+            session.Enqueue(Run, Normal(), Seed, 3);
+            long previous = session.OfferRevision;
+            Assert.IsTrue(session.Pick(0, previous).Ok);
+            var next = session.Screen;
+            int count = loadout.Count;
+            int rerolls = session.RerollsLeft;
+            Assert.AreEqual(RewardVerdict.StaleOffer, session.Pick(0, previous).Verdict);
+            Assert.AreEqual(RewardVerdict.StaleOffer, session.Reroll(0, previous).Verdict);
+            Assert.AreSame(next, session.Screen);
+            Assert.AreEqual(3, session.RewardLevel);
+            Assert.AreEqual(count, loadout.Count);
+            Assert.AreEqual(rerolls, session.RerollsLeft);
+            Assert.IsTrue(session.Pick(0, session.OfferRevision).Ok);
+            Assert.IsFalse(session.IsOpen);
+        }
+
+        [Test]
+        public void RerollInvalidatesOldOfferEvenWhenScreenObjectIsUnchanged()
+        {
+            var session = Session(out var loadout);
+            var screen = session.Open(Run, Normal(), Seed);
+            long before = session.OfferRevision;
+            Assert.IsTrue(session.Reroll(0, before).Ok);
+            Assert.AreSame(screen, session.Screen);
+            Assert.AreNotEqual(before, session.OfferRevision);
+            Assert.AreEqual(RewardVerdict.StaleOffer, session.Pick(0, before).Verdict);
+            Assert.AreEqual(RewardVerdict.StaleOffer, session.Reroll(0, before).Verdict);
+            Assert.AreEqual(0, loadout.Count);
+            Assert.AreEqual(DesignConstants.InitialRewardRerolls - 1, session.RerollsLeft);
+            session.BeginMission();
+            session.Open(Run + 1, Normal(), Seed);
+            Assert.AreEqual(RewardVerdict.StaleOffer, session.Pick(0, before).Verdict);
+        }
+
+        [Test]
+        public void ReentrantGrantCannotConsumeAnotherCardOrReroll()
+        {
+            var loadout = new PluginLoadout();
+            RewardSession session = null;
+            int calls = 0;
+            PluginGrantVerdict Grant(in PluginDefinition card, DeterministicRng rng, out string reason)
+            {
+                calls++;
+                Assert.AreEqual(RewardVerdict.GrantInProgress, session.Pick(0).Verdict);
+                Assert.AreEqual(RewardVerdict.GrantInProgress, session.Reroll(0).Verdict);
+                session.Dismiss();
+                return loadout.TryGrant(card, rng, out reason);
+            }
+            session = RewardSession.Approved(() => loadout, Grant);
+            session.Enqueue(Run, Normal(), Seed, 2);
+            session.Enqueue(Run, Normal(), Seed, 3);
+            Assert.IsTrue(session.Pick(0).Ok);
+            Assert.AreEqual(1, calls);
+            Assert.AreEqual(3, session.RewardLevel);
+            Assert.AreEqual(DesignConstants.InitialRewardRerolls, session.RerollsLeft);
+        }
+
+        [Test]
+        public void GrantReturningAfterMissionChangeDoesNotDismissNewReward()
+        {
+            var loadout = new PluginLoadout();
+            RewardSession session = null;
+            PluginGrantVerdict Grant(in PluginDefinition card, DeterministicRng rng, out string reason)
+            {
+                var result = loadout.TryGrant(card, rng, out reason);
+                session.BeginMission();
+                session.Enqueue(Run + 1, Normal(), Seed, 2);
+                return result;
+            }
+            session = RewardSession.Approved(() => loadout, Grant);
+            session.Enqueue(Run, Normal(), Seed, 2);
+            Assert.IsTrue(session.Pick(0).Ok);
+            Assert.IsTrue(session.IsOpen);
+            Assert.AreEqual(1, session.ScreensThisMission);
+            Assert.AreEqual(2, session.RewardLevel);
+        }
+
+        [Test]
+        public void EndingMissionDiscardsAllQueuedRewardsWithoutDealingThem()
+        {
+            var session = Session(out var loadout);
+            session.Enqueue(Run, Normal(), Seed, 2);
+            session.Enqueue(Run, Normal(), Seed, 3);
+            session.ClearOutstanding();
+            Assert.IsFalse(session.IsOpen);
+            Assert.AreEqual(0, session.PendingCount);
+            Assert.AreEqual(1, session.ScreensThisMission);
+            Assert.IsFalse(session.Pick(0).Ok);
+            Assert.AreEqual(0, loadout.Count);
+            session.BeginMission();
+            Assert.AreEqual(0, session.ScreensThisMission);
+            Assert.AreEqual(0, session.RewardLevel);
+        }
+
+        [Test]
         public void AMissionGivesThreeRerolls()
         {
             // [확정] docs/03 section 3 item 4.
@@ -227,6 +354,30 @@ namespace NeonVoid.Tests
 
             Assert.AreEqual(DesignConstants.InitialRewardRerolls, session.RerollsLeft);
             Assert.AreEqual(3, session.RerollsLeft, "the constant moved away from docs/03");
+        }
+
+        [Test]
+        public void EventRerollsAreOncePerHardwareAndResetWithTheMission()
+        {
+            RewardSession session = Session(out _);
+            Assert.IsTrue(session.TryGrantEventReroll(NeonVoid.Missions.HardwareId.Cpu));
+            Assert.AreEqual(4, session.RerollsLeft);
+            Assert.AreEqual(4, session.TotalRerollsGranted);
+            Assert.AreEqual(0, session.ScreensThisMission);
+            Assert.IsFalse(session.TryGrantEventReroll(NeonVoid.Missions.HardwareId.Cpu));
+            Assert.IsFalse(session.TryGrantEventReroll(NeonVoid.Missions.HardwareId.None));
+            session.Open(Run, Normal(), Seed);
+            Assert.IsFalse(session.TryGrantEventReroll(NeonVoid.Missions.HardwareId.Gpu));
+            Assert.IsTrue(session.Reroll(0).Ok);
+            Assert.AreEqual(3, session.RerollsLeft);
+            session.Dismiss();
+            Assert.IsTrue(session.TryGrantEventReroll(NeonVoid.Missions.HardwareId.Gpu));
+            Assert.AreEqual(4, session.RerollsLeft);
+            Assert.AreEqual(5, session.TotalRerollsGranted);
+            session.BeginMission();
+            Assert.AreEqual(3, session.TotalRerollsGranted);
+            Assert.AreEqual(3, session.RerollsLeft);
+            Assert.IsTrue(session.TryGrantEventReroll(NeonVoid.Missions.HardwareId.Cpu));
         }
 
         [Test]

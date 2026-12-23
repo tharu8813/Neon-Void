@@ -46,7 +46,8 @@ namespace NeonVoid.Missions
     {
         public AreaHazardShape(
             AreaHazardKind kind, int telegraphTicks, int activeTicks, int restTicks,
-            float radiusUnits, float damage, bool movesBetweenCycles)
+            float radiusUnits, float damage, bool movesBetweenCycles,
+            int damageIntervalTicks = DraftDamageIntervalTicks)
         {
             Kind = kind;
             TelegraphTicks = telegraphTicks;
@@ -55,7 +56,25 @@ namespace NeonVoid.Missions
             RadiusUnits = radiusUnits;
             Damage = damage;
             MovesBetweenCycles = movesBetweenCycles;
+            DamageIntervalTicks = damageIntervalTicks;
         }
+
+        /// <summary>
+        /// [초안] a third of a second between pulses. Damage used to land on every active tick,
+        /// so every hazard in the game dealt 100~385 true damage per activation and killed a
+        /// 100 HP vaccine in under half a second of contact.
+        /// </summary>
+        public const int DraftDamageIntervalTicks = 20;
+
+        /// <summary>Ticks between damage pulses while active. The first active tick pulses.</summary>
+        public int DamageIntervalTicks { get; }
+
+        /// <summary>How often one activation hurts somebody who never steps out.</summary>
+        public int PulsesPerActivation =>
+            DamageIntervalTicks < 1 ? 0 : (ActiveTicks + DamageIntervalTicks - 1) / DamageIntervalTicks;
+
+        /// <summary>What standing in it for a whole activation costs.</summary>
+        public float DamagePerActivation => Damage * PulsesPerActivation;
 
         public AreaHazardKind Kind { get; }
 
@@ -71,7 +90,7 @@ namespace NeonVoid.Missions
         /// <summary>Reach, in units.</summary>
         public float RadiusUnits { get; }
 
-        /// <summary>[초안] damage per active tick, as true damage.</summary>
+        /// <summary>[초안] damage per pulse, as true damage.</summary>
         public float Damage { get; }
 
         /// <summary>RAM's 재배열: whether it stands somewhere else next cycle.</summary>
@@ -104,6 +123,9 @@ namespace NeonVoid.Missions
 
             if (ActiveTicks < 1)
                 throw new InvalidOperationException($"{Kind}: a hazard that is never dangerous is scenery.");
+
+            if (DamageIntervalTicks < 1)
+                throw new InvalidOperationException($"{Kind}: damage pulses need at least one tick between them.");
 
             if (RestTicks < 0)
                 throw new InvalidOperationException($"{Kind}: a negative rest is not a cycle.");

@@ -18,6 +18,9 @@ def fixture(name):
                 minShotEventGap=30, maxShotEventGap=30, shotEvents=60,
                 enemyHealthRemoved=300, reportedHealthRemoved=300,
                 landedReports=60, projectileReports=60, projectileReportedDamage=300,
+                enemyDamageEvents=60, initialHealth=1000, finalHealth=1000,
+                initialMana=100, finalMana=100, minimumMana=100,
+                primaryInitialHealth=120 if name == "finite_target" else 100000,
                 observedDamagePerSecond=10, nominalBasicHit=5, nominalBasicDps=10,
                 firstKillTick=-1, primaryKillTick=-1, ownedCards=len(cards),
                 grantedCards=cards, procs=[dict(id=c, effectId=i, level=3 if name in EXTREME else 1,
@@ -95,6 +98,40 @@ class BalanceValidationTests(unittest.TestCase):
             self.put("all_max", data)
             with self.assertRaises(ValueError):
                 self.check()
+
+    def test_impossible_event_counts_and_fixture_resources_rejected(self):
+        for key, value, message in (
+                ("enemyDamageEvents", 59, "landed hits exceed"),
+                ("primaryInitialHealth", 120, "wrong primary target"),
+                ("initialHealth", 0, "missing starting"),
+                ("initialMana", 0, "missing starting"),
+                ("shotEvents", 100, "shot count impossible")):
+            with self.subTest(key=key):
+                data = fixture("baseline")
+                data[key] = value
+                self.put("baseline", data)
+                with self.assertRaisesRegex(ValueError, message):
+                    self.check()
+
+    def test_damage_cannot_exceed_stationary_target_health(self):
+        data = fixture("finite_target")
+        data["enemyHealthRemoved"] = 200130
+        data["observedDamagePerSecond"] = data["enemyHealthRemoved"] / 30
+        self.put("finite_target", data)
+        with self.assertRaisesRegex(ValueError, "damage exceeds fixture target health"):
+            self.check()
+
+    def test_baseline_requires_consistent_projectile_only_hits_and_nominal_damage(self):
+        for change, message in (
+                ({"projectileReports": 59, "otherReports": 1}, "baseline hit origin"),
+                ({"shotEvents": 59}, "baseline hit origin"),
+                ({"nominalBasicHit": 6, "nominalBasicDps": 12}, "baseline nominal hit")):
+            with self.subTest(change=change):
+                data = fixture("baseline")
+                data.update(change)
+                self.put("baseline", data)
+                with self.assertRaisesRegex(ValueError, message):
+                    self.check()
 
     def test_no_stress_resolution_rejected(self):
         data = fixture("max_chain_shield")

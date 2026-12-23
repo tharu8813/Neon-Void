@@ -268,7 +268,7 @@ namespace NeonVoid.EditorTools
 
             Camera camera = cameraObject.AddComponent<Camera>();
             camera.orthographic = true;
-            camera.orthographicSize = 11f;
+            camera.orthographicSize = 9.6f;
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = new Color(0.015f, 0.02f, 0.045f);
             camera.nearClipPlane = 0.1f;

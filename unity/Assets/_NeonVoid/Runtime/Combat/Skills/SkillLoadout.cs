@@ -52,6 +52,16 @@ namespace NeonVoid.Combat.Skills
             _cooldownTotalTicks[index] = 0;
         }
 
+        /// <summary>A newly acquired field skill inherits the destination slot's remaining
+        /// cooldown; replacing an expended skill is not a cooldown reset.</summary>
+        public void ReplaceDuringMission(int index, SkillDefinition definition)
+        {
+            if (!IsValidSlot(index)) throw new ArgumentOutOfRangeException(nameof(index));
+            if (definition.IsEmpty) throw new ArgumentException("A field skill cannot be empty.");
+            definition.Validate();
+            _slots[index] = definition;
+        }
+
         public void Clear(int index)
         {
             if (!IsValidSlot(index))

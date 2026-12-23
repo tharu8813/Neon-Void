@@ -310,7 +310,8 @@ namespace NeonVoid.Tests
             _files.PersistFixture(_store);
             Purify(run, "cpu");
 
-            Extract(run, Settlement(0L, 0, 1), "learned-1");
+            SaveCommitResult result = Extract(run, Settlement(0L, 0, 1), "learned-1");
+            Assert.AreEqual(SaveCommitVerdict.Committed, result.Verdict, result.Detail);
 
             Assert.Contains("carried-1", Vaccine.carriedPluginInstanceIds, "the loadout was emptied for the player");
             Assert.IsFalse(

@@ -53,8 +53,8 @@ namespace NeonVoid.EditorTools
 
             internal static PrototypePalette Create() => new PrototypePalette
             {
-                Floor = GetOrCreateMaterial("NV_Floor", new Color(0.065f, 0.09f, 0.16f)),
-                Wall = GetOrCreateMaterial("NV_Wall", new Color(0.17f, 0.27f, 0.37f)),
+                Floor = GetOrCreateMaterial("NV_Floor", new Color(0.065f, 0.09f, 0.16f), runtimeResource: true),
+                Wall = GetOrCreateMaterial("NV_Wall", new Color(0.17f, 0.27f, 0.37f), runtimeResource: true),
                 Player = GetOrCreateMaterial("NV_Player", new Color(0.3f, 0.95f, 0.96f)),
                 Corpse = GetOrCreateMaterial("NV_Corpse", new Color(0.21f, 0.13f, 0.19f)),
                 Field = GetOrCreateMaterial("NV_Field", new Color(0.95f, 0.55f, 0.15f)),
@@ -317,9 +317,10 @@ namespace NeonVoid.EditorTools
             return property;
         }
 
-        internal static Material GetOrCreateMaterial(string name, Color color)
+        internal static Material GetOrCreateMaterial(string name, Color color, bool runtimeResource = false)
         {
-            string path = MaterialDirectory + "/" + name + ".mat";
+            string folder = runtimeResource ? "Assets/_NeonVoid/Resources" : MaterialDirectory;
+            string path = folder + "/" + name + ".mat";
             Material asset = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (asset != null)
                 return asset;

@@ -33,6 +33,10 @@ namespace NeonVoid.Player
         [Header("Framing")]
         [SerializeField] private float height = 22f;
 
+        [Tooltip("[초안] 90 looks straight down. A slight tilt keeps the 탑다운 read and shows the " +
+                 "sides of walls, enemies and bosses, which a vertical camera flattens into discs.")]
+        [SerializeField, Range(45f, 90f)] private float pitchDegrees = 62f;
+
         [Tooltip("[초안] higher settles faster; frame-rate independent.")]
         [SerializeField, Min(0f)] private float smoothingSharpness = 12f;
 
@@ -55,6 +59,8 @@ namespace NeonVoid.Player
         {
             _camera = GetComponent<Camera>();
             _shake = GetComponent<NeonVoid.Presentation.ScreenShake>();
+            NeonVoid.Presentation.NeonPostProcessing.AttachTo(_camera);
+            NeonVoid.Presentation.NeonBackdrop.AttachTo(_camera);
             if (!_camera.orthographic)
             {
                 Debug.LogWarning(
@@ -108,7 +114,7 @@ namespace NeonVoid.Player
                 min,
                 max);
 
-            var desired = new Vector3(focus.x, height, focus.y);
+            Vector3 desired = LookaheadCameraMath.CameraPositionFor(focus, height, pitchDegrees);
             float alpha = LookaheadCameraMath.SmoothingAlpha(smoothingSharpness, Time.deltaTime);
 
             if (!_hasSettled)
@@ -128,7 +134,7 @@ namespace NeonVoid.Player
             transform.position = _settled + shake;
             if (_shake != null)
                 _shake.AppliedOffset = shake;
-            transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+            transform.rotation = Quaternion.Euler(pitchDegrees, 0f, 0f);
         }
 
         /// <summary>
@@ -152,7 +158,7 @@ namespace NeonVoid.Player
                 return Vector2.zero;
 
             return LookaheadCameraMath.ViewportToWorldOffsetXZ(
-                viewport, _camera.orthographicSize, _camera.aspect);
+                viewport, _camera.orthographicSize, _camera.aspect, pitchDegrees);
         }
     }
 }

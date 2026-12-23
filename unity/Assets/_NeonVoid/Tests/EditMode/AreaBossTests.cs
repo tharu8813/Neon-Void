@@ -54,6 +54,45 @@ namespace NeonVoid.Tests
             }
         }
 
+        [TestCase(HardwareId.Cpu, 0.50f, 3, 150)]
+        [TestCase(HardwareId.Gpu, 0.55f, 4, 180)]
+        [TestCase(HardwareId.Ram, 0.60f, 2, 120)]
+        [TestCase(HardwareId.Ssd, 0.45f, 4, 210)]
+        [TestCase(HardwareId.Hdd, 0.40f, 2, 240)]
+        public void EachBossUsesItsOwnPhaseThresholdAndCounterattackWindow(
+            HardwareId hardware, float threshold, int patterns, int coolingTicks)
+        {
+            var cycle = AreaWorldBuilder.CycleFor(hardware);
+            for (int i = 0; i < BossPatternCycle.DraftEntranceTicks; ++i) cycle.Tick();
+            Assert.AreEqual(BossPhase.Fighting, cycle.Phase);
+            Assert.AreEqual(threshold, cycle.PhaseProfile.HealthThreshold);
+            Assert.IsFalse(cycle.ReportHealthFraction(threshold + 0.01f));
+            int activeWarning = cycle.TicksLeftInActivity;
+            Assert.IsTrue(cycle.ReportHealthFraction(threshold));
+            Assert.AreEqual(activeWarning, cycle.TicksLeftInActivity,
+                "a displayed warning must never be shortened mid-telegraph");
+            Assert.IsFalse(cycle.ReportHealthFraction(1f));
+            Assert.IsFalse(cycle.ReportHealthFraction(0.1f));
+            for (int i = 0; i < cycle.PatternCount; ++i)
+            {
+                int expected = Math.Max(BossPattern.MinTelegraphTicks,
+                    (cycle.PatternAt(i).TelegraphTicks * cycle.PhaseProfile.WarningPercent + 50) / 100);
+                Assert.AreEqual(expected, cycle.EffectiveTelegraphTicks(i));
+            }
+
+            int resolved = 0;
+            for (int i = 0; i < 3000 && !cycle.IsCooling; ++i)
+                if (cycle.Tick().ResolvedPatternIndex >= 0) resolved++;
+            Assert.IsTrue(cycle.IsCooling);
+            Assert.AreEqual(patterns, resolved);
+            Assert.AreEqual(coolingTicks, cycle.TicksLeftInActivity);
+            for (int i = 0; i < coolingTicks; ++i)
+                Assert.AreEqual(-1, cycle.Tick().ResolvedPatternIndex);
+            Assert.IsTrue(cycle.IsTelegraphing);
+            cycle.Finish();
+            Assert.IsFalse(cycle.ReportHealthFraction(0f));
+        }
+
         [Test]
         public void NoTwoAreasShareAPattern()
         {
@@ -203,6 +242,32 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void LocalGroundAttacksHaveAnExplicitBoundedTargetAnchor()
+        {
+            foreach (BossPattern pattern in new[] {
+                AreaBossCatalog.PrecisionZone(), AreaBossCatalog.NodeWave(), AreaBossCatalog.DebrisFall() })
+            {
+                Assert.IsTrue(pattern.TargetGround);
+                Assert.AreEqual(BossPatternShape.Ring, pattern.Shape);
+                Assert.AreEqual(0f, pattern.InnerRadiusUnits);
+                Assert.LessOrEqual(pattern.RangeUnits, 3.5f);
+                pattern.Validate();
+                Vector2 captured = new Vector2(10f, 20f);
+                Assert.IsTrue(pattern.Covers(captured, Vector2.zero, captured));
+                Assert.IsFalse(pattern.Covers(captured, Vector2.zero,
+                    captured + Vector2.right * (pattern.RangeUnits + 0.1f)));
+            }
+            Assert.IsFalse(BossCatalog.CorePulse().TargetGround);
+            Assert.IsFalse(AreaBossCatalog.CacheCollapse().TargetGround);
+            var invalid = AreaBossCatalog.RailCharge();
+            invalid.TargetGround = true;
+            Assert.Throws<InvalidOperationException>(() => invalid.Validate());
+            invalid = AreaBossCatalog.CacheCollapse();
+            invalid.TargetGround = true;
+            Assert.Throws<InvalidOperationException>(() => invalid.Validate());
+        }
+
+        [Test]
         public void EveryGimmickLeavesSomewhereToStand()
         {
             // A 지역 기믹 fires while the boss is telegraphing, cooling or recovering, so one
@@ -217,9 +282,11 @@ namespace NeonVoid.Tests
 
                 bool hasSafeMiddle = gimmick.Shape == BossPatternShape.Ring && gimmick.InnerRadiusUnits > 0f;
                 bool isNarrow = gimmick.Shape == BossPatternShape.Line;
+                bool isLocalImpact = gimmick.TargetGround && gimmick.Shape == BossPatternShape.Ring &&
+                    gimmick.InnerRadiusUnits == 0f && gimmick.RangeUnits <= 3.5f;
 
                 Assert.IsTrue(
-                    hasSafeMiddle || isNarrow,
+                    hasSafeMiddle || isNarrow || isLocalImpact,
                     $"{who}'s 지역 기믹 '{gimmick.Name}' covers everything within {gimmick.RangeUnits}u");
             }
         }

@@ -103,6 +103,22 @@ namespace NeonVoid.Tests
         }
 
         [Test]
+        public void NoHazardCanKillAFreshVaccineInOneActivation()
+        {
+            // Every one of the five used to: damage landed on each of 60 ticks a second.
+            float health = NeonVoid.Combat.CombatStats.StartingVaccine().MaxHealth;
+            foreach (HardwareId hardware in HardwareIds.All)
+            {
+                if (!HardwareIds.IsArea(hardware))
+                    continue;
+
+                AreaHazardShape shape = AreaHazards.For(hardware);
+                Assert.GreaterOrEqual(shape.PulsesPerActivation, 1, hardware.ToString());
+                Assert.LessOrEqual(shape.DamagePerActivation, health * 0.25f, hardware.ToString());
+            }
+        }
+
+        [Test]
         public void AHazardWithNoWarningIsRefused()
         {
             // Damage nobody could have avoided is the 이펙트만 반짝이고 판정 없는 것 docs/01

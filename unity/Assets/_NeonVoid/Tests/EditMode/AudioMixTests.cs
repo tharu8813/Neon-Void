@@ -1,3 +1,4 @@
+using NeonVoid.Combat;
 using NeonVoid.Presentation;
 using NeonVoid.Progression.Save;
 using NUnit.Framework;
@@ -238,6 +239,37 @@ namespace NeonVoid.Tests
             Assert.AreEqual(AudioBus.Ui, PrototypeAudioCues.BusOf(AudioCue.UiRefuse));
             Assert.AreEqual(AudioBus.Effects, PrototypeAudioCues.BusOf(AudioCue.PlayerHurt));
             Assert.AreEqual(AudioBus.Effects, PrototypeAudioCues.BusOf(AudioCue.BossWarning));
+        }
+
+        [TestCase(DamageType.Physical, false, AudioCue.Hit)]
+        [TestCase(DamageType.Magic, false, AudioCue.MagicHit)]
+        [TestCase(DamageType.True, false, AudioCue.TrueHit)]
+        [TestCase(DamageType.Physical, true, AudioCue.CriticalHit)]
+        [TestCase(DamageType.Magic, true, AudioCue.CriticalHit)]
+        [TestCase(DamageType.True, true, AudioCue.CriticalHit)]
+        public void OutgoingImpactUsesResolvedDamageTypeAndCrit(DamageType type, bool critical, AudioCue expected)
+        {
+            var hit = new HitReport(1, 2, HitOrigin.Projectile, type,
+                isCritical: critical, healthRemoved: 1f);
+            Assert.IsTrue(PrototypeAudioCues.TryForHit(hit, out AudioCue cue));
+            Assert.AreEqual(expected, cue);
+            Assert.AreEqual(AudioBus.Effects, PrototypeAudioCues.BusOf(cue));
+            Assert.IsFalse(PrototypeAudioCues.TryForHit(
+                new HitReport(1, 2, HitOrigin.Projectile, type, isCritical: critical), out _));
+        }
+
+        [TestCase(0f, 3f, false, true, AudioCue.ShieldImpact)]
+        [TestCase(1f, 3f, false, true, AudioCue.PlayerHurt)]
+        [TestCase(1f, 0f, false, true, AudioCue.PlayerHurt)]
+        [TestCase(0f, 0f, false, false, AudioCue.PlayerHurt)]
+        [TestCase(0f, 0f, true, false, AudioCue.PlayerHurt)]
+        public void IncomingImpactDistinguishesShieldOnlyAndHealth(float hp, float shield,
+            bool nullified, bool expected, AudioCue expectedCue)
+        {
+            var outcome = new DamageOutcome(default, hp, false, nullified, default, shieldAbsorbed: shield);
+            Assert.AreEqual(expected, PrototypeAudioCues.TryForPlayerDamage(outcome, out AudioCue cue));
+            Assert.AreEqual(expectedCue, cue);
+            Assert.AreEqual(AudioBus.Effects, PrototypeAudioCues.BusOf(AudioCue.ShieldImpact));
         }
 
         [Test]
